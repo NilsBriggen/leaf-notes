@@ -4,6 +4,11 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**Lecture audio on touch screens**
+- Playing a recording is one small pill (32 dp: play/pause, the time and a chevron) floating over the bottom-left of the page instead of a full-width bar under the title, so it takes no room from the page. The chevron opens the scrubber, ±10 s, speed, tap-to-jump and the recording menu upwards, over the page.
+- Audio still playing from another page is the same pill with that page's title (tap it to go there) and a ✕: the mini-player bar is gone on touch screens. While recording, the one indicator is the red timer in the title bar.
+- The desktop layout is unchanged.
+
 **Pen & palm rejection (Android)**
 - Your resting hand no longer draws, pans, zooms or undoes: while the S Pen hovers over the screen, touches it, or did so in the last 500 ms, finger and palm touches are ignored, and fingers already down are cancelled. Contacts the system flags as palms, or that are far wider than a fingertip, are ignored too, and a new finger-down waits 40 ms while a pen tool is armed.
 - New setting `Settings ▸ Pen & input ▸ Palm rejection time` (0–1500 ms, default 500; 0 = only while the pen touches).

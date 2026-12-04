@@ -284,6 +284,7 @@ impl eframe::App for NotesApp {
         }
         // On phones / narrow drawers, when a full-width drawer (Nav or AI) is open, skip CentralPanel so no sliver renders.
         let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W && (self.st.p.show_nav || self.st.p.show_ai);
+        let page_area = ui.available_rect_before_wrap();
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             if phone_covered { return; }
             if !self.st.persist && self.screenshot.is_none() {
@@ -304,6 +305,15 @@ impl eframe::App for NotesApp {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
         });
+        // touch layout: the lecture audio is a small pill over the page (the desktop layout has its bar under the title)
+        if self.st.nav.compact && !phone_covered {
+            let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
+            if let Some(id) = canvas::audio_pill(&ctx, page_area, page, &mut self.st) {
+                if let Some((a, b, c)) = self.locate(id) { self.go_to(a, b, c); }
+            }
+        } else {
+            self.st.audio.pill_lift = 0.0;
+        }
         if let Some(t) = self.st.canvas.open_link.take() { self.open_title(&t); }
         if let Some((f, b)) = self.st.canvas.make_card.take() { self.add_card(f, b); }
         if let Some(id) = self.st.jobs.transcribe_req.take() { self.start_transcribe(id); }

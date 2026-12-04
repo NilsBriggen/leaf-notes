@@ -878,6 +878,147 @@ mod clickthrough {
         }
     }
 
+    // ---- lecture audio on the touch layout: one small pill that floats over the page ----
+
+    /// Puts a recording (and, if asked, a silent player holding it) on the page in front.
+    fn lecture(h: &mut Harness, player: bool) -> u64 {
+        let id = crate::new_id();
+        let page = h.app.page();
+        page.recordings.push(crate::Recording { id, file: format!("{id}.wav"), start: crate::now_f() - 120.0, secs: 95.0 });
+        let pid = page.id;
+        if player {
+            h.app.st.audio.player = Some(crate::audio::Player::silent(id, 95.0));
+            h.app.st.audio.player_page = Some((pid, "Lecture".into()));
+        }
+        for _ in 0..12 { h.run(vec![]); }
+        id
+    }
+
+    fn node(h: &Harness, label: &str) -> Option<egui::Rect> { h.controls.values().find(|(_, l, _)| l == label).map(|v| v.2) }
+
+    #[test]
+    fn a_lecture_recording_is_a_pill_that_costs_the_page_nothing() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let (page, small) = (h.app.st.canvas.sheet, too_small(&h, MIN_TARGET).len());
+            lecture(&mut h, false);
+            assert_eq!(h.app.st.canvas.sheet, page, "{name}: the page does not move for the recording (the old bar cost ~46 dp)");
+            let pill = h.app.st.audio.pill_lift - 20.0;
+            assert!((pill - 32.0).abs() < 0.5, "{name}: the collapsed pill is 32 dp tall, not {pill}");
+            let play = node(&h, "Play").unwrap_or_else(|| panic!("{name}: no play button"));
+            assert!(page.contains_rect(play), "{name}: the pill floats over the page: {play:?} in {page:?}");
+            assert!(play.width() >= 44.0 && play.height() >= 44.0, "{name}: the play button is a finger target: {play:?}");
+            assert_eq!(too_small(&h, MIN_TARGET).len(), small, "{name}: the pill adds no small controls");
+            assert!(node(&h, "Show playback controls").is_some(), "{name}: a chevron opens the rest");
+            assert!(!h.nodes.values().any(|(l, _)| l.starts_with("Recording ") || l.contains("Tap notes")), "{name}: no second bar under the title");
+            assert!(h.app.st.audio.recorder.is_none() && node(&h, "Stop").is_none(), "{name}: not recording, so no recording indicator");
+
+            h.click("Show playback controls");
+            for _ in 0..4 { h.run(vec![]); }
+            assert_eq!(h.app.st.canvas.sheet, page, "{name}: opened, it still floats over the page");
+            for label in ["-10", "+10", "Speed", "Hide playback controls"] { assert!(node(&h, label).is_some(), "{name}: open pill lacks {label:?}"); }
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
+            assert!(h.controls.values().filter(|(_, l, _)| ["-10", "+10", "Speed", "⋯"].contains(&l.as_str())).all(|(_, _, r)| screen.contains_rect(*r)), "{name}: the open pill fits on the screen");
+            assert_eq!(too_small(&h, MIN_TARGET).len(), small, "{name}: and the open pill has no small controls either");
+            h.click("Hide playback controls");
+            for _ in 0..4 { h.run(vec![]); }
+            assert!(node(&h, "-10").is_none(), "{name}: the chevron folds it again");
+        }
+    }
+
+    #[test]
+    fn the_pill_plays_pauses_and_scrubs() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(800.0, 1280.0, 2.0);
+        lecture(&mut h, true);
+        h.click("Play");
+        assert!(h.app.st.audio.player.as_ref().unwrap().playing(), "play starts it");
+        assert!(node(&h, "Pause").is_some() && node(&h, "Play").is_none(), "and the button turns into pause");
+        h.click("Pause");
+        assert!(!h.app.st.audio.player.as_ref().unwrap().playing());
+        h.click("Show playback controls");
+        h.click("+10");
+        assert!((h.app.st.audio.player.as_ref().unwrap().time() - 10.0).abs() < 0.1, "+10 skips ahead, at {}", h.app.st.audio.player.as_ref().unwrap().time());
+        h.click("-10");
+        assert!(h.app.st.audio.player.as_ref().unwrap().time() < 0.1, "-10 skips back");
+        h.click("Speed");
+        h.click("1.5×");
+        assert_eq!(h.app.st.audio.speed, 1.5, "the speed menu sets the speed");
+    }
+
+    #[test]
+    fn audio_left_on_another_page_is_the_same_pill_not_another_bar() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let first = h.app.page().id;
+            lecture(&mut h, true);
+            h.app.st.audio.player.as_ref().unwrap().set_playing(true);
+            assert!(h.app.new_page(None));
+            for _ in 0..12 { h.run(vec![]); }
+            let page = h.app.st.canvas.sheet;
+            assert_ne!(h.app.page().id, first);
+            let title = node(&h, "Lecture").unwrap_or_else(|| panic!("{name}: the pill names the page the audio is from"));
+            assert!(page.contains_rect(title), "{name}: it floats over the page");
+            assert!((h.app.st.audio.pill_lift - 20.0 - 32.0).abs() < 0.5, "{name}: and is one 32 dp pill, with no mini-player bar besides");
+            h.click("Pause");
+            assert!(!h.app.st.audio.player.as_ref().unwrap().playing(), "{name}: pause works from the other page");
+            h.click("Lecture");
+            for _ in 0..4 { h.run(vec![]); }
+            assert_eq!(h.app.page().id, first, "{name}: the title takes you back to the page");
+            h.app.st.audio.player_page = Some((first + 1, "Elsewhere".into()));
+            h.app.st.audio.player.as_ref().unwrap().set_playing(true);
+            for _ in 0..4 { h.run(vec![]); }
+            h.click("Close");
+            assert!(h.app.st.audio.player.is_none(), "{name}: ✕ ends it");
+        }
+    }
+
+    #[test]
+    fn the_desktop_layout_keeps_its_audio_bar() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        for _ in 0..20 { h.run(vec![]); }
+        let page = h.app.st.canvas.sheet;
+        lecture(&mut h, false);
+        assert!(h.app.st.canvas.sheet.top() > page.top() + 20.0, "the bar under the title is there");
+        assert_eq!(h.app.st.audio.pill_lift, 0.0, "and no pill");
+        assert!(node(&h, "Show playback controls").is_none());
+    }
+
+    /// Pictures of the lecture audio on the four devices, and what it costs the page: `LEAFNOTES_SHOTS=dir cargo test --release lecture_shots -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn lecture_shots() {
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, w, hgt, ppp) in DEVICES {
+            // what the old full-width bar costs: the page's top edge with and without a recording, finger layout, compact chrome off
+            let mut old = device(w, hgt, ppp);
+            old.app.st.p.compact_chrome = false;
+            for _ in 0..4 { old.run(vec![]); }
+            let bare = old.app.st.canvas.sheet;
+            lecture(&mut old, false);
+            let cost_before = old.app.st.canvas.sheet.top() - bare.top();
+            let mut h = device(w, hgt, ppp);
+            let page = h.app.st.canvas.sheet;
+            lecture(&mut h, true);
+            h.shot(&dir.join(format!("{name}-pill.png")));
+            let (collapsed, shift) = (h.app.st.audio.pill_lift - 20.0, h.app.st.canvas.sheet.top() - page.top());
+            h.click("Show playback controls");
+            for _ in 0..8 { h.run(vec![]); }
+            h.shot(&dir.join(format!("{name}-pill-open.png")));
+            h.click("Hide playback controls");
+            h.app.st.audio.player.as_ref().unwrap().set_playing(true);
+            h.app.new_page(None);
+            for _ in 0..12 { h.run(vec![]); }
+            h.shot(&dir.join(format!("{name}-pill-mini.png")));
+            eprintln!("LECTURE {name}: old bar cost the page {cost_before:.0} dp, the pill is {collapsed:.0} dp tall and moves the page by {shift:.0} dp; canvas {:.1}% of the height", page.height() / hgt * 100.0);
+        }
+    }
+
     #[test]
     fn screenshots_come_out_the_size_asked_for() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());

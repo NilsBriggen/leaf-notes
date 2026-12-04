@@ -310,7 +310,7 @@ impl NotesApp {
         egui::Area::new(egui::Id::unique("toasts"))
             .order(egui::Order::Foreground)
             .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(Pos2::new(r.center().x, r.bottom() - 12.0))
+            .fixed_pos(Pos2::new(r.center().x, r.bottom() - 12.0 - self.st.audio.pill_lift))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
                     .fill(fill)
