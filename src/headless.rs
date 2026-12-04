@@ -178,6 +178,7 @@ mod clickthrough {
             self.t += 1.0 / 60.0;
             let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)), time: Some(self.t), events, focused: true, ..Default::default() };
             if let Some((_, _, ppp)) = &self.pixels { raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(*ppp); }
+            self.app.raw_input_hook(&self.ctx, &mut raw);
             let mut out = self.ctx.run_ui(raw, |ui| self.app.ui(ui, &mut self.frame));
             if let Some((tex, prims, ppp)) = &mut self.pixels {
                 for (id, deltas) in &out.textures_delta.set { for d in deltas { super::apply(tex, *id, d); } }
@@ -424,6 +425,101 @@ mod clickthrough {
         h.app.st.p.tap_undo = true;
         tap(&mut h, &two, 1, 2);
         assert_eq!(page_blocks(&h), n - 1, "and on again");
+    }
+
+    /// A stylus touch the way winit delivers it: the touch itself plus the pointer events egui-winit derives from it.
+    fn pen_touch(id: u64, x: f32, y: f32, phase: egui::TouchPhase) -> Vec<egui::Event> {
+        let pos = egui::pos2(x, y);
+        let mut v = vec![egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos, force: Some(0.5) }];
+        match phase {
+            egui::TouchPhase::Start => {
+                v.push(egui::Event::PointerMoved(pos));
+                v.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+            }
+            egui::TouchPhase::Move => v.push(egui::Event::PointerMoved(pos)),
+            _ => v.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }),
+        }
+        v
+    }
+
+    fn page_strokes(h: &Harness) -> Vec<crate::Stroke> { h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.clone() }
+
+    /// A stylus stroke along y = 420 (one 6 px step per frame, 40 frames) while `fingers(frame)` adds finger events;
+    /// returns the strokes it made.
+    fn write_with_fingers(h: &mut Harness, fingers: impl Fn(usize) -> Vec<egui::Event>) -> Vec<crate::Stroke> {
+        use egui::TouchPhase::{End, Move, Start};
+        h.app.st.canvas.tool = crate::Tool::Pen;
+        for _ in 0..3 { h.run(vec![]); }
+        let before = page_strokes(h).len();
+        let (x0, y) = (500.0, 420.0);
+        h.run(pen_touch(7, x0, y, Start));
+        for k in 1..=40 {
+            let mut ev = pen_touch(7, x0 + 6.0 * k as f32, y, Move);
+            ev.extend(fingers(k));
+            h.run(ev);
+        }
+        h.run(pen_touch(7, x0 + 240.0, y, End));
+        h.run(vec![]);
+        page_strokes(h)[before..].to_vec()
+    }
+
+    fn assert_continuous(s: &crate::Stroke, what: &str) {
+        assert!(s.points.len() >= 30, "{what}: only {} points", s.points.len());
+        // (the first steps ease in from the press point, finger or no finger)
+        let worst = s.points.windows(2).skip(3).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).fold(0.0, f32::max);
+        assert!(worst <= 12.0, "{what}: a gap of {worst} px in the stroke: {:?}", s.points.iter().map(|p| (p[0] as i32, p[1] as i32)).collect::<Vec<_>>());
+        let (first, last) = (s.points[0], s.points.last().unwrap());
+        assert!(last[0] - first[0] > 230.0, "{what}: the stroke covers {} of 240 px", last[0] - first[0]);
+    }
+
+    #[test]
+    fn pen_stroke_is_continuous_while_fingers_touch_down() {
+        use egui::TouchPhase::{End, Move, Start};
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // one finger lands mid-stroke, then a second one: egui would call that a multi-touch gesture
+        let mut h = Harness::new();
+        let strokes = write_with_fingers(&mut h, |k| match k {
+            8 => vec![touch(1, 300.0, 300.0, Start)],
+            10 => vec![touch(2, 340.0, 300.0, Start), touch(1, 291.0, 300.0, Move)],
+            11..=30 => vec![touch(1, 300.0 - k as f32, 300.0, Move), touch(2, 340.0 + k as f32, 300.0, Move)],
+            31 => vec![touch(1, 270.0, 300.0, End), touch(2, 370.0, 300.0, End)],
+            _ => vec![],
+        });
+        assert_eq!(strokes.len(), 1, "one stroke, not several");
+        assert_continuous(&strokes[0], "finger lands during the stroke");
+        assert!(!h.app.st.canvas.pointers.stylus_down());
+
+        // fingers already resting when the pen lands
+        let mut h = Harness::new();
+        h.run(vec![touch(1, 300.0, 300.0, Start), touch(2, 340.0, 300.0, Start)]);
+        let strokes = write_with_fingers(&mut h, |k| if k == 30 { vec![touch(1, 300.0, 300.0, End), touch(2, 340.0, 300.0, End)] } else { vec![] });
+        assert_eq!(strokes.len(), 1);
+        assert_continuous(&strokes[0], "fingers rest while the pen lands");
+    }
+
+    #[test]
+    fn only_a_stylus_proves_there_is_a_stylus() {
+        use egui::TouchPhase::{End, Start};
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        assert!(!h.app.st.p.pen_detect);
+        h.run(vec![touch(1, 300.0, 300.0, Start)]);
+        h.run(vec![touch(1, 300.0, 300.0, End)]);
+        assert_eq!(h.app.st.canvas.input, crate::Input::Finger);
+        assert!(!h.app.st.p.pen_detect, "a finger must not switch pen detection on (it is saved)");
+        h.run(pen_touch(5, 400.0, 400.0, Start));
+        assert_eq!(h.app.st.canvas.input, crate::Input::Pen);
+        assert!(h.app.st.p.pen_detect);
+        // a finger landing while the pen is down does not flip the input kind
+        h.run(vec![touch(2, 300.0, 300.0, Start)]);
+        assert_eq!(h.app.st.canvas.input, crate::Input::Pen, "the stroke is still the pen's");
+        assert_eq!(h.app.st.canvas.pointers.kind(5), Some(crate::Input::Pen));
+        assert_eq!(h.app.st.canvas.pointers.kind(2), None, "the finger is shielded while the pen is down");
+        h.run(pen_touch(5, 400.0, 400.0, End));
+        h.run(vec![touch(2, 300.0, 300.0, End)]);
+        h.run(vec![touch(3, 300.0, 300.0, Start)]);
+        assert_eq!(h.app.st.canvas.pointers.kind(3), Some(crate::Input::Finger), "fingers count again once the pen has lifted");
+        assert_eq!(h.app.st.canvas.input, crate::Input::Finger);
     }
 
     #[test]

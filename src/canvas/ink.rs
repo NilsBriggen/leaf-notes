@@ -251,10 +251,10 @@ pub(crate) fn point_in_poly(p: Pos2, poly: &[Pos2]) -> bool {
 /// Pen, highlighter, shapes, eraser and lasso.
 pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut St) -> Option<Pos2> {
     let from_global = ui.ctx().layer_transform_from_global(ui.layer_id()).unwrap_or_default();
-    if ui.input(|i| i.multi_touch()).is_some() {
-        if st.canvas.input == Input::Pen && st.canvas.current.is_some() {
-            return None;
-        }
+    // A second contact never interrupts a stylus stroke: keep recording it. (The raw-input shield in
+    // pointers.rs already hides fingers while the stylus is down; this is the second line of defence.)
+    let pen_stroke = st.canvas.input == Input::Pen && st.canvas.current.is_some();
+    if ui.input(|i| i.multi_touch()).is_some() && !pen_stroke {
         st.canvas.current = None;
         st.canvas.lasso.clear();
         // egui::Scene already applies multi-touch pan/zoom; do not double-pan here.

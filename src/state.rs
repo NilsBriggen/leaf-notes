@@ -213,6 +213,8 @@ pub(crate) struct CanvasState {
     /// Fingers on the screen now (where each started), and the current touch gesture:
     /// (began, most fingers, any moved, when the first finger lifted).
     pub fingers: HashMap<u64, Pos2>,
+    /// Kind of every contact on the screen, and the shield that keeps fingers out of a pen stroke.
+    pub pointers: crate::pointers::Pointers,
     pub gesture: (f64, usize, bool, f64),
     /// Where each finger of the current gesture landed, when the last one did, and whether
     /// every landing so far was a plain tap candidate (on the page, nothing open, pen away).
@@ -294,6 +296,7 @@ impl Default for CanvasState {
             typing_kb: false,
             sel_press: None,
             fingers: HashMap::new(),
+            pointers: Default::default(),
             gesture: (0.0, 0, false, 0.0),
             gesture_pts: vec![],
             gesture_last_down: 0.0,
