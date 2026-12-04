@@ -743,16 +743,14 @@ pub(crate) struct St {
     /// Held while this window owns the data folder (see `instance_lock`).
     #[allow(dead_code)]
     pub instance: Option<std::fs::File>,
-    /// Android's status and navigation bars (top, bottom, left, right) in points.
+    /// Android's status and navigation bars, display cutout and soft keyboard (top, bottom, left, right) in points.
     pub bars: [f32; 4],
+    /// How tall the soft keyboard is, in points (0: none, or one that floats and takes no room). Always 0 off Android.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    pub bars_at: f64,
+    pub kb: f32,
     /// When the Android file picker was opened.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub picking_since: f64,
-    /// Since when nothing wants the keyboard on Android.
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    pub kb_idle_since: Option<f64>,
     pub opened_args: bool,
     pub theme_dirty: bool,
     pub persist: bool,

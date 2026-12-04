@@ -11,7 +11,8 @@ impl eframe::App for NotesApp {
         #[cfg(target_os = "android")]
         {
             droid::ime_attach(ctx);
-            if self.keyboard_shown && raw_input.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
+            if insets::current().is_none() { droid::insets_pull(); } // before the first push, ask once
+            if self.kb.shown() && raw_input.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
                 // a tap moves the cursor: the word the keyboard was composing stays as it is, the next one starts afresh
                 raw_input.events.extend(self.ime.finish_composition());
                 droid::ime_moved();
@@ -179,25 +180,15 @@ impl eframe::App for NotesApp {
         }
         self.clamp();
 
+        // Android: the system tells us (LeafActivity pushes every change of the window insets and wakes the app), so the
+        // frame after the keyboard opens, or a bar changes, already lays out with the new numbers: nothing is polled.
         #[cfg(target_os = "android")]
-        {
-            let t = ctx.input(|i| i.time);
-            if t - self.st.bars_at > if self.st.canvas.editing.is_some() { 0.3 } else { 1.0 } {
-                self.st.bars_at = t;
-                let mut px = system_bars().unwrap_or([0; 4]);
-                if let Some(app) = &self.android {
-                    let r = app.content_rect();
-                    if let Some(w) = app.native_window() {
-                        let (ww, wh) = (w.width(), w.height());
-                        if r.right > r.left && r.bottom > r.top {
-                            let native = [r.top, wh - r.bottom, r.left, ww - r.right];
-                            for i in 0..4 { px[i] = px[i].max(native[i].max(0)); }
-                        }
-                    }
-                }
-                self.st.bars = px.map(|p| p as f32 / ctx.pixels_per_point());
-            }
-            if self.st.bars == [0.0; 4] && t < 15.0 { ctx.request_repaint_after(std::time::Duration::from_millis(500)); }
+        if let Some(i) = insets::current() {
+            let l = i.layout(ctx.pixels_per_point());
+            (self.st.bars, self.st.kb) = (l.bars, l.kb);
+            // the bars are drawn by us now: dark icons on a light page, light ones on a dark page
+            let light = !ui.visuals().dark_mode;
+            if self.bars_light != Some(light) { self.bars_light = Some(light); droid::bars_light(light); }
         }
         let [top, bottom, left, right] = self.st.bars;
         let blank = egui::Frame::new().fill(ui.visuals().panel_fill);
@@ -246,7 +237,7 @@ impl eframe::App for NotesApp {
         #[cfg(target_os = "android")]
         self.take_incoming();
         #[cfg(target_os = "android")]
-        { self.st.canvas.typing_kb = self.st.canvas.editing.is_some() && self.st.bars[1] > 150.0; }
+        { self.st.canvas.typing_kb = self.st.canvas.editing.is_some() && self.st.kb > 0.0; }
         self.title_bar(ui);
         self.ribbon(ui);
         self.status_bar(ui);
@@ -455,32 +446,23 @@ impl eframe::App for NotesApp {
         if self.android.is_some() {
             let wants = ctx.egui_wants_keyboard_input();
             let now = ctx.input(|i| i.time);
-            if wants { self.st.kb_idle_since = None; } else if self.st.kb_idle_since.is_none() { self.st.kb_idle_since = Some(now); }
-            let close = !wants && self.st.kb_idle_since.is_some_and(|t| now - t > 0.4);
-            let tapped = ctx.input(|i| i.pointer.primary_released());
-            // what the keyboard edits: the focused field, and whether it is an API key or password. egui only reports
-            // that while the field is on screen (the keyboard may cover it), so it is kept for as long as the same field has focus.
-            let purpose = ctx.output(|o| o.ime.as_ref().map(|i| i.purpose == egui::IMEPurpose::Password));
-            let focus = ctx.memory(|m| m.focused());
-            let secret = purpose.unwrap_or(focus == self.ime_field.0 && self.ime_field.1);
-            let field = (focus, secret);
-            if wants {
-                let changed = field != self.ime_field;
-                if changed && purpose.is_none() && self.ime_wait < 2 {
-                    // a field just got focus and hasn't said what it is yet: give it a frame, so the keyboard starts right
-                    self.ime_wait += 1;
-                    ctx.request_repaint();
-                } else {
-                    self.ime_wait = 0;
-                    if changed { self.ime.forget(); }
-                    if !self.keyboard_shown || tapped || changed { droid::ime_show(secret, changed || !self.keyboard_shown); self.keyboard_shown = true; }
-                    self.ime_field = field;
-                }
-            } else if close && self.keyboard_shown { droid::ime_hide(); self.keyboard_shown = false; self.ime_field = (None, false); self.ime_wait = 0; self.ime.forget(); }
-            if !wants && self.keyboard_shown { ctx.request_repaint_after(std::time::Duration::from_millis(450)); }
+            // the keyboard follows focus changes (softkb.rs); whether it is up is what the system says, not a guess
+            let out = self.kb.step(softkb::Frame {
+                now,
+                wants,
+                focus: ctx.memory(|m| m.focused()),
+                // what the keyboard edits: an API key or password, or not. egui only reports that while the field is on screen
+                purpose: ctx.output(|o| o.ime.as_ref().map(|i| i.purpose == egui::IMEPurpose::Password)),
+                tapped: ctx.input(|i| i.pointer.primary_released()),
+                visible: insets::current().is_some_and(|i| i.ime_visible),
+            });
+            if out.forget { self.ime.forget(); }
+            if let Some((secret, restart)) = out.show { droid::ime_show(secret, restart); }
+            if out.hide { droid::ime_hide(); }
+            match out.repaint { Some(s) if s <= 0.0 => ctx.request_repaint(), Some(s) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(s)), None => {} }
             let busy = self.st.dirty || self.st.audio.recorder.is_some() || self.st.audio.player.is_some() || self.st.canvas.capture.is_some()
                 || self.st.jobs.ai_busy() || self.st.jobs.bg_busy() || self.st.sync_st.rx.is_some() || self.st.sync_st.google_rx.is_some() || self.st.focus.is_some()
-                || self.st.audio.mic_wait.is_some() || self.st.bars == [0.0; 4] || (!wants && self.keyboard_shown) || self.st.index.busy() || self.st.jobs.transcribe.is_some() || now_f() - self.st.picking_since < 120.0;
+                || self.st.audio.mic_wait.is_some() || self.st.index.busy() || self.st.jobs.transcribe.is_some() || now_f() - self.st.picking_since < 120.0;
             WAKE_FAST.store(busy, std::sync::atomic::Ordering::Relaxed);
             static TICKER: std::sync::Once = std::sync::Once::new();
             static WAKE_CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
