@@ -289,9 +289,6 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(defs);
 }
 
-/// A dialog's width, never wider than the screen.
-pub(crate) fn fit_w(ctx: &egui::Context, w: f32) -> f32 { w.min(ctx.content_rect().width() - 72.0).max(160.0) }
-
 fn where_saved(path: &std::path::Path) -> String {
     if cfg!(target_os = "android") { "Downloads/Leaf Notes".into() } else { path.display().to_string() }
 }

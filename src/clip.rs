@@ -12,6 +12,7 @@
 //!
 //! The paste button next to key and password fields (`field`) reads the clipboard directly.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))] // the bridge itself is Android-only; its logic is tested everywhere
+use crate::chrome::sheet::Reveal;
 use eframe::egui::{self, Event, OutputCommand};
 
 /// Sits in egui-winit's internal clipboard so that Ctrl+V always produces a `Paste` event; never reaches a text field.
@@ -92,12 +93,12 @@ pub(crate) fn field(ui: &mut egui::Ui, id: egui::Id, text: &mut String, password
         e
     }
     #[cfg(not(target_os = "android"))]
-    { ui.add(edit(id, text, password, &hint, width)) }
+    { ui.add(edit(id, text, password, &hint, width)).reveal() }
     #[cfg(target_os = "android")]
     {
         ui.horizontal(|ui| {
             let button_w = 76.0;
-            let mut r = ui.add(edit(id, text, password, &hint, (width.min(ui.available_width()) - button_w).max(80.0)));
+            let mut r = ui.add(edit(id, text, password, &hint, (width.min(ui.available_width()) - button_w).max(80.0))).reveal();
             if ui.button(crate::tr("Paste")).clicked() {
                 if let Some(t) = get_text().filter(|t| !t.trim().is_empty()) {
                     *text = t.trim().to_string();

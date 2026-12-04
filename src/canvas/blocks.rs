@@ -527,11 +527,14 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                 let est_h = 220.0;
                 let top_bound = screen.top() + st.bars[0] + 8.0;
                 let bot_bound = screen.bottom() - st.bars[1] - 8.0;
+                let room_h = (bot_bound - top_bound).max(120.0);
                 let y = if bot_bound - anchor_below.y >= est_h || bot_bound - anchor_below.y >= anchor_above.y - top_bound {
                     anchor_below.y.clamp(top_bound, (bot_bound - 140.0).max(top_bound))
                 } else {
                     (anchor_above.y - est_h).max(top_bound)
                 };
+                // what's below the editor's top edge down to the keyboard: it scrolls when that's less than it needs
+                let max_h = (bot_bound - y).clamp(100.0, room_h);
                 let x = anchor_below.x.clamp(screen.left() + 8.0, (screen.right() - pop_w - 8.0).max(screen.left() + 8.0));
                 egui::Area::new(egui::Id::unique(("math-editor", b.id)))
                     .order(egui::Order::Foreground)
@@ -539,6 +542,9 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                     .show(&ctx, |ui| {
                         egui::Frame::popup(ui.style()).corner_radius(10).inner_margin(10).show(ui, |ui| {
                             ui.set_width((pop_w - 20.0).max(180.0));
+                            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                            ui.spacing_mut().scroll.bar_width = 5.0;
+                            egui::ScrollArea::vertical().id_salt(("math-editor-scroll", b.id)).max_height(max_h - 20.0).auto_shrink([false, true]).show(ui, |ui| {
                             if src.trim().is_empty() {
                                 ui.label(RichText::new(tr("Type LaTeX below, or tap the symbols.")).weak());
                             } else {
@@ -567,6 +573,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                             if ui.add(egui::Button::new(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base())).clicked() {
                                 st.canvas.editing = None;
                             }
+                            });
                         });
                     });
             }

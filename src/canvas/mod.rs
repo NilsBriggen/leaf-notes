@@ -846,10 +846,10 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
         let r = ui
             .horizontal(|ui| {
-                let r = ui.add_enabled(
+                let r = crate::chrome::sheet::Reveal::reveal(ui.add_enabled(
                     !busy,
                     egui::TextEdit::singleline(&mut st.locks.unlock_pw).password(!show).hint_text(tr("Password")).desired_width(250.0),
-                );
+                ));
                 if ui.add_enabled(!busy, egui::Button::new(if show { "🙈" } else { "👁" }).frame_when_inactive(false)).tip(if show { "Hide the password" } else { "Show the password" }).clicked() {
                     show ^= true;
                 }
