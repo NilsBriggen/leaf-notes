@@ -7,7 +7,19 @@ use eframe::egui::{Align2, FontId, Rect, RichText, Sense};
 
 impl NotesApp {
     pub(crate) fn ribbon(&mut self, ui: &mut egui::Ui) {
-        if !self.st.p.ribbon_open || self.st.canvas.typing_kb { return; }
+        let kb = self.st.canvas.typing_kb;
+        let compact = self.st.nav.compact;
+        if compact && !self.st.p.ribbon_open && !kb { self.ribbon_handle(ui); }
+        if !self.st.p.ribbon_open || kb {
+            self.st.nav.ribbon_sheet = false;
+            return;
+        }
+        // A phone gets one row of the tools used most, and everything else in a sheet from the bottom.
+        if self.st.nav.phone {
+            self.tool_strip(ui);
+            if self.st.nav.ribbon_sheet { self.ribbon_sheet(ui.ctx()); }
+            return;
+        }
         let desk = ui.visuals().panel_fill;
         let touch = self.st.nav.touch_ui;
         egui::Panel::top("ribbon")
@@ -29,20 +41,23 @@ impl NotesApp {
                         ui.horizontal_top(|ui| {
                             let (row, gap, bar) = (ui.spacing().interact_size.y, ui.spacing().item_spacing.y, ui.spacing().scroll);
                             let groups = (row * 2.0 + 6.0).max(52.0) + if row < 30.0 { 13.0 + gap } else { 0.0 };
-                            ui.set_min_height(groups + bar.bar_width + bar.bar_inner_margin + bar.bar_outer_margin);
+                            // no scroll bar in compact chrome: the faded edge says "more this way" and a finger just drags
+                            let bar_h = if compact { 0.0 } else { bar.bar_width + bar.bar_inner_margin + bar.bar_outer_margin };
+                            ui.set_min_height(groups + bar_h);
                             let fold = 16.0 + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
                             let tab_key = self.st.tab as u8;
                             let nudge_id = egui::Id::unique(("ribbon-nudge", tab_key));
                             let edge_id = egui::Id::unique(("ribbon-edges", tab_key));
                             let pending_offset: Option<f32> = ui.data_mut(|d| d.remove_temp(nudge_id));
                             let (had_left, had_right, last_off, last_max) = ui.data(|d| d.get_temp::<(bool, bool, f32, f32)>(edge_id)).unwrap_or((false, false, 0.0, 0.0));
+                            let (chevron_left, chevron_right) = (had_left && !compact, had_right && !compact);
                             let chevron_slot = 24.0;
-                            let reserved = (if had_left { chevron_slot } else { 0.0 }) + (if had_right { chevron_slot } else { 0.0 });
+                            let reserved = (if chevron_left { chevron_slot } else { 0.0 }) + (if chevron_right { chevron_slot } else { 0.0 });
                             let w = (ui.available_width() - fold - reserved).max(80.0);
                             let step = (w * 0.55).max(140.0);
                             let mut nudge_to: Option<f32> = None;
                             // Allocate dedicated scroll chevron buttons OUTSIDE the ScrollArea so they never obscure tools or swatches.
-                            if had_left {
+                            if chevron_left {
                                 let (r, resp) = ui.allocate_exact_size(Vec2::new(22.0, groups), Sense::click());
                                 let pill = Rect::from_center_size(r.center(), Vec2::new(22.0, 28.0));
                                 let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
@@ -56,6 +71,7 @@ impl NotesApp {
                                 .id_salt(("ribbon-scroll", tab_key))
                                 .max_width(w)
                                 .auto_shrink([false, true]);
+                            if compact { sa = sa.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden); }
                             if let Some(off) = pending_offset {
                                 sa = sa.horizontal_scroll_offset(off);
                             }
@@ -63,14 +79,7 @@ impl NotesApp {
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 2.0;
-                                    match self.st.tab {
-                                        Tab::Home => self.ribbon_home(ui),
-                                        Tab::Insert => self.ribbon_insert(ui),
-                                        Tab::Draw => self.ribbon_draw(ui),
-                                        Tab::Ai => self.ribbon_ai(ui),
-                                        Tab::Study => self.ribbon_study(ui),
-                                        Tab::View => self.ribbon_view(ui),
-                                    }
+                                    self.ribbon_tab(ui);
                                 });
                             });
                             let max_x = (out.content_size.x - out.inner_rect.width()).max(0.0);
@@ -83,7 +92,7 @@ impl NotesApp {
                                 if can_left { paint_edge_fade(painter, out.inner_rect, true, bg); }
                                 if can_right { paint_edge_fade(painter, out.inner_rect, false, bg); }
                             }
-                            if had_right {
+                            if chevron_right {
                                 let (r, resp) = ui.allocate_exact_size(Vec2::new(22.0, groups), Sense::click());
                                 let pill = Rect::from_center_size(r.center(), Vec2::new(22.0, 28.0));
                                 let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
@@ -108,6 +117,18 @@ impl NotesApp {
                         });
                     });
             });
+    }
+
+    /// The groups of the chosen tab, side by side (the caller scrolls them).
+    pub(super) fn ribbon_tab(&mut self, ui: &mut egui::Ui) {
+        match self.st.tab {
+            Tab::Home => self.ribbon_home(ui),
+            Tab::Insert => self.ribbon_insert(ui),
+            Tab::Draw => self.ribbon_draw(ui),
+            Tab::Ai => self.ribbon_ai(ui),
+            Tab::Study => self.ribbon_study(ui),
+            Tab::View => self.ribbon_view(ui),
+        }
     }
 
     fn tool_buttons(&mut self, ui: &mut egui::Ui, tools: &[(Tool, &str, &str)]) {
@@ -613,7 +634,7 @@ impl NotesApp {
 }
 
 /// Soft translucent edge fade indicating horizontally scrolled ribbon content.
-fn paint_edge_fade(painter: &egui::Painter, rect: Rect, left: bool, bg: Color32) {
+pub(super) fn paint_edge_fade(painter: &egui::Painter, rect: Rect, left: bool, bg: Color32) {
     let steps = 5;
     let total_w = 16.0;
     let sw = total_w / steps as f32;

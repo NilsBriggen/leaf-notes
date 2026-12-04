@@ -208,6 +208,8 @@ pub(crate) struct CanvasState {
     pub canvas_avail: Vec2,
     /// Typing a note with the on-screen keyboard up: the toolbar and page header step aside.
     pub typing_kb: bool,
+    /// A text note was typed into this frame (the compact toolbar folds away on the first keystroke).
+    pub typed: bool,
     /// Where a press on a selection's buttons began (touch forgets it by the time the finger lifts).
     pub sel_press: Option<Pos2>,
     /// Fingers on the screen now (where each started), and the current touch gesture:
@@ -294,6 +296,7 @@ impl Default for CanvasState {
             editing: None,
             canvas_avail: Vec2::ZERO,
             typing_kb: false,
+            typed: false,
             sel_press: None,
             fingers: HashMap::new(),
             pointers: Default::default(),
@@ -352,6 +355,14 @@ pub(crate) struct NavState {
     pub compact: bool,
     /// Compact chrome on a screen under 600 dp wide: the page title and the page actions live in the title bar.
     pub phone: bool,
+    /// Compact chrome was on last frame (to notice it switching, which folds or restores the toolbar).
+    pub was_compact: bool,
+    /// What `ribbon_open` was on the desktop layout: compact chrome starts the toolbar folded and never saves that.
+    pub desktop_ribbon: bool,
+    /// The phone's "More" bottom sheet (every toolbar tab) is open.
+    pub ribbon_sheet: bool,
+    /// A stroke was being drawn last frame (the toolbar folds away when it ends, never mid-stroke).
+    pub was_inking: bool,
     /// A page action picked in the title bar's menu, carried out after the page is drawn.
     pub page_action: Option<crate::canvas::PageAction>,
     /// The all-tasks list is showing in the page column.
@@ -390,6 +401,10 @@ impl Default for NavState {
             touch_ui: false,
             compact: false,
             phone: false,
+            was_compact: false,
+            desktop_ribbon: true,
+            ribbon_sheet: false,
+            was_inking: false,
             page_action: None,
             tasks: false,
             search: String::new(),

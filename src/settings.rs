@@ -110,7 +110,11 @@ impl NotesApp {
                             row(ui, "High contrast", "Full-strength text and stronger borders, easier to read.", |ui| { toggle(ui, &mut p.high_contrast); });
                             row(ui, "Serif headings", "Page titles and headings in a book-style typeface.", |ui| { toggle(ui, &mut p.serif); });
                             row(ui, "Show the assistant pane", "The AI pane on the right of the page.", |ui| { toggle(ui, &mut p.show_ai); });
-                            row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
+                            if self.st.nav.compact {
+                                row(ui, "Fold the toolbar while writing", "The toolbar folds away after your first stroke or keystroke; the little handle at the top of the page (or the tab chip) brings it back.", |ui| { toggle(ui, &mut p.ribbon_autohide); });
+                            } else {
+                                row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
+                            }
                             row(ui, "Compact layout on touch screens", "One slim title row and no status bar, so the page gets the room. Off: the full layout with the tab row and the status bar.", |ui| { toggle(ui, &mut p.compact_chrome); });
                         }
                         1 => {

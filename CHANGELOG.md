@@ -9,6 +9,14 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Audio still playing from another page is the same pill with that page's title (tap it to go there) and a ✕: the mini-player bar is gone on touch screens. While recording, the one indicator is the red timer in the title bar.
 - The desktop layout is unchanged.
 
+**Toolbar on phones and tablets**
+- On touch screens the toolbar starts folded away, so the page gets the whole screen. A small ▾ handle floats at the top of the page: tap it, or swipe down from it, to bring the toolbar back (the tab chip in the title bar still works too).
+- It folds away again after your first stroke (when the pen lifts, never in the middle of one) or your first keystroke. `Settings ▸ Appearance ▸ Fold the toolbar while writing` turns that off.
+- Phones get a one-row strip of the tools you use most: type, pen, eraser, undo, insert and more. Insert lists notes, tables, pictures and equations; More slides up a sheet with every toolbar tab, and picking a tab from the title bar's chip opens that sheet too.
+- Tablets keep the full toolbar, now with a faded edge instead of sideways chevrons and a scroll bar; drag it with a finger.
+- The folded state is never saved as your desktop choice, and a keyboard opening or closing no longer opens or folds the toolbar.
+- Screenshots: `leafnotes --screenshot out.png --size 411x891 --ppp 2.625 --touch --toolbar draw --sheet` draws the unfolded toolbar and the phone sheet.
+
 **Pen & palm rejection (Android)**
 - Your resting hand no longer draws, pans, zooms or undoes: while the S Pen hovers over the screen, touches it, or did so in the last 500 ms, finger and palm touches are ignored, and fingers already down are cancelled. Contacts the system flags as palms, or that are far wider than a fingertip, are ignored too, and a new finger-down waits 40 ms while a pen tool is armed.
 - New setting `Settings ▸ Pen & input ▸ Palm rejection time` (0–1500 ms, default 500; 0 = only while the pen touches).

@@ -5,6 +5,7 @@ mod compact;
 mod dialogs;
 mod nav;
 mod ribbon;
+mod ribbon_compact;
 mod search_tasks;
 mod status_bar;
 mod title_bar;
