@@ -162,6 +162,8 @@ pub(crate) struct Prefs {
     pub pen_detect: bool,
     /// Palm rejection: milliseconds after the stylus last hovered or touched during which fingers are ignored (0 = only while it touches).
     pub palm_grace_ms: u32,
+    /// A quick tap with two fingers undoes, with three redoes (on the page only).
+    pub tap_undo: bool,
     pub lang: String,
     pub seen_version: String,
     pub high_contrast: bool,
@@ -179,7 +181,7 @@ impl Default for Prefs {
             follow_system: false, accent: [15, 118, 110], note_size: 15.0, line: 1.55, serif: true, new_paper: Paper::Plain,
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
-            pen_detect: false, palm_grace_ms: 500, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
+            pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
         }
     }
 }

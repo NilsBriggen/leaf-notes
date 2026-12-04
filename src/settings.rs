@@ -118,6 +118,7 @@ impl NotesApp {
                             #[cfg(not(target_os = "android"))]
                             row(ui, "Draw with the mouse or trackpad", "On Linux, drawing tablets act like a mouse — switch this on to draw with them.", |ui| { toggle(ui, &mut p.draw_mouse); });
                             row(ui, "Draw with a finger", "Some phones report finger pressure like a pen; on those, fingers may still draw.", |ui| { toggle(ui, &mut p.draw_finger); });
+                            row(ui, "Tap to undo and redo", "Tap the page with two fingers to undo, with three to redo. Never fires over menus, dialogs or while typing, or right after the pen.", |ui| { toggle(ui, &mut p.tap_undo); });
                             #[cfg(target_os = "android")]
                             row(ui, "Palm rejection time", "How long after the pen was last near the screen touches by your hand are ignored. Longer = safer for a resting palm; 0 = only while the pen touches.", |ui| { ui.add(egui::Slider::new(&mut p.palm_grace_ms, 0..=1500).step_by(50.0).suffix(" ms")); });
                             row(ui, "Pressure-sensitive lines", "Press harder for thicker ink (fountain pen, pencil). Off: even lines.", |ui| { toggle(ui, &mut p.pressure); });
