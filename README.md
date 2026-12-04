@@ -76,21 +76,21 @@ Without the Google secret, the app builds fine but its Google Drive option says 
 
 ```sh
 gh secret set LEAFNOTES_GOOGLE_SECRET            # paste the GOCSPX-… value
-gh secret set ANDROID_KEYSTORE_B64 < release.keystore.b64
-gh secret set ANDROID_KEYSTORE_PASSWORD < release.keystore.pass   # the file holds just the password, no trailing newline
+gh secret set ANDROID_KEYSTORE_B64 < ~/.local/share/leafnotes-signing/leafnotes-release.keystore.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD < ~/.local/share/leafnotes-signing/leafnotes-release.keystore.pass   # the file holds just the password, no trailing newline
 ```
 
-**The Android release key is not in the repository** (neither the keystore nor its password). Make it once, keep the keystore and password in your password manager plus a backup, and never commit them (`.gitignore` covers `android/*.keystore`, `*.keystore.pass`, `*.jks`):
+**The Android release key is not in the repository** (neither the keystore nor its password). Make it once, **outside the repository**, keep the keystore and password in your password manager plus a backup, and never commit them (as a safety net, `.gitignore` ignores `*.keystore`, `*.keystore.pass`, `*.keystore.b64` and `*.jks` anywhere in the tree):
 
 ```sh
-umask 077
-head -c 36 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' > release.keystore.pass
-keytool -genkeypair -keystore release.keystore -storetype PKCS12 -storepass:file release.keystore.pass -keypass:file release.keystore.pass \
-  -alias leafnotes -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Leaf Notes, O=Leaf Notes"
-base64 -w0 release.keystore > release.keystore.b64
+sh tools/gen-release-key.sh
 ```
 
-The key must never change once users have installed an APK signed with it: Android refuses to update an app signed with a different key (the app has to be uninstalled first, so export or sync your notes). Local builds with `sh tools/android-build.sh` use a random debug key made on first run, so they can't update a CI build either; to sign locally with the release key, set `CARGO_APK_RELEASE_KEYSTORE` and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD`. To see which key an APK carries: `apksigner verify --print-certs LeafNotes.apk`. With a Windows code-signing certificate in the two Windows secrets above, CI signs the program and the installer, so Windows no longer warns about an unknown publisher.
+It writes `leafnotes-release.keystore`, `.keystore.pass` and `.keystore.b64` into `~/.local/share/leafnotes-signing` (mode 700/600; set `LEAFNOTES_SIGNING_DIR` to use another directory outside the repo). It is a plain `sh` script, so it behaves the same whether you start it from bash, fish or zsh.
+
+**If that directory already holds a `leafnotes-release.keystore*`, it is the live release key.** The script refuses to overwrite it, prints an error and touches nothing. Don't work around that: losing the password means losing the ability to update installed apps.
+
+The key must never change once users have installed an APK signed with it: Android refuses to update an app signed with a different key (the app has to be uninstalled first, so export or sync your notes). Local builds with `sh tools/android-build.sh` use a random debug key made on first run, so they can't update a CI build either; to sign locally with the release key, set `CARGO_APK_RELEASE_KEYSTORE` (path to `leafnotes-release.keystore`) and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD`. To see which key an APK carries: `apksigner verify --print-certs LeafNotes.apk`. With a Windows code-signing certificate in the two Windows secrets above, CI signs the program and the installer, so Windows no longer warns about an unknown publisher.
 
 For Google Drive, the Google Cloud project also needs the **Google Drive API** turned on. While its consent screen is in "Testing", Google ends sign-ins after 7 days; publish the app (the `drive.file` scope needs no review) to avoid that.
 
