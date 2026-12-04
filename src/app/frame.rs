@@ -297,8 +297,10 @@ impl eframe::App for NotesApp {
         // On phones / narrow drawers, when a full-width drawer (Nav or AI) is open, skip CentralPanel so no sliver renders.
         let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W && (self.st.p.show_nav || self.st.p.show_ai);
         let page_area = ui.available_rect_before_wrap();
+        let handle_gap = if phone_covered { 0.0 } else { self.ribbon_handle_gap() };
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             if phone_covered { return; }
+            ui.add_space(handle_gap);
             if !self.st.persist && self.screenshot.is_none() {
                 let dark = ui.visuals().dark_mode;
                 let bg = if dark { Color32::from_rgb(72, 34, 28) } else { Color32::from_rgb(254, 226, 226) };
@@ -317,6 +319,7 @@ impl eframe::App for NotesApp {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
         });
+        if !phone_covered { self.ribbon_handle(&ctx, page_area); }
         // touch layout: the lecture audio is a small pill over the page (the desktop layout has its bar under the title)
         if self.st.nav.compact && !phone_covered {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];

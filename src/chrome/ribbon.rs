@@ -9,7 +9,6 @@ impl NotesApp {
     pub(crate) fn ribbon(&mut self, ui: &mut egui::Ui) {
         let kb = self.st.canvas.typing_kb;
         let compact = self.st.nav.compact;
-        if compact && !self.st.p.ribbon_open && !kb { self.ribbon_handle(ui); }
         if !self.st.p.ribbon_open || kb {
             self.st.nav.ribbon_sheet = false;
             return;

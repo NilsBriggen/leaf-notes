@@ -16,6 +16,9 @@ use eframe::egui::{Align2, FontId, Id, Order, Rect, RichText, Sense};
 /// Height of a finger target in the strip, in dp.
 const BTN: f32 = 44.0;
 
+/// Height kept above a tablet's page for the folded toolbar's handle, in dp.
+const HANDLE_GAP: f32 = 36.0;
+
 /// An icon over a one-word caption in a cell of `w` x 44 dp, like the ribbon's buttons.
 fn strip_btn(ui: &mut egui::Ui, w: f32, icon: &str, label: &str, selected: bool) -> egui::Response {
     let label = tr(label);
@@ -36,20 +39,39 @@ fn strip_btn(ui: &mut egui::Ui, w: f32, icon: &str, label: &str, selected: bool)
 }
 
 impl NotesApp {
-    /// The folded toolbar's handle: a small pill centred under the title row, floating over the page.
-    pub(super) fn ribbon_handle(&mut self, ui: &mut egui::Ui) {
-        if self.st.canvas.current.is_some() || !self.st.modals.is_empty() { return; }
-        let screen = ui.ctx().content_rect();
-        let top = ui.available_rect_before_wrap().top();
-        let (fill, line, ink) = (ui.visuals().extreme_bg_color, ui.visuals().widgets.noninteractive.bg_stroke, ui.visuals().weak_text_color());
+    /// Whether the toolbar is folded away on a touch layout, so the handle has its place at the top of the page.
+    pub(crate) fn ribbon_folded(&self) -> bool {
+        self.st.nav.compact && !self.st.p.ribbon_open && !self.st.canvas.typing_kb
+    }
+
+    /// Whether the handle is drawn: not while a stroke is under way and not under a dialog.
+    pub(crate) fn ribbon_handle_shown(&self) -> bool {
+        self.ribbon_folded() && self.st.canvas.current.is_none() && self.st.modals.is_empty()
+    }
+
+    /// Room kept above the page for the handle where the page has its own title row (tablet): the handle hangs in
+    /// that gap, so it never covers the title or takes its taps. A phone's title lives in the title bar instead.
+    /// Kept whether or not the handle is drawn at that moment, so the page doesn't slide under a stroke or a dialog.
+    pub(crate) fn ribbon_handle_gap(&self) -> f32 {
+        if self.ribbon_folded() && !self.st.nav.phone { HANDLE_GAP } else { 0.0 }
+    }
+
+    /// The folded toolbar's handle: a small pill centred on the page column (not the screen: the notebook panes may
+    /// sit beside it), hanging from the top of the page.
+    pub(crate) fn ribbon_handle(&mut self, ctx: &egui::Context, page: Rect) {
+        if !self.ribbon_handle_shown() { return; }
+        // the pill hangs in the gap above the page; the finger target is the gap plus a little of the page's top margin,
+        // which is as far down as it can go without reaching the title (a tablet's page has its own title row)
+        let pill_h = if self.st.nav.phone { 22.0 } else { HANDLE_GAP - 6.0 };
         let mut show = false;
         egui::Area::new(Id::unique("ribbon-handle"))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_TOP)
-            .fixed_pos(Pos2::new(screen.center().x, top))
-            .show(ui.ctx(), |ui| {
+            .fixed_pos(Pos2::new(page.center().x, page.top()))
+            .show(ctx, |ui| {
+                let (fill, line, ink) = (ui.visuals().extreme_bg_color, ui.visuals().widgets.noninteractive.bg_stroke, ui.visuals().weak_text_color());
                 let (rect, r) = ui.allocate_exact_size(Vec2::new(72.0, BTN), Sense::click_and_drag());
-                let pill = Rect::from_min_size(rect.min + Vec2::new(8.0, 0.0), Vec2::new(56.0, 22.0));
+                let pill = Rect::from_min_size(rect.min + Vec2::new(8.0, 0.0), Vec2::new(56.0, pill_h));
                 let (bg, glyph) = if r.is_pointer_button_down_on() { (ui.visuals().widgets.active.weak_bg_fill, ui.visuals().strong_text_color()) } else { (fill, ink) };
                 ui.painter().rect(pill, egui::CornerRadius { nw: 0, ne: 0, sw: 11, se: 11 }, bg, line, egui::StrokeKind::Inside);
                 ui.painter().text(pill.center(), Align2::CENTER_CENTER, "▾", FontId::proportional(15.0), glyph);

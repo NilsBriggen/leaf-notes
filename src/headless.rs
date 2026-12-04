@@ -889,6 +889,33 @@ mod clickthrough {
     }
 
     #[test]
+    fn the_folded_toolbar_handle_keeps_clear_of_the_title_and_every_other_control() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let handle = control(&h, "Show the toolbar").unwrap_or_else(|| panic!("{name}: no handle")).2;
+            // what the finger could mean instead: named buttons and tabs, and the title field (the widest text field
+            // above the writing area; unnamed ones belong to notes that are scrolled out of sight)
+            let clash: Vec<String> = h.controls.values()
+                .filter(|c| matches!(c.0, accesskit::Role::Button | accesskit::Role::Tab | accesskit::Role::ComboBox) && !c.1.is_empty() && c.1 != crate::tr("Show the toolbar") && c.2.intersects(handle))
+                .map(|c| format!("{:?} {:?} {:?}", c.0, c.1, c.2)).collect();
+            assert!(clash.is_empty(), "{name}: the handle {handle:?} covers:\n  {}", clash.join("\n  "));
+            let sheet = h.app.st.canvas.sheet;
+            let title = h.controls.values()
+                .filter(|c| matches!(c.0, accesskit::Role::TextInput | accesskit::Role::MultilineTextInput) && c.2.top() < sheet.top())
+                .map(|c| c.2).max_by(|a, b| a.width().total_cmp(&b.width()))
+                .unwrap_or_else(|| panic!("{name}: no title field above the writing area"));
+            assert!(!title.intersects(handle), "{name}: the handle {handle:?} sits on the title field {title:?}");
+            // it hangs from the page column, not the middle of the screen
+            assert!(sheet.x_range().contains(handle.center().x), "{name}: the handle {handle:?} is over the page column {sheet:?}");
+            assert!((handle.center().x - sheet.center().x).abs() < 12.0, "{name}: the handle {handle:?} is centred on the page column {sheet:?}");
+            // a tap in the middle of the title is the title's, not the handle's
+            press_at(&mut h, title.center());
+            assert!(!h.app.st.p.ribbon_open, "{name}: tapping the title must not open the toolbar");
+        }
+    }
+
+    #[test]
     fn the_toolbar_starts_folded_on_touch_screens_and_a_handle_brings_it_back() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
