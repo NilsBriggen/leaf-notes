@@ -1,0 +1,7 @@
+# Pen tool armed: the palm lands 10 ms before the pen hover, inside the hold, so it never reaches the app.
+config grace=500 armed=1 palm_px=220
+0    DOWN 0:finger:900,1200:80
+10   HOVER_ENTER 0:stylus:400,400:0
+60   tick
+70   MOVE 0:finger:901,1201:80
+500  UP 0:finger:901,1201:80

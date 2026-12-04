@@ -1,0 +1,18 @@
+# The pen lifts and the palm comes down on the next move; two palm contacts must not become an undo tap.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:stylus:400,400:0
+    => PEN START 0
+100  MOVE 0:stylus:410,400:0
+    => PEN MOVE 0
+300  UP 0:stylus:420,400:0
+    => PEN END 0
+350  DOWN 1:finger:700,1100:90
+360  POINTER_DOWN idx=1 1:finger:700,1100:90 2:finger:760,1150:90
+400  MOVE 1:finger:701,1101:90 2:finger:761,1151:90
+450  POINTER_UP idx=1 1:finger:701,1101:90 2:finger:761,1151:90
+460  UP 1:finger:701,1101:90
+# 501 ms after the lift a finger counts again
+801  DOWN 3:finger:300,300:40
+    => FINGER START 3
+850  UP 3:finger:300,300:40
+    => FINGER END 3

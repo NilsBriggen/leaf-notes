@@ -1,0 +1,11 @@
+# The pen touches while two fingers are down: their cancels reach the app before the pen's first sample.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:finger:300,300:40
+    => FINGER START 0
+10   POINTER_DOWN idx=1 0:finger:300,300:40 1:finger:500,300:40
+    => FINGER START 1
+20   DOWN 0:stylus:400,400:0
+    => FINGER CANCEL 0
+    => FINGER CANCEL 1
+    => PEN START 0
+30   MOVE 0:finger:301,301:40 1:finger:501,301:40
