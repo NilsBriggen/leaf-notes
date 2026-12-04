@@ -153,7 +153,7 @@ impl NotesApp {
                             let a = &mut self.st.ai;
                             ui.label(RichText::new(tr("Pick a service, paste your key. Your key stays on this device and is sent only to the server below.")).weak());
                             ui.horizontal_wrapped(|ui| {
-                                if ui.button(tr("Anthropic")).clicked() { *a = ai::AiSettings { api_key: a.api_key.clone(), ..Default::default() }; }
+                                if ui.button(tr("Anthropic")).clicked() { *a = ai::AiSettings { keys: std::mem::take(&mut a.keys), ..Default::default() }; }
                                 if ui.button(tr("OpenAI")).clicked() { a.provider = ai::Provider::OpenAiCompatible; a.base_url = "https://api.openai.com/v1".into(); a.model = "gpt-4o".into(); a.transcribe_model = "whisper-1".into(); }
                                 if ui.button(tr("OpenRouter")).clicked() { a.provider = ai::Provider::OpenAiCompatible; a.base_url = "https://openrouter.ai/api/v1".into(); a.model = "anthropic/claude-sonnet-5.5".into(); a.transcribe_model = "whisper-1".into(); }
                                 if ui.button(tr("Ollama (on this computer)")).clicked() { a.provider = ai::Provider::OpenAiCompatible; a.base_url = "http://localhost:11434/v1".into(); a.model = "llama3.2-vision".into(); }
@@ -180,7 +180,7 @@ impl NotesApp {
                                     ui.label(RichText::new(tr("Server address")).size(12.5).weak());
                                     ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(f32::INFINITY));
                                     ui.label(RichText::new(tr("API key")).size(12.5).weak());
-                                    crate::clip::field(ui, &mut a.api_key, true, Some(tr("paste your key").to_string()), f32::INFINITY);
+                                    key_field(ui, a, f32::INFINITY);
                                     ui.label(RichText::new(tr("Model")).size(12.5).weak());
                                     ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(f32::INFINITY));
                                     if a.provider == ai::Provider::OpenAiCompatible {
@@ -196,7 +196,7 @@ impl NotesApp {
                                         });
                                         ui.end_row();
                                         ui.label(tr("Server address")); ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(ui.available_width().min(300.0))); ui.end_row();
-                                        ui.label(tr("API key")); crate::clip::field(ui, &mut a.api_key, true, Some(tr("paste your key").to_string()), ui.available_width().min(300.0)); ui.end_row();
+                                        ui.label(tr("API key")); key_field(ui, a, ui.available_width().min(300.0)); ui.end_row();
                                         ui.label(tr("Model")); ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(ui.available_width().min(300.0))); ui.end_row();
                                         if a.provider == ai::Provider::OpenAiCompatible {
                                             ui.label(tr("Speech to text")); ui.add(egui::TextEdit::singleline(&mut a.transcribe_model).desired_width(ui.available_width().min(300.0))).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)"); ui.end_row();
@@ -517,4 +517,21 @@ fn storage_summary(dir: &std::path::Path) -> String {
     let s = tf!("Recordings {a} · Pictures {b} · PDFs and files {c} · Notes and history {d}", a = mb(sizes[0]), b = mb(sizes[1]), c = mb(sizes[2]), d = mb(sizes[3]));
     CACHE.with(|c| *c.borrow_mut() = (now_f(), s.clone()));
     s
+}
+
+/// The key box. A key belongs to the server named in the address, so it follows the address: pick
+/// another service and this box shows (and edits) that service's key, never the previous one's.
+fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32) {
+    ui.vertical(|ui| {
+        let Some(host) = ai::key_host(&a.base_url) else {
+            ui.add_enabled(false, egui::TextEdit::singleline(&mut String::new()).hint_text(tr("enter the server address first")).desired_width(width));
+            return;
+        };
+        let mut key = a.keys.get(&host).cloned().unwrap_or_default();
+        if crate::clip::field(ui, &mut key, true, Some(tr("paste your key").to_string()), width).changed() {
+            a.set_key(&host, key.clone());
+        }
+        let note = if key.trim().is_empty() && a.local() { tr("No key needed for a server on this computer or home network.").to_string() } else { tf!("Key is sent to {host}", host = host) };
+        ui.label(RichText::new(note).size(11.5).weak());
+    });
 }

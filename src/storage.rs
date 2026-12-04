@@ -314,7 +314,7 @@ impl SaveWorker {
                             }
                         }
                         let mut ai = job.ai;
-                        ai.api_key = crate::keys::store("ai-key", &ai.api_key);
+                        ai.seal_keys();
                         let mut sy = job.sync;
                         sy.password = crate::keys::store("webdav-password", &sy.password);
                         sy.google_token = crate::keys::store("google-token", &sy.google_token);
