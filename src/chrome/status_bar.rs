@@ -126,6 +126,17 @@ impl NotesApp {
                         if !phone_toast {
                             self.focus_timer(ui);
                         }
+                        if let Some((at, redone)) = self.st.canvas.tap_undone {
+                            if now_f() - at < 10.0 {
+                                if ui.add(egui::Button::new(RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" })).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+                                    self.st.canvas.tap_undone = None;
+                                    self.undo(!redone);
+                                }
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                            } else {
+                                self.st.canvas.tap_undone = None;
+                            }
+                        }
                         if self.st.nav.undo_delete.is_some_and(|t| now_f() - t < 10.0) && !self.store.trash.is_empty() {
                             if ui.add(egui::Button::new(RichText::new(tr("↶ Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
                                 self.st.nav.undo_delete = None;
