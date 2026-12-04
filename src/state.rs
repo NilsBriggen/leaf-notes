@@ -214,6 +214,15 @@ pub(crate) struct CanvasState {
     /// (began, most fingers, any moved, when the first finger lifted).
     pub fingers: HashMap<u64, Pos2>,
     pub gesture: (f64, usize, bool, f64),
+    /// Where each finger of the current gesture landed, when the last one did, and whether
+    /// every landing so far was a plain tap candidate (on the page, nothing open, pen away).
+    pub gesture_pts: Vec<Pos2>,
+    pub gesture_last_down: f64,
+    pub gesture_ok: bool,
+    /// The page area as drawn last frame (None when the page isn't showing).
+    pub rect: Option<egui::Rect>,
+    /// When a finger tap last undid (or redid, true) something, for the toast's button.
+    pub tap_undone: Option<(f64, bool)>,
     /// Each page's zoom.
     pub scales: HashMap<u64, f32>,
     /// Tool to restore after erasing with stylus eraser end or side button.
@@ -286,6 +295,11 @@ impl Default for CanvasState {
             sel_press: None,
             fingers: HashMap::new(),
             gesture: (0.0, 0, false, 0.0),
+            gesture_pts: vec![],
+            gesture_last_down: 0.0,
+            gesture_ok: false,
+            rect: None,
+            tap_undone: None,
             scales: HashMap::new(),
             tool_before_erase: None,
             restore_tool: false,

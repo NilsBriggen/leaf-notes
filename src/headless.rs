@@ -328,25 +328,99 @@ mod clickthrough {
         }
     }
 
+    fn touch(id: u64, x: f32, y: f32, phase: egui::TouchPhase) -> egui::Event {
+        egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos: egui::pos2(x, y), force: None }
+    }
+
+    fn page_blocks(h: &Harness) -> usize { h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.len() }
+
+    /// Adds a checklist block (one undo step) and leaves nothing being edited.
+    fn insert_block(h: &mut Harness) {
+        h.click("Insert");
+        h.click("Checklist");
+        h.app.st.canvas.editing = None;
+        h.ctx.memory_mut(|m| m.stop_text_input());
+        h.run(vec![]);
+        h.run(vec![]);
+    }
+
+    /// Fingers tapping at `pts`: each lands `gap` frames after the previous one, all held `hold` more frames.
+    fn tap(h: &mut Harness, pts: &[(f32, f32)], gap: usize, hold: usize) {
+        use egui::TouchPhase::{End, Start};
+        for (i, (x, y)) in pts.iter().enumerate() {
+            h.run(vec![touch(i as u64 + 1, *x, *y, Start)]);
+            if i + 1 < pts.len() { for _ in 1..gap { h.run(vec![]); } }
+        }
+        for _ in 0..hold { h.run(vec![]); }
+        h.run(pts.iter().enumerate().map(|(i, (x, y))| touch(i as u64 + 1, *x, *y, End)).collect());
+        h.run(vec![]);
+    }
+
     #[test]
     fn two_finger_tap_undoes() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
-        let blocks = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.len();
-        let before = blocks(&h);
-        h.click("Insert");
-        h.click("Checklist");
-        assert_eq!(blocks(&h), before + 1);
-        let touch = |id: u64, x: f32, phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos: egui::pos2(x, 600.0), force: None };
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::Start), touch(2, 1000.0, egui::TouchPhase::Start)]);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::End), touch(2, 1000.0, egui::TouchPhase::End)]);
-        assert_eq!(blocks(&h), before, "a quick two-finger tap undoes");
-        h.click("Checklist");
-        assert_eq!(blocks(&h), before + 1);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::Start), touch(2, 1000.0, egui::TouchPhase::Start)]);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::Move), egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(2), phase: egui::TouchPhase::Move, pos: egui::pos2(1000.0, 500.0), force: None }]);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::End), touch(2, 1000.0, egui::TouchPhase::End)]);
-        assert_eq!(blocks(&h), before + 1);
+        let before = page_blocks(&h);
+        insert_block(&mut h);
+        assert_eq!(page_blocks(&h), before + 1);
+        let c = h.app.st.canvas.rect.expect("the page area is known once drawn").center();
+        let two = [(c.x, c.y), (c.x + 100.0, c.y)];
+        tap(&mut h, &two, 1, 2);
+        assert_eq!(page_blocks(&h), before, "a quick two-finger tap on the page undoes");
+        assert!(h.app.st.canvas.tap_undone.is_some(), "the toast offers Redo");
+        h.click("↷ Redo");
+        assert_eq!(page_blocks(&h), before + 1, "the Redo button on the toast takes it back");
+        tap(&mut h, &two, 1, 2);
+        assert_eq!(page_blocks(&h), before);
+        tap(&mut h, &[two[0], two[1], (c.x + 180.0, c.y)], 1, 2);
+        assert_eq!(page_blocks(&h), before + 1, "three fingers redo");
+        // a drag is not a tap
+        use egui::TouchPhase::{End, Move, Start};
+        h.run(vec![touch(1, two[0].0, two[0].1, Start), touch(2, two[1].0, two[1].1, Start)]);
+        h.run(vec![touch(1, two[0].0, two[0].1, Move), touch(2, two[1].0, two[1].1 - 100.0, Move)]);
+        h.run(vec![touch(1, two[0].0, two[0].1, End), touch(2, two[1].0, two[1].1 - 100.0, End)]);
+        assert_eq!(page_blocks(&h), before + 1);
+    }
+
+    #[test]
+    fn finger_tap_undo_ignores_what_is_not_a_tap_on_the_page() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        insert_block(&mut h);
+        let n = page_blocks(&h);
+        let rect = h.app.st.canvas.rect.expect("page area");
+        let c = rect.center();
+        let two = [(c.x, c.y), (c.x + 100.0, c.y)];
+        tap(&mut h, &[(300.0, 20.0), (400.0, 20.0)], 1, 2);
+        assert_eq!(page_blocks(&h), n, "a tap on the title bar is not an undo");
+        tap(&mut h, &two, 6, 1);
+        assert_eq!(page_blocks(&h), n, "fingers landing apart in time are not one tap");
+        tap(&mut h, &[(rect.left() + 20.0, c.y), (rect.right() - 20.0, c.y)], 1, 2);
+        assert_eq!(page_blocks(&h), n, "fingers a whole screen apart are not a tap");
+        tap(&mut h, &two, 1, 30);
+        assert_eq!(page_blocks(&h), n, "a long press is not a tap");
+        h.app.st.canvas.last_pen_at = h.t;
+        tap(&mut h, &two, 1, 2);
+        assert_eq!(page_blocks(&h), n, "right after the pen is a resting hand");
+        h.app.st.canvas.last_pen_at = -10.0;
+        h.app.st.modals.open_settings(0);
+        h.run(vec![]);
+        tap(&mut h, &two, 1, 2);
+        h.app.st.modals.pop();
+        h.run(vec![]);
+        assert_eq!(page_blocks(&h), n, "nothing undoes behind a dialog");
+        h.app.st.canvas.editing = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.last().map(|b| b.id);
+        tap(&mut h, &two, 1, 2);
+        assert_eq!(page_blocks(&h), n, "nothing undoes while typing");
+        h.app.st.canvas.editing = None;
+        h.ctx.memory_mut(|m| m.stop_text_input());
+        h.run(vec![]);
+        h.app.st.p.tap_undo = false;
+        tap(&mut h, &two, 1, 2);
+        assert_eq!(page_blocks(&h), n, "the setting turns it off");
+        h.app.st.p.tap_undo = true;
+        tap(&mut h, &two, 1, 2);
+        assert_eq!(page_blocks(&h), n - 1, "and on again");
     }
 
     #[test]

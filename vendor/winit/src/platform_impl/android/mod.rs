@@ -26,6 +26,7 @@ use crate::window::{
 };
 
 mod keycodes;
+pub(crate) mod palm;
 
 pub(crate) use crate::cursor::{
     NoCustomCursor as PlatformCustomCursor, NoCustomCursor as PlatformCustomCursorSource,
@@ -33,6 +34,9 @@ pub(crate) use crate::cursor::{
 pub(crate) use crate::icon::NoIcon as PlatformIcon;
 
 static HAS_FOCUS: AtomicBool = AtomicBool::new(true);
+
+/// `MotionEvent.FLAG_CANCELED` (Android 13+): the system gave up on this pointer, usually a palm.
+const FLAG_CANCELED: u32 = 0x20;
 
 /// Returns the minimum `Option<Duration>`, taking into account that `None`
 /// equates to an infinite timeout, not a zero timeout (so can't just use
@@ -143,10 +147,9 @@ pub struct EventLoop<T: 'static> {
     cause: StartCause,
     ignore_volume_keys: bool,
     combining_accent: Option<char>,
-    // Leaf Notes: palm rejection. While a stylus is down, finger and palm touches are dropped, and
-    // fingers already down are cancelled, so they can't hold on to the pointer the stylus needs.
-    stylus_down: Option<u64>,
-    fingers: Vec<(u64, PhysicalPosition<f64>)>,
+    // Leaf Notes: palm rejection, see palm.rs. While the stylus hovers, touches, or did so a moment ago, finger
+    // and palm touches are dropped and fingers already down are cancelled.
+    guard: palm::PalmGuard,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -196,8 +199,7 @@ impl<T: 'static> EventLoop<T> {
             cause: StartCause::Init,
             ignore_volume_keys: attributes.ignore_volume_keys,
             combining_accent: None,
-            stylus_down: None,
-            fingers: Vec::new(),
+            guard: palm::PalmGuard::default(),
         })
     }
 
@@ -241,8 +243,8 @@ impl<T: 'static> EventLoop<T> {
                 MainEvent::LostFocus => {
                     HAS_FOCUS.store(false, Ordering::Relaxed);
                     // Leaf Notes: a stroke cut off by another window (no Up arrives) mustn't keep fingers blocked
-                    self.stylus_down = None;
-                    self.fingers.clear();
+                    let cancels = self.guard.reset();
+                    self.emit_touches(cancels, callback);
                     callback(
                         event::Event::WindowEvent {
                             window_id: window::WindowId(WindowId),
@@ -331,6 +333,12 @@ impl<T: 'static> EventLoop<T> {
             },
         }
 
+        // Leaf Notes: finger-downs held back for a moment while a pen tool is armed (palm rejection); after the
+        // input above, so a pen that turned up meanwhile has already dropped them
+        let (grace, _) = palm::config();
+        let late = self.guard.tick(Instant::now(), grace);
+        self.emit_touches(late, callback);
+
         // Empty the user event buffer
         {
             while let Ok(event) = self.user_events_receiver.try_recv() {
@@ -371,6 +379,33 @@ impl<T: 'static> EventLoop<T> {
         self.pending_redraw = pending_redraw;
     }
 
+    /// Leaf Notes: hand finger touches that survived (or were cancelled by) the palm guard to the application.
+    fn emit_touches<F>(&self, outs: Vec<palm::Out>, callback: &mut F)
+    where
+        F: FnMut(event::Event<T>, &RootAEL),
+    {
+        for o in outs {
+            let phase = match o.phase {
+                palm::Phase::Start => event::TouchPhase::Started,
+                palm::Phase::Move => event::TouchPhase::Moved,
+                palm::Phase::End => event::TouchPhase::Ended,
+                palm::Phase::Cancel => event::TouchPhase::Cancelled,
+            };
+            let touch = event::Touch {
+                device_id: event::DeviceId(DeviceId(o.device)),
+                phase,
+                location: PhysicalPosition { x: o.pos[0], y: o.pos[1] },
+                id: o.id,
+                force: None,
+            };
+            let event = event::Event::WindowEvent {
+                window_id: window::WindowId(WindowId),
+                event: event::WindowEvent::Touch(touch),
+            };
+            callback(event, self.window_target());
+        }
+    }
+
     fn handle_input_event<F>(
         &mut self,
         android_app: &AndroidApp,
@@ -385,6 +420,18 @@ impl<T: 'static> EventLoop<T> {
             InputEvent::MotionEvent(motion_event) => {
                 let window_id = window::WindowId(WindowId);
                 let device_id = event::DeviceId(DeviceId(motion_event.device_id()));
+
+                let (grace, armed) = palm::config();
+                let now = Instant::now();
+                // Leaf Notes: a hovering S Pen is the best sign that a hand is about to write
+                if matches!(motion_event.action(), MotionAction::HoverEnter | MotionAction::HoverMove | MotionAction::HoverExit) {
+                    let tool = motion_event.pointer_at_index(0).tool_type();
+                    if matches!(tool, android_activity::input::ToolType::Stylus | android_activity::input::ToolType::Eraser) {
+                        let over = motion_event.action() != MotionAction::HoverExit;
+                        let outs = self.guard.pen_hover(now, over, grace);
+                        self.emit_touches(outs, callback);
+                    }
+                }
 
                 let phase = match motion_event.action() {
                     MotionAction::Down | MotionAction::PointerDown => {
@@ -409,32 +456,33 @@ impl<T: 'static> EventLoop<T> {
                                 Box::new(motion_event.pointers())
                             },
                         };
+                    // the system itself marks a contact it gave up on (FLAG_CANCELED, Android 13+)
+                    let canceled = motion_event.flags().0 & FLAG_CANCELED != 0;
+                    let palm_px = (palm::PALM_MAJOR_DP as f64 * MonitorHandle::new(android_app.clone()).scale_factor()) as f32;
 
                     for pointer in pointers {
                         let location =
                             PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
                         let id = pointer.pointer_id() as u64;
-                        let stylus = matches!(pointer.tool_type(), android_activity::input::ToolType::Stylus | android_activity::input::ToolType::Eraser);
+                        let tool = pointer.tool_type();
+                        let stylus = matches!(tool, android_activity::input::ToolType::Stylus | android_activity::input::ToolType::Eraser);
+                        let guard_phase = match phase {
+                            event::TouchPhase::Started => palm::Phase::Start,
+                            event::TouchPhase::Moved => palm::Phase::Move,
+                            event::TouchPhase::Ended => palm::Phase::End,
+                            event::TouchPhase::Cancelled => palm::Phase::Cancel,
+                        };
                         if stylus {
-                            match phase {
-                                event::TouchPhase::Started => {
-                                    self.stylus_down = Some(id);
-                                    for (fid, at) in std::mem::take(&mut self.fingers) {
-                                        let cancel = event::WindowEvent::Touch(event::Touch { device_id, phase: event::TouchPhase::Cancelled, location: at, id: fid, force: None });
-                                        callback(event::Event::WindowEvent { window_id, event: cancel }, self.window_target());
-                                    }
-                                },
-                                event::TouchPhase::Ended | event::TouchPhase::Cancelled => self.stylus_down = None,
-                                event::TouchPhase::Moved => {},
-                            }
+                            let outs = self.guard.pen_touch(now, guard_phase);
+                            self.emit_touches(outs, callback);
                         } else {
-                            let known = self.fingers.iter().position(|f| f.0 == id);
-                            match phase {
-                                _ if self.stylus_down.is_some() && known.is_none() => continue,
-                                event::TouchPhase::Started => self.fingers.push((id, location)),
-                                event::TouchPhase::Moved => match known { Some(i) => self.fingers[i].1 = location, None => continue },
-                                event::TouchPhase::Ended | event::TouchPhase::Cancelled => match known { Some(i) => { self.fingers.remove(i); }, None => continue },
-                            }
+                            let palm = tool == android_activity::input::ToolType::Palm
+                                || (canceled && guard_phase != palm::Phase::Move)
+                                || pointer.touch_major() > palm_px;
+                            let o = palm::Out { phase: guard_phase, id, pos: [location.x, location.y], device: motion_event.device_id() };
+                            let outs = self.guard.finger(now, o, palm, armed, grace);
+                            self.emit_touches(outs, callback);
+                            continue;
                         }
                         trace!(
                             "Input event {device_id:?}, {phase:?}, loc={location:?}, \
@@ -618,6 +666,8 @@ impl<T: 'static> EventLoop<T> {
 
                 min_timeout(control_flow_timeout, timeout)
             };
+        // Leaf Notes: wake up in time to release a held finger-down
+        timeout = min_timeout(timeout, self.guard.next_deadline(start));
 
         let app = self.android_app.clone(); // Don't borrow self as part of poll expression
         app.poll_events(timeout, |poll_event| {

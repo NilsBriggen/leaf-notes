@@ -4,6 +4,7 @@ import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
@@ -11,6 +12,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
@@ -30,6 +32,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -310,6 +314,40 @@ public class LeafActivity extends NativeActivity {
             Intent i = new Intent(LeafActivity.this, RecordService.class);
             try { if (on) startForegroundService(i); else stopService(i); }
             catch (Exception e) { if (on) toast("Recording may stop when the screen turns off."); }
+        }});
+    }
+
+    // ---- clipboard (the native side has none on Android; see src/clip.rs) ----
+
+    /** The clipboard's text; "" when it is empty or holds something that isn't text; null when it couldn't be read.
+     *  ClipboardManager is used on the UI thread; the native render thread waits for it (briefly). */
+    public String getClipboardText() {
+        final String[] out = new String[1];
+        final CountDownLatch done = new CountDownLatch(1);
+        Runnable read = new Runnable() { public void run() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                ClipData d = cm == null ? null : cm.getPrimaryClip();
+                if (d == null || d.getItemCount() == 0 || d.getDescription() == null || !d.getDescription().hasMimeType("text/*")) out[0] = "";
+                else { CharSequence t = d.getItemAt(0).coerceToText(LeafActivity.this); out[0] = t == null ? "" : t.toString(); }
+            } catch (Exception e) { out[0] = null; /* e.g. Android refuses the read */ }
+            finally { done.countDown(); }
+        }};
+        if (Looper.myLooper() == Looper.getMainLooper()) read.run();
+        else {
+            runOnUiThread(read);
+            try { if (!done.await(1500, TimeUnit.MILLISECONDS)) return null; } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        }
+        return out[0];
+    }
+
+    /** Put text on the clipboard. */
+    public void setClipboardText(final String text) {
+        runOnUiThread(new Runnable() { public void run() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Leaf Notes", text));
+            } catch (Exception e) { /* too large for the system, or refused: the in-app copy still works */ }
         }});
     }
 

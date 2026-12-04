@@ -9,6 +9,14 @@ impl eframe::App for NotesApp {
             if let Some(t) = self.st.canvas.tool_before_erase.take() { self.st.canvas.tool = t; }
         }
         let mut tap = 0;
+        // palm rejection: the winit patch reads these on every touch (Android only; the undo tap below also checks)
+        #[cfg(target_os = "android")]
+        winit::platform::android::set_palm_guard(self.st.p.palm_grace_ms, self.st.canvas.tool != Tool::Type || self.st.p.pen_detect);
+        let grace = self.st.p.palm_grace_ms as f64 / 1000.0;
+        // A finger tap undoes only when it lands on the page itself: nothing open on top, no field being typed in.
+        let page_rect = self.st.canvas.rect.take();
+        let tap_blocked = !self.st.modals.is_empty() || self.st.canvas.editing.is_some() || ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(&ctx);
+        let tap_on = self.st.p.tap_undo;
         ctx.input(|i| {
             let touched = i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. }));
             for e in &i.events {
@@ -17,7 +25,14 @@ impl eframe::App for NotesApp {
                         let (cs, now) = (&mut self.st.canvas, i.time);
                         match phase {
                             egui::TouchPhase::Start => {
-                                if cs.fingers.is_empty() { cs.gesture = (now, 0, false, f64::MAX); }
+                                if cs.fingers.is_empty() {
+                                    cs.gesture = (now, 0, false, f64::MAX);
+                                    cs.gesture_pts.clear();
+                                    cs.gesture_ok = true;
+                                }
+                                cs.gesture_ok &= tap_on && !tap_blocked && page_rect.is_some_and(|r| r.contains(*pos)) && now - cs.last_pen_at > grace;
+                                cs.gesture_pts.push(*pos);
+                                cs.gesture_last_down = now;
                                 cs.fingers.insert(id.0, *pos);
                                 cs.gesture.1 = cs.gesture.1.max(cs.fingers.len());
                             }
@@ -25,7 +40,9 @@ impl eframe::App for NotesApp {
                             egui::TouchPhase::End | egui::TouchPhase::Cancel => {
                                 if *phase == egui::TouchPhase::Cancel { cs.gesture.2 = true; }
                                 cs.gesture.3 = cs.gesture.3.min(now);
-                                if cs.fingers.remove(&id.0).is_some() && cs.fingers.is_empty() && !cs.gesture.2 && now - cs.gesture.0 < 0.35 && now - cs.gesture.3 < 0.08 {
+                                // a tap that follows the pen closely is the hand resting, not an undo
+                                if cs.fingers.remove(&id.0).is_some() && cs.fingers.is_empty() && !cs.gesture.2 && now - cs.gesture.0 < 0.35 && now - cs.gesture.3 < 0.08 && now - cs.last_pen_at > grace
+                                    && cs.gesture_ok && !tap_blocked && tap_on && tap_gesture_ok(cs.gesture.0, cs.gesture_last_down, &cs.gesture_pts) {
                                     tap = cs.gesture.1;
                                 }
                             }
@@ -62,11 +79,11 @@ impl eframe::App for NotesApp {
                 }
             }
         });
-        if tap >= 2 && self.st.modals.is_empty() {
-            self.st.canvas.editing = None;
+        if tap >= 2 {
             self.st.canvas.current = None;
             if self.undo(tap >= 3) {
-                self.st.say(if tap >= 3 { "Redone (three-finger tap)." } else { "Undone (two-finger tap). Tap with three fingers to redo." });
+                self.st.say(if tap >= 3 { "Redone (three-finger tap)." } else { "Undone (two-finger tap)." });
+                self.st.canvas.tap_undone = Some((now_f(), tap >= 3));
             }
         }
         if self.st.p.follow_system {
@@ -470,4 +487,14 @@ impl eframe::App for NotesApp {
     }
 
     fn clear_color(&self, v: &egui::Visuals) -> [f32; 4] { v.panel_fill.to_normalized_gamma_f32() }
+}
+
+/// Fingers of one hand tapping together land within `TAP_LANDING_SECS` of each other and no two are
+/// farther apart than `TAP_SPREAD` points. Anything slower or wider is a resting hand, a pinch or
+/// two separate touches, not an undo. (The caller also requires a short, motionless touch.)
+pub(crate) const TAP_LANDING_SECS: f64 = 0.06;
+pub(crate) const TAP_SPREAD: f32 = 300.0;
+
+pub(crate) fn tap_gesture_ok(first_down: f64, last_down: f64, pts: &[Pos2]) -> bool {
+    last_down - first_down <= TAP_LANDING_SECS && pts.iter().all(|a| pts.iter().all(|b| a.distance(*b) <= TAP_SPREAD))
 }
