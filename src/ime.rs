@@ -242,10 +242,11 @@ mod tests {
     /// Run one headless egui frame with a focused single-line `TextEdit` holding `text`.
     fn frame(ctx: &egui::Context, text: &mut String, events: Vec<Event>) {
         let input = egui::RawInput { events, ..Default::default() };
-        let _ = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input, |ui| {
             let out = egui::TextEdit::singleline(text).id(egui::Id::unique("t")).show(ui);
             out.response.request_focus();
         });
+        out.textures_delta.clear(); // nobody paints here: egui panics on dropping unapplied texture uploads
     }
 
     /// The real egui text field, driven the way `raw_input_hook` drives it: a word is composing, then a tap.
