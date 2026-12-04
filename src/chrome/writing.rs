@@ -36,6 +36,9 @@ impl NotesApp {
             self.st.nav.search_open = false;
         } else if let Some((nav, ai)) = self.st.nav.wm_saved.take() {
             (self.st.p.show_nav, self.st.p.show_ai) = (nav, ai);
+        } else if !self.st.p.show_nav && !self.st.p.show_ai {
+            // started in writing mode (the saved settings have the panes hidden and `wm_saved` is not saved): what the width gives
+            (self.st.p.show_nav, self.st.p.show_ai) = (!self.st.nav.narrow, false);
         }
     }
 

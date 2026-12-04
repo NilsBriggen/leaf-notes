@@ -1679,6 +1679,32 @@ mod clickthrough {
     }
 
     #[test]
+    fn leaving_writing_mode_after_a_restart_brings_the_side_panes_back_on_wide_windows_only() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        for (size, wide) in [(egui::vec2(1280.0, 800.0), true), (egui::vec2(800.0, 1280.0), false)] {
+            let mut h = Harness::sized(size, Some(2.0), false);
+            for _ in 0..20 { h.run(vec![]); }
+            assert_eq!(h.app.st.p.show_nav, wide, "{size:?}: the notebook pane follows the width");
+            h.app.set_writing_mode(true);
+            for _ in 0..4 { h.run(vec![]); }
+            // what save_now writes, read back by a fresh app (wm_saved lives in memory only)
+            let saved: crate::Prefs = serde_json::from_str(&serde_json::to_string(&h.app.st.p).unwrap()).unwrap();
+            assert!(saved.writing_mode && !saved.show_nav, "saved while writing: the panes are hidden");
+            let mut h = Harness::sized(size, Some(2.0), false);
+            h.app.st.p = saved;
+            assert!(h.app.st.nav.wm_saved.is_none(), "a restart forgets what writing mode hid");
+            for _ in 0..20 { h.run(vec![]); }
+            assert!(h.app.st.p.writing_mode && !h.app.st.p.show_nav, "{size:?}: it starts in writing mode");
+            h.run(vec![key(egui::Key::Escape)]);
+            for _ in 0..4 { h.run(vec![]); }
+            assert!(!h.app.st.p.writing_mode, "Esc ends writing mode");
+            assert_eq!(h.app.st.p.show_nav, wide, "{size:?}: the notebook pane is back exactly where the layout has room for it");
+            assert!(!h.app.st.p.show_ai);
+        }
+    }
+
+    #[test]
     fn esc_f11_and_the_focus_button_toggle_writing_mode_on_the_desktop() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
