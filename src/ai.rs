@@ -404,6 +404,167 @@ pub fn ask(s: &AiSettings, system: &str, prompt: &str, png: Option<&[u8]>, cance
     parse_complete_json(s.provider, &v)
 }
 
+/// One model a service offers, as listed by `GET /models`.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ModelInfo {
+    /// The exact id to put into `AiSettings::model`.
+    pub id: String,
+    /// A friendlier name when the service gives one (Anthropic `display_name`, OpenRouter `name`).
+    pub name: Option<String>,
+    /// What the model accepts as input (`"text"`, `"image"`, …) where the service says so; empty = unknown.
+    pub input_modalities: Vec<String>,
+}
+
+impl ModelInfo {
+    /// Whether the model reads images: `None` when the service doesn't say.
+    pub fn vision(&self) -> Option<bool> {
+        if self.input_modalities.is_empty() {
+            None
+        } else {
+            Some(self.input_modalities.iter().any(|m| m == "image"))
+        }
+    }
+}
+
+/// How long the whole model lookup (all pages) may take.
+const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(15);
+/// Anthropic's largest page size, and a cap on pages so a misbehaving server can't loop us forever.
+const ANTHROPIC_PAGE_SIZE: &str = "1000";
+const MAX_MODEL_PAGES: usize = 20;
+
+/// Anthropic's model list lives next to `/v1/messages`; `https://api.anthropic.com` and `…/v1` both work.
+fn anthropic_models_url(base: &str) -> String {
+    let b = base.trim().trim_end_matches('/');
+    let b = b.strip_suffix("/v1").unwrap_or(b);
+    format!("{b}/v1/models")
+}
+
+/// Pull the models out of one reply. Understands the OpenAI shape (`{"data":[{"id"}]}`, also Anthropic's and
+/// OpenRouter's) and Ollama's own (`{"models":[{"name"}]}`). `None` when the reply has neither.
+fn parse_models(v: &Value) -> Option<Vec<ModelInfo>> {
+    let text = |x: &Value| x.as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+    if let Some(items) = v["data"].as_array() {
+        let out = items
+            .iter()
+            .filter_map(|m| {
+                let id = text(&m["id"])?;
+                let mut input_modalities: Vec<String> = m
+                    .pointer("/architecture/input_modalities")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(text).collect())
+                    .unwrap_or_default();
+                if input_modalities.is_empty() {
+                    // Anthropic: {"capabilities": {"image_input": {"supported": true}}}
+                    if let Some(img) = m.pointer("/capabilities/image_input/supported").and_then(Value::as_bool) {
+                        input_modalities.push("text".into());
+                        if img {
+                            input_modalities.push("image".into());
+                        }
+                    }
+                }
+                Some(ModelInfo { id, name: text(&m["display_name"]).or_else(|| text(&m["name"])), input_modalities })
+            })
+            .collect();
+        return Some(out);
+    }
+    let items = v["models"].as_array()?;
+    Some(
+        items
+            .iter()
+            .filter_map(|m| {
+                let id = text(&m["name"]).or_else(|| text(&m["model"]))?;
+                Some(ModelInfo { id, name: None, input_modalities: vec![] })
+            })
+            .collect(),
+    )
+}
+
+/// One GET that must finish before `deadline`, parsed as JSON.
+fn get_models_json(s: &AiSettings, url: &str, query: &[(&str, &str)], deadline: std::time::Instant) -> Result<Value, AiError> {
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    if left.is_zero() {
+        return Err(AiError {
+            status: None,
+            message: crate::tf!("Couldn't reach the AI service at {url}. Is it running, and is this device online? ({e})", url = url, e = "timeout"),
+        });
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(left)).build().into();
+    let mut req = attach_auth(agent.get(url).header("accept", "application/json"), s);
+    for (k, v) in query {
+        req = req.query(*k, *v);
+    }
+    let mut resp = req.call().map_err(|e| AiError {
+        status: None,
+        message: crate::tf!("Couldn't reach the AI service at {url}. Is it running, and is this device online? ({e})", url = url, e = e),
+    })?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        let raw = resp.body_mut().read_to_string().unwrap_or_default();
+        let mut err = status_error(status, &s.model, &raw);
+        if status == 404 {
+            // status_error talks about "the model"; for a list the address is what's wrong
+            err.message = crate::tf!("The AI service has no model list at {url}. Check the address in Settings ▸ AI.", url = url);
+        }
+        return Err(err);
+    }
+    resp.body_mut().read_json().map_err(|e| AiError {
+        status: Some(status),
+        message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = e),
+    })
+}
+
+/// The models the service offers, so the user can pick one instead of typing its id.
+///
+/// OpenAI-compatible services (OpenAI, OpenRouter, Groq, LM Studio, Ollama's `/v1` …): `GET {base}/models`.
+/// Ollama's own `{"models":[{"name"}]}` shape is understood too. Anthropic: `GET /v1/models`, followed page by
+/// page (`has_more` / `after_id`). Input modalities are kept where the service exposes them (OpenRouter,
+/// Anthropic). The whole lookup gives up after 15 seconds.
+pub fn list_models(s: &AiSettings) -> Result<Vec<ModelInfo>, AiError> {
+    if let Err(e) = crate::sync::validate_http_url(&s.base_url, s.allow_lan_http) {
+        return Err(AiError { status: None, message: e });
+    }
+    let deadline = std::time::Instant::now() + LIST_MODELS_TIMEOUT;
+    let unreadable = |status: u16| AiError {
+        status: Some(status),
+        message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = "no model list"),
+    };
+    let mut out: Vec<ModelInfo> = vec![];
+    fn push_new(page: Vec<ModelInfo>, out: &mut Vec<ModelInfo>) {
+        for m in page {
+            if !out.iter().any(|o| o.id == m.id) {
+                out.push(m);
+            }
+        }
+    }
+    match s.provider {
+        Provider::OpenAiCompatible => {
+            let v = get_models_json(s, &openai_endpoint_url(&s.base_url, "/models"), &[], deadline)?;
+            push_new(parse_models(&v).ok_or_else(|| unreadable(200))?, &mut out);
+        }
+        Provider::Anthropic => {
+            let url = anthropic_models_url(&s.base_url);
+            let mut after: Option<String> = None;
+            for _ in 0..MAX_MODEL_PAGES {
+                let mut query = vec![("limit", ANTHROPIC_PAGE_SIZE)];
+                if let Some(a) = after.as_deref() {
+                    query.push(("after_id", a));
+                }
+                let v = get_models_json(s, &url, &query, deadline)?;
+                let page = parse_models(&v).ok_or_else(|| unreadable(200))?;
+                let last = page.last().map(|m| m.id.clone());
+                push_new(page, &mut out);
+                // a cursor that doesn't move on would loop until the page cap
+                let next = v["last_id"].as_str().map(String::from).or(last).filter(|n| after.as_ref() != Some(n));
+                if v["has_more"].as_bool() != Some(true) || next.is_none() {
+                    break;
+                }
+                after = next;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Remove code fences and $ delimiters a model may wrap around its answer.
 pub fn clean(reply: &str) -> String {
     let mut t = reply.trim();
@@ -728,5 +889,158 @@ mod transcribe_tests {
         assert_eq!(progress.last(), Some(&(2, 2)));
         let anthropic = AiSettings { provider: Provider::Anthropic, ..s };
         assert!(transcribe(&anthropic, &samples, rate, &AtomicBool::new(false), |_, _| {}).is_err());
+    }
+}
+
+#[cfg(test)]
+mod list_models_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// A one-connection-per-reply mock server: answers the n-th request with `replies[n]` (status, JSON body)
+    /// and returns the raw requests it saw.
+    fn serve(replies: Vec<(u16, &'static str)>) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let mut seen = vec![];
+            for (status, body) in replies {
+                let (mut c, _) = listener.accept().unwrap();
+                let mut req = vec![];
+                let mut buf = [0u8; 4096];
+                while !String::from_utf8_lossy(&req).contains("\r\n\r\n") {
+                    let n = c.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    req.extend_from_slice(&buf[..n]);
+                }
+                seen.push(String::from_utf8_lossy(&req).into_owned());
+                write!(c, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                let _ = c.flush();
+                let _ = c.shutdown(std::net::Shutdown::Write);
+                let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
+                while c.read(&mut buf).is_ok_and(|n| n > 0) {}
+            }
+            seen
+        });
+        (port, handle)
+    }
+
+    fn settings(provider: Provider, port: u16, path: &str, key: &str) -> AiSettings {
+        AiSettings { provider, base_url: format!("http://127.0.0.1:{port}{path}"), api_key: key.into(), model: "m".into(), ..Default::default() }
+    }
+
+    fn header(req: &str, name: &str) -> Option<String> {
+        req.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix(&format!("{name}:")).map(|v| v.trim().to_string()))
+    }
+
+    #[test]
+    fn openai_shape_keeps_ids_and_openrouter_modalities() {
+        let body = r#"{"object":"list","data":[
+            {"id":"anthropic/claude-sonnet-5.5","name":"Claude Sonnet 5.5","architecture":{"input_modalities":["text","image"]}},
+            {"id":"meta/llama-text","architecture":{"input_modalities":["text"]}},
+            {"id":"gpt-4o","object":"model"},
+            {"id":"gpt-4o"},
+            {"object":"model"}]}"#;
+        let (port, server) = serve(vec![(200, body)]);
+        let got = list_models(&settings(Provider::OpenAiCompatible, port, "", "sk-test")).unwrap();
+        let req = &server.join().unwrap()[0];
+        // no path in the base URL: /v1 is inserted, like for chat
+        assert!(req.starts_with("GET /v1/models "), "{req}");
+        assert_eq!(header(req, "authorization").as_deref(), Some("bearer sk-test"));
+        let ids: Vec<&str> = got.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["anthropic/claude-sonnet-5.5", "meta/llama-text", "gpt-4o"], "duplicates and id-less entries are dropped");
+        assert_eq!(got[0].name.as_deref(), Some("Claude Sonnet 5.5"));
+        assert_eq!((got[0].vision(), got[1].vision(), got[2].vision()), (Some(true), Some(false), None));
+    }
+
+    #[test]
+    fn openai_base_with_path_and_no_key_sends_no_authorization() {
+        let (port, server) = serve(vec![(200, r#"{"data":[{"id":"local-model"}]}"#)]);
+        let got = list_models(&settings(Provider::OpenAiCompatible, port, "/openai/v1/", "")).unwrap();
+        let req = &server.join().unwrap()[0];
+        assert!(req.starts_with("GET /openai/v1/models "), "{req}");
+        assert!(header(req, "authorization").is_none());
+        assert_eq!(got.len(), 1);
+    }
+
+    #[test]
+    fn ollama_shape() {
+        let body = r#"{"models":[{"name":"llama3.2-vision:latest","model":"llama3.2-vision:latest","size":1},{"model":"qwen2.5:7b"},{"size":3}]}"#;
+        let (port, server) = serve(vec![(200, body)]);
+        let got = list_models(&settings(Provider::OpenAiCompatible, port, "/v1", "")).unwrap();
+        server.join().unwrap();
+        assert_eq!(got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["llama3.2-vision:latest", "qwen2.5:7b"]);
+        assert!(got.iter().all(|m| m.vision().is_none() && m.name.is_none()));
+    }
+
+    #[test]
+    fn anthropic_follows_pages_and_reads_capabilities() {
+        let page1 = r#"{"data":[{"id":"claude-a","display_name":"Claude A","type":"model","capabilities":{"image_input":{"supported":true}}},
+            {"id":"claude-b","display_name":"Claude B","type":"model","capabilities":{"image_input":{"supported":false}}}],
+            "has_more":true,"first_id":"claude-a","last_id":"claude-b"}"#;
+        let page2 = r#"{"data":[{"id":"claude-c","display_name":"Claude C","type":"model"}],"has_more":false,"first_id":"claude-c","last_id":"claude-c"}"#;
+        let (port, server) = serve(vec![(200, page1), (200, page2)]);
+        // …/v1 and the bare host both end up at /v1/models
+        let got = list_models(&settings(Provider::Anthropic, port, "/v1", "sk-ant")).unwrap();
+        let reqs = server.join().unwrap();
+        assert!(reqs[0].starts_with("GET /v1/models?limit=1000 "), "{}", reqs[0]);
+        assert!(reqs[1].starts_with("GET /v1/models?limit=1000&after_id=claude-b "), "{}", reqs[1]);
+        for r in &reqs {
+            assert_eq!(header(r, "x-api-key").as_deref(), Some("sk-ant"));
+            assert_eq!(header(r, "anthropic-version").as_deref(), Some("2023-06-01"));
+            assert!(header(r, "authorization").is_none());
+        }
+        assert_eq!(got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["claude-a", "claude-b", "claude-c"]);
+        assert_eq!((got[0].name.as_deref(), got[0].vision(), got[1].vision(), got[2].vision()), (Some("Claude A"), Some(true), Some(false), None));
+        assert_eq!(anthropic_models_url("https://api.anthropic.com/"), "https://api.anthropic.com/v1/models");
+    }
+
+    #[test]
+    fn anthropic_stops_when_the_cursor_does_not_move() {
+        let page = r#"{"data":[{"id":"claude-a"}],"has_more":true,"last_id":"claude-a"}"#;
+        let (port, server) = serve(vec![(200, page), (200, page)]);
+        let got = list_models(&settings(Provider::Anthropic, port, "", "k")).unwrap();
+        assert_eq!(server.join().unwrap().len(), 2, "a repeated cursor ends the loop");
+        assert_eq!(got.len(), 1);
+    }
+
+    #[test]
+    fn unauthorized_reports_401_for_both_providers() {
+        for provider in [Provider::OpenAiCompatible, Provider::Anthropic] {
+            let (port, server) = serve(vec![(401, r#"{"error":{"message":"invalid x-api-key"}}"#)]);
+            let err = list_models(&settings(provider, port, "/v1", "bad")).unwrap_err();
+            server.join().unwrap();
+            assert_eq!(err.status, Some(401), "{provider:?}");
+            assert!(err.message.contains("invalid x-api-key"), "{}", err.message);
+        }
+    }
+
+    #[test]
+    fn not_found_names_the_address_not_a_model() {
+        let (port, server) = serve(vec![(404, "<html>nope</html>")]);
+        let s = settings(Provider::OpenAiCompatible, port, "/v1", "k");
+        let err = list_models(&s).unwrap_err();
+        server.join().unwrap();
+        assert_eq!(err.status, Some(404));
+        assert!(err.message.contains(&format!("127.0.0.1:{port}/v1/models")), "{}", err.message);
+    }
+
+    #[test]
+    fn unreadable_replies_and_bad_addresses_are_errors() {
+        let (port, server) = serve(vec![(200, r#"{"hello":"world"}"#)]);
+        let err = list_models(&settings(Provider::OpenAiCompatible, port, "/v1", "k")).unwrap_err();
+        server.join().unwrap();
+        assert_eq!(err.status, Some(200));
+        let (port, server) = serve(vec![(200, "not json")]);
+        assert!(list_models(&settings(Provider::Anthropic, port, "", "k")).is_err());
+        server.join().unwrap();
+        // nothing listens: a connection error without a status
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert_eq!(list_models(&settings(Provider::OpenAiCompatible, closed, "", "")).unwrap_err().status, None);
+        // a public http:// address is refused before any request goes out
+        let s = AiSettings { provider: Provider::OpenAiCompatible, base_url: "http://api.openai.com/v1".into(), api_key: "k".into(), ..Default::default() };
+        assert!(list_models(&s).is_err());
     }
 }
