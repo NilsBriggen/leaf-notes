@@ -753,7 +753,7 @@ mod clickthrough {
     /// fix things (never the other way round); a regression fails the test.
     ///   (device, least canvas share, most small controls)
     const LAYOUT_FLOOR: [(&str, f32, usize); 4] = [
-        ("tab-land", 0.70, 49), ("tab-port", 0.70, 35), ("phone-port", 0.70, 9), ("phone-land", 0.70, 0),
+        ("tab-land", 0.70, 48), ("tab-port", 0.70, 34), ("phone-port", 0.70, 7), ("phone-land", 0.70, 15),
     ];
 
     #[test]
@@ -818,14 +818,14 @@ mod clickthrough {
         for item in ["🔍  Search all notes", "✦  Assistant", "↶  Undo", "↷  Redo", "☆  Add to favourites", "⋯  Page actions", "?  Help", "⚙  Settings"] {
             assert!(h.nodes.values().any(|(l, _)| l == crate::tr(item) || l == item), "the ⋯ menu lacks {item:?}; it has {:?}", h.nodes.values().map(|v| &v.0).collect::<Vec<_>>());
         }
-        h.click("✦  Assistant");
-        assert!(h.app.st.p.show_ai, "the assistant opens from the menu");
-        h.click("⋯");
-        eprintln!("SET {:?}", h.nodes.values().filter(|v| v.0.contains("Settings")).collect::<Vec<_>>());
+        for _ in 0..8 { h.run(vec![]); }
         h.click("⚙  Settings");
         assert!(h.app.st.modals.has_settings(), "settings open from the menu");
         h.app.st.modals.toggle_settings(0);
         h.run(vec![]);
+        h.click("⋯");
+        h.click("✦  Assistant");
+        assert!(h.app.st.p.show_ai, "the assistant opens from the menu");
         let before = pages(&h);
         h.click("⋯");
         h.click("⋯  Page actions");

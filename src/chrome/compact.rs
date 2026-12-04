@@ -251,6 +251,7 @@ impl NotesApp {
             ui.spacing_mut().interact_size.y = TARGET;
             ui.set_min_width(250.0);
             let max_h = (ui.ctx().content_rect().height() * 0.75).max(200.0);
+            ui.set_max_height(max_h);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                 if ui.button(tr("🔍  Search all notes")).clicked() { self.open_search_panel(full); ui.close(); }
                 if ui.selectable_label(self.st.p.show_ai, tr("✦  Assistant")).clicked() { self.toggle_assistant(full); ui.close(); }
