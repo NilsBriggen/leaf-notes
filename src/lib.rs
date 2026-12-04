@@ -21,6 +21,9 @@ mod updates;
 #[cfg(target_os = "android")]
 mod droid;
 mod clip;
+// the keyboard bridge: the JNI glue is Android-only, the translation is tested everywhere
+#[cfg(any(target_os = "android", test))]
+mod ime;
 mod safety;
 pub mod headless;
 pub mod i18n;
@@ -220,6 +223,14 @@ pub struct NotesApp {
     android: Option<android_activity::AndroidApp>,
     #[cfg(target_os = "android")]
     keyboard_shown: bool,
+    /// Android: what the soft keyboard is editing (the focused field, and whether it is a secret), and its composition state.
+    #[cfg(target_os = "android")]
+    ime_field: (Option<egui::Id>, bool),
+    #[cfg(target_os = "android")]
+    ime: ime::Bridge,
+    /// Android: frames a freshly focused field has been given to say what kind of field it is.
+    #[cfg(target_os = "android")]
+    ime_wait: u8,
 }
 
 /// Set by the window-less drawing (`headless`): use only the fonts built into egui, never the machine's, so a
@@ -465,6 +476,9 @@ impl NotesApp {
             store, st, nb, sec, pg, screenshot, frames: 0, shot_requested: false, shot_done: Default::default(),
             #[cfg(target_os = "android")] android: None,
             #[cfg(target_os = "android")] keyboard_shown: false,
+            #[cfg(target_os = "android")] ime_field: (None, false),
+            #[cfg(target_os = "android")] ime: ime::Bridge::default(),
+            #[cfg(target_os = "android")] ime_wait: 0,
         };
         app.clamp();
         app.st.dirty = app.st.persist;

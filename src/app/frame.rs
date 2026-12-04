@@ -3,8 +3,24 @@ use crate::*;
 
 impl eframe::App for NotesApp {
     /// Fingers are hidden from egui while a stylus is down, so a second contact can't cut the stroke.
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        self.st.canvas.pointers.filter(raw);
+    /// Android: what the soft keyboard did (typed, composed, deleted, pasted) then joins the events of this frame.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.st.canvas.pointers.filter(raw_input);
+        #[cfg(not(target_os = "android"))]
+        let _ = ctx;
+        #[cfg(target_os = "android")]
+        {
+            droid::ime_attach(ctx);
+            if self.keyboard_shown && raw_input.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
+                // a tap moves the cursor: the word the keyboard was composing stays as it is, the next one starts afresh
+                raw_input.events.extend(self.ime.finish_composition());
+                droid::ime_moved();
+            }
+            if droid::ime_pending() {
+                let msgs = ime::parse(&droid::ime_take());
+                raw_input.events.extend(self.ime.events(msgs));
+            }
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -410,14 +426,31 @@ impl eframe::App for NotesApp {
         }
 
         #[cfg(target_os = "android")]
-        if let Some(app) = &self.android {
+        if self.android.is_some() {
             let wants = ctx.egui_wants_keyboard_input();
             let now = ctx.input(|i| i.time);
             if wants { self.st.kb_idle_since = None; } else if self.st.kb_idle_since.is_none() { self.st.kb_idle_since = Some(now); }
             let close = !wants && self.st.kb_idle_since.is_some_and(|t| now - t > 0.4);
             let tapped = ctx.input(|i| i.pointer.primary_released());
-            if wants && (!self.keyboard_shown || tapped) { app.show_soft_input(true); self.keyboard_shown = true; }
-            else if close && self.keyboard_shown { app.hide_soft_input(true); self.keyboard_shown = false; }
+            // what the keyboard edits: the focused field, and whether it is an API key or password. egui only reports
+            // that while the field is on screen (the keyboard may cover it), so it is kept for as long as the same field has focus.
+            let purpose = ctx.output(|o| o.ime.as_ref().map(|i| i.purpose == egui::IMEPurpose::Password));
+            let focus = ctx.memory(|m| m.focused());
+            let secret = purpose.unwrap_or(focus == self.ime_field.0 && self.ime_field.1);
+            let field = (focus, secret);
+            if wants {
+                let changed = field != self.ime_field;
+                if changed && purpose.is_none() && self.ime_wait < 2 {
+                    // a field just got focus and hasn't said what it is yet: give it a frame, so the keyboard starts right
+                    self.ime_wait += 1;
+                    ctx.request_repaint();
+                } else {
+                    self.ime_wait = 0;
+                    if changed { self.ime.forget(); }
+                    if !self.keyboard_shown || tapped || changed { droid::ime_show(secret, changed || !self.keyboard_shown); self.keyboard_shown = true; }
+                    self.ime_field = field;
+                }
+            } else if close && self.keyboard_shown { droid::ime_hide(); self.keyboard_shown = false; self.ime_field = (None, false); self.ime_wait = 0; self.ime.forget(); }
             if !wants && self.keyboard_shown { ctx.request_repaint_after(std::time::Duration::from_millis(450)); }
             let busy = self.st.dirty || self.st.audio.recorder.is_some() || self.st.audio.player.is_some() || self.st.canvas.capture.is_some()
                 || self.st.jobs.ai_busy() || self.st.jobs.bg_busy() || self.st.sync_st.rx.is_some() || self.st.sync_st.google_rx.is_some() || self.st.focus.is_some()

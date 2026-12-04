@@ -128,3 +128,47 @@ pub fn set_clipboard_text(text: &str) -> bool {
         Ok(())
     }).is_ok()
 }
+
+// ---- the soft keyboard (ImeView in android/java; the events are translated in ime.rs) ----
+
+static IME_WAKE: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
+static IME_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Remember the egui context, so the keyboard can wake the app the moment it types something.
+pub fn ime_attach(ctx: &egui::Context) {
+    if let Ok(mut c) = IME_WAKE.lock() { if c.as_ref() != Some(ctx) { *c = Some(ctx.clone()); } }
+}
+
+/// The keyboard did something since the last time this returned true.
+pub fn ime_pending() -> bool { IME_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) }
+
+/// Called by `ImeView` (Java, UI thread) after it queued something from the keyboard.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_leafnotes_app_ImeView_nativeWake(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void) {
+    IME_PENDING.store(true, std::sync::atomic::Ordering::Release);
+    if let Some(c) = IME_WAKE.lock().ok().and_then(|c| c.clone()) { c.request_repaint(); }
+}
+
+/// A text field is being edited: show the keyboard. `secret`: an API key or password (shown as typed, no
+/// suggestions). `restart`: a different field or kind of field, so the keyboard starts over.
+pub fn ime_show(secret: bool, restart: bool) {
+    let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("imeShow"), jni::jni_sig!("(ZZ)V"), &[secret.into(), restart.into()])?; Ok(()) });
+}
+
+/// No text field is being edited any more: hide the keyboard.
+pub fn ime_hide() {
+    let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("imeHide"), jni::jni_sig!("()V"), &[])?; Ok(()) });
+}
+
+/// The cursor was moved by hand: the keyboard must not carry on with the word it was composing.
+pub fn ime_moved() {
+    let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("imeMoved"), jni::jni_sig!("()V"), &[])?; Ok(()) });
+}
+
+/// What the keyboard did since the last call (a JSON array, "" when nothing).
+pub fn ime_take() -> String {
+    with_activity(|env, act| {
+        let o = env.call_method(&act, JNIString::new("imeTake"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        string(env, o)
+    }).unwrap_or_default()
+}

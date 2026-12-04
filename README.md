@@ -59,7 +59,7 @@ Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk`):
 ```sh
 rustup target add aarch64-linux-android
 export ANDROID_HOME=~/Android/Sdk ANDROID_NDK_ROOT=~/Android/Sdk/ndk/27.1.12297006
-sh tools/android-build.sh   # cargo apk build + the small Java part (file picker, sharing, key store), signed with the key from the environment or a local debug key (see Credentials)
+sh tools/android-build.sh   # cargo apk build + the small Java part (file picker, sharing, key store, soft-keyboard bridge), signed with the key from the environment or a local debug key (see Credentials)
 ```
 
 Pen, palm and keyboard input is tested by replaying recorded `MotionEvent` sequences in `cargo test` plus a checklist for the tablet: see [docs/input-test-protocol.md](docs/input-test-protocol.md) (`tools/adb-ime-paste.sh` drives the keyboard and paste flow over adb).
@@ -135,7 +135,7 @@ src/audio.rs     recording/playback   src/export.rs PDF export
 src/storage.rs   files on disk, page history     src/vault.rs, locks.rs  locked sections
 src/safety.rs    restore, import, conflict compare   src/index.rs  search in ink and PDFs
 src/welcome.rs   tour, help, What's new, crash reports   src/updates.rs  update notice
-src/transcribe.rs  recording transcripts   src/droid.rs + android/java  Android platform parts
+src/transcribe.rs  recording transcripts   src/droid.rs + src/ime.rs + android/java  Android platform parts (ImeView is the keyboard bridge)
 src/headless.rs  drawing without a window; click-through tests
 tools/handwriting/train.py   trains the handwriting models
 ```

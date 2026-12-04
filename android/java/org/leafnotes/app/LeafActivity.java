@@ -19,6 +19,7 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.Toast;
 
@@ -52,9 +53,32 @@ public class LeafActivity extends NativeActivity {
     private Uri photo;
     /** Files that arrived (picked or shared), as "kind|displayName|path", collected by the Rust side. */
     private final ConcurrentLinkedQueue<String> incoming = new ConcurrentLinkedQueue<>();
+    /** The soft keyboard's InputConnection (NativeActivity has none). */
+    private ImeView ime;
+
+    /** A text field is being edited: show the keyboard. secret: an API key or password; restart: a different field. */
+    public void imeShow(final boolean secret, final boolean restart) {
+        runOnUiThread(new Runnable() { public void run() { if (ime != null) ime.show(secret, restart); } });
+    }
+
+    /** No text field is being edited: hide the keyboard. */
+    public void imeHide() {
+        runOnUiThread(new Runnable() { public void run() { if (ime != null) ime.hide(); } });
+    }
+
+    /** The cursor was moved by hand: the keyboard starts a fresh word. */
+    public void imeMoved() {
+        runOnUiThread(new Runnable() { public void run() { if (ime != null) ime.moved(); } });
+    }
+
+    /** What the keyboard did since the last call (JSON, "" when nothing). */
+    public String imeTake() { return ime == null ? "" : ime.take(); }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // the keyboard talks to this view (see ImeView); it is invisible and only takes focus while a text field is edited
+        ime = new ImeView(this);
+        addContentView(ime, new ViewGroup.LayoutParams(1, 1));
         tidyInbox();
         if (state != null) photo = state.getParcelable("photo");
         takeShared(getIntent());
