@@ -1,5 +1,6 @@
 // Leaf Notes: palm rejection, as plain logic with no Android types so it can be unit-tested on a desktop
-// (the app's test build includes this file through `#[path]`, see src/palm_tests.rs).
+// (the app's test build includes this file through `#[path]` in src/lib.rs; unit tests below, recorded
+// MotionEvent sequences in src/palm_fixtures replayed by src/palm_replay_tests.rs).
 //
 // The rules:
 //  * "Pen nearby" = the stylus hovers over the screen, touches it, or did either within the grace time.
@@ -42,6 +43,37 @@ pub enum Phase { Start, Move, End, Cancel }
 /// A finger touch to hand on to the application.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Out { pub phase: Phase, pub id: u64, pub pos: [f64; 2], pub device: i32 }
+
+/// `MotionEvent.getToolType()` of a pointer, without the Android types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool { Finger, Stylus, Eraser, Palm, Mouse, Unknown }
+
+impl Tool {
+    /// The S Pen, either end.
+    pub fn is_pen(self) -> bool { matches!(self, Tool::Stylus | Tool::Eraser) }
+}
+
+/// `MotionEvent.getActionMasked()`; everything the guard has no use for is `Other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action { Down, PointerDown, Up, PointerUp, Move, Cancel, HoverEnter, HoverMove, HoverExit, Other }
+
+/// One pointer of a `MotionEvent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ptr { pub id: u64, pub pos: [f64; 2], pub tool: Tool, pub touch_major: f32 }
+
+/// A `MotionEvent`: the action, `getActionIndex()`, every pointer, `FLAG_CANCELED`, the device id.
+#[derive(Clone, Copy, Debug)]
+pub struct Motion<'a> { pub action: Action, pub index: usize, pub pointers: &'a [Ptr], pub canceled: bool, pub device: i32 }
+
+/// What `PalmGuard::motion` hands on, in order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Routed {
+    /// A finger touch (or the cancel of one) for the application.
+    Finger(Out),
+    /// The pointer at `index` of the event is the pen; the caller sends it on as it always did (pressure,
+    /// history, eraser end, side button), the guard only keeps track of it.
+    Pen { index: usize, phase: Phase },
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Held { id: u64, pos: [f64; 2], device: i32, since: Instant }
@@ -165,6 +197,49 @@ impl PalmGuard {
     /// How long the event loop may sleep before `tick` has something to do.
     pub fn next_deadline(&self, now: Instant) -> Option<Duration> {
         self.held.iter().map(|h| (h.since + DOWN_DELAY).saturating_duration_since(now)).min()
+    }
+
+    /// One Android `MotionEvent`, end to end: which of its pointers are the pen and which are fingers or palms,
+    /// hover handling, the palm test and the finger logic above. `palm_px` is `PALM_MAJOR_DP` in pixels.
+    /// The result is in the order the application must see it (a finger's cancel comes before the pen's first
+    /// sample). The Android event loop calls exactly this, so the replay tests in src/palm_replay_tests.rs
+    /// exercise the code that runs on the tablet, minus the `MotionEvent` accessors.
+    pub fn motion(&mut self, now: Instant, m: &Motion<'_>, palm_px: f32, armed: bool, grace: Duration) -> Vec<Routed> {
+        let mut routed = vec![];
+        let phase = match m.action {
+            // a hovering S Pen is the best sign that a hand is about to write (a mouse or finger hover is not)
+            Action::HoverEnter | Action::HoverMove | Action::HoverExit => {
+                if m.pointers.first().is_some_and(|p| p.tool.is_pen()) {
+                    let over = m.action != Action::HoverExit;
+                    routed.extend(self.pen_hover(now, over, grace).into_iter().map(Routed::Finger));
+                }
+                return routed;
+            }
+            Action::Down | Action::PointerDown => Phase::Start,
+            Action::Up | Action::PointerUp => Phase::End,
+            Action::Move => Phase::Move,
+            Action::Cancel => Phase::Cancel,
+            Action::Other => return routed,
+        };
+        // Down / Up name the one pointer that changed; Move / Cancel carry them all
+        let indices: Vec<usize> = match phase {
+            Phase::Start | Phase::End => vec![m.index],
+            Phase::Move | Phase::Cancel => (0..m.pointers.len()).collect(),
+        };
+        for index in indices {
+            let Some(p) = m.pointers.get(index) else { continue };
+            if p.tool.is_pen() {
+                routed.extend(self.pen_touch(now, phase).into_iter().map(Routed::Finger));
+                routed.push(Routed::Pen { index, phase });
+            } else {
+                let palm = p.tool == Tool::Palm
+                    || (m.canceled && phase != Phase::Move)
+                    || p.touch_major > palm_px;
+                let o = Out { phase, id: p.id, pos: p.pos, device: m.device };
+                routed.extend(self.finger(now, o, palm, armed, grace).into_iter().map(Routed::Finger));
+            }
+        }
+        routed
     }
 
     /// Everything is forgotten (the window lost focus, no Up will come).

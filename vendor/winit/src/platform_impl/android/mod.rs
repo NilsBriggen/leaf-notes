@@ -423,74 +423,81 @@ impl<T: 'static> EventLoop<T> {
 
                 let (grace, armed) = palm::config();
                 let now = Instant::now();
-                // Leaf Notes: a hovering S Pen is the best sign that a hand is about to write
-                if matches!(motion_event.action(), MotionAction::HoverEnter | MotionAction::HoverMove | MotionAction::HoverExit) {
-                    let tool = motion_event.pointer_at_index(0).tool_type();
-                    if matches!(tool, android_activity::input::ToolType::Stylus | android_activity::input::ToolType::Eraser) {
-                        let over = motion_event.action() != MotionAction::HoverExit;
-                        let outs = self.guard.pen_hover(now, over, grace);
-                        self.emit_touches(outs, callback);
-                    }
-                }
-
-                let phase = match motion_event.action() {
-                    MotionAction::Down | MotionAction::PointerDown => {
-                        Some(event::TouchPhase::Started)
-                    },
-                    MotionAction::Up | MotionAction::PointerUp => Some(event::TouchPhase::Ended),
-                    MotionAction::Move => Some(event::TouchPhase::Moved),
-                    MotionAction::Cancel => Some(event::TouchPhase::Cancelled),
-                    _ => {
-                        None // TODO mouse events
-                    },
+                // Leaf Notes: palm rejection decides, per pointer, whether it is the pen (sent on below, as
+                // before) or a finger / palm (sent on, cancelled or dropped by the guard). All of that logic is
+                // in palm.rs, where recorded MotionEvent sequences are replayed against it in the tests.
+                let guard_action = match motion_event.action() {
+                    MotionAction::Down => palm::Action::Down,
+                    MotionAction::PointerDown => palm::Action::PointerDown,
+                    MotionAction::Up => palm::Action::Up,
+                    MotionAction::PointerUp => palm::Action::PointerUp,
+                    MotionAction::Move => palm::Action::Move,
+                    MotionAction::Cancel => palm::Action::Cancel,
+                    MotionAction::HoverEnter => palm::Action::HoverEnter,
+                    MotionAction::HoverMove => palm::Action::HoverMove,
+                    MotionAction::HoverExit => palm::Action::HoverExit,
+                    _ => palm::Action::Other, // TODO mouse events
                 };
-                if let Some(phase) = phase {
-                    let pointers: Box<dyn Iterator<Item = android_activity::input::Pointer<'_>>> =
-                        match phase {
-                            event::TouchPhase::Started | event::TouchPhase::Ended => {
-                                Box::new(std::iter::once(
-                                    motion_event.pointer_at_index(motion_event.pointer_index()),
-                                ))
-                            },
-                            event::TouchPhase::Moved | event::TouchPhase::Cancelled => {
-                                Box::new(motion_event.pointers())
-                            },
-                        };
-                    // the system itself marks a contact it gave up on (FLAG_CANCELED, Android 13+)
-                    let canceled = motion_event.flags().0 & FLAG_CANCELED != 0;
-                    let palm_px = (palm::PALM_MAJOR_DP as f64 * MonitorHandle::new(android_app.clone()).scale_factor()) as f32;
+                let guard_pointers: Vec<palm::Ptr> = motion_event
+                    .pointers()
+                    .map(|p| palm::Ptr {
+                        id: p.pointer_id() as u64,
+                        pos: [p.x() as f64, p.y() as f64],
+                        tool: match p.tool_type() {
+                            android_activity::input::ToolType::Finger => palm::Tool::Finger,
+                            android_activity::input::ToolType::Stylus => palm::Tool::Stylus,
+                            android_activity::input::ToolType::Eraser => palm::Tool::Eraser,
+                            android_activity::input::ToolType::Palm => palm::Tool::Palm,
+                            android_activity::input::ToolType::Mouse => palm::Tool::Mouse,
+                            _ => palm::Tool::Unknown,
+                        },
+                        touch_major: p.touch_major(),
+                    })
+                    .collect();
+                // the system itself marks a contact it gave up on (FLAG_CANCELED, Android 13+)
+                let canceled = motion_event.flags().0 & FLAG_CANCELED != 0;
+                let palm_px = (palm::PALM_MAJOR_DP as f64 * MonitorHandle::new(android_app.clone()).scale_factor()) as f32;
+                let routed = self.guard.motion(
+                    now,
+                    &palm::Motion {
+                        action: guard_action,
+                        index: motion_event.pointer_index(),
+                        pointers: &guard_pointers,
+                        canceled,
+                        device: motion_event.device_id(),
+                    },
+                    palm_px,
+                    armed,
+                    grace,
+                );
 
-                    for pointer in pointers {
+                {
+                    for route in routed {
+                        let (index, guard_phase) = match route {
+                            palm::Routed::Finger(o) => {
+                                self.emit_touches(vec![o], callback);
+                                continue;
+                            },
+                            palm::Routed::Pen { index, phase } => (index, phase),
+                        };
+                        // from here on the pointer is the stylus
+                        let pointer = motion_event.pointer_at_index(index);
+                        let phase = match guard_phase {
+                            palm::Phase::Start => event::TouchPhase::Started,
+                            palm::Phase::Move => event::TouchPhase::Moved,
+                            palm::Phase::End => event::TouchPhase::Ended,
+                            palm::Phase::Cancel => event::TouchPhase::Cancelled,
+                        };
                         let location =
                             PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
                         let id = pointer.pointer_id() as u64;
-                        let tool = pointer.tool_type();
-                        let stylus = matches!(tool, android_activity::input::ToolType::Stylus | android_activity::input::ToolType::Eraser);
-                        let guard_phase = match phase {
-                            event::TouchPhase::Started => palm::Phase::Start,
-                            event::TouchPhase::Moved => palm::Phase::Move,
-                            event::TouchPhase::Ended => palm::Phase::End,
-                            event::TouchPhase::Cancelled => palm::Phase::Cancel,
-                        };
-                        if stylus {
-                            let outs = self.guard.pen_touch(now, guard_phase);
-                            self.emit_touches(outs, callback);
-                        } else {
-                            let palm = tool == android_activity::input::ToolType::Palm
-                                || (canceled && guard_phase != palm::Phase::Move)
-                                || pointer.touch_major() > palm_px;
-                            let o = palm::Out { phase: guard_phase, id, pos: [location.x, location.y], device: motion_event.device_id() };
-                            let outs = self.guard.finger(now, o, palm, armed, grace);
-                            self.emit_touches(outs, callback);
-                            continue;
-                        }
                         trace!(
                             "Input event {device_id:?}, {phase:?}, loc={location:?}, \
                              pointer={pointer:?}"
                         );
                         // Leaf Notes: a stylus reports several positions per frame; Android batches all but the
                         // latest as "history". Send them too, so fast strokes keep their shape.
-                        if stylus && phase == event::TouchPhase::Moved {
+                        if phase == event::TouchPhase::Moved {
                             let eraser = matches!(pointer.tool_type(), android_activity::input::ToolType::Eraser);
                             let button = motion_event.button_state().stylus_primary();
                             for h in pointer.history() {

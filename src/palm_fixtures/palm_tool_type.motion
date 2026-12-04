@@ -1,0 +1,9 @@
+# TOOL_TYPE_PALM is dropped for its whole life even when its contact is small, and later samples report another tool.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:palm:900,1200:60
+10   MOVE 0:finger:900,1200:40
+20   UP 0:finger:900,1200:40
+30   DOWN 0:finger:300,300:40
+    => FINGER START 0
+40   UP 0:finger:300,300:40
+    => FINGER END 0

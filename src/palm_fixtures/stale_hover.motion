@@ -1,0 +1,9 @@
+# A HOVER_EXIT that never arrives stops blocking fingers after 2 s.
+config grace=500 armed=0 palm_px=220
+0    HOVER_ENTER 0:stylus:400,400:0
+1900 DOWN 0:finger:300,300:40
+1950 UP 0:finger:300,300:40
+2100 DOWN 1:finger:300,300:40
+    => FINGER START 1
+2150 UP 1:finger:300,300:40
+    => FINGER END 1

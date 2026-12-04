@@ -1,0 +1,11 @@
+# Only a stylus or eraser hover marks the pen as nearby; a mouse hover (DeX, Bluetooth mouse) does not.
+config grace=500 armed=0 palm_px=220
+0    HOVER_ENTER 0:mouse:10,10:0
+5    HOVER_MOVE 0:mouse:20,20:0
+10   DOWN 0:finger:300,300:40
+    => FINGER START 0
+20   UP 0:finger:300,300:40
+    => FINGER END 0
+100  HOVER_ENTER 0:eraser:400,400:0
+110  DOWN 1:finger:300,300:40
+120  UP 1:finger:300,300:40

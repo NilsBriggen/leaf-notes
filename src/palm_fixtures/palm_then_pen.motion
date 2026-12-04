@@ -1,0 +1,26 @@
+# The heel of the hand lands first and looks like a small ordinary contact; the S Pen shows up 300 ms later.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:finger:100,900:80
+    => FINGER START 0
+20   MOVE 0:finger:102,902:90
+    => FINGER MOVE 0
+300  HOVER_ENTER 0:stylus:400,400:0
+    => FINGER CANCEL 0
+320  MOVE 0:finger:103,903:90
+350  DOWN 0:stylus:400,400:0
+    => PEN START 0
+360  MOVE 0:stylus:410,405:0
+    => PEN MOVE 0
+400  UP 0:stylus:420,410:0
+    => PEN END 0
+410  HOVER_ENTER 0:stylus:420,410:0
+420  UP 0:finger:103,903:0
+# pen leaves hover range at 800; a finger 450 ms later is still inside the grace time
+800  HOVER_EXIT 0:stylus:420,410:0
+1250 DOWN 1:finger:300,300:40
+1260 UP 1:finger:300,300:40
+# 501 ms after the last pen event fingers work again
+1301 DOWN 2:finger:300,300:40
+    => FINGER START 2
+1350 UP 2:finger:300,300:40
+    => FINGER END 2

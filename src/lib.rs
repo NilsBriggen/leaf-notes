@@ -29,6 +29,10 @@ mod i18n_table;
 #[allow(dead_code)]
 #[path = "../vendor/winit/src/platform_impl/android/palm.rs"]
 mod palm_guard;
+/// Recorded MotionEvent sequences replayed through the guard (src/palm_fixtures).
+#[cfg(test)]
+#[path = "palm_replay_tests.rs"]
+mod palm_replay_tests;
 pub(crate) mod state;
 pub(crate) use i18n::tr;
 use state::*;
