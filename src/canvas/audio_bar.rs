@@ -71,7 +71,7 @@ pub(crate) fn playback_moment(page: &Page, st: &mut St) -> Option<impl Fn(f64) -
 /// Under the title: recording controls, or playback with a scrubber.
 pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let Some(mut i) = current_recording(page, st) else { return };
-    ui.add_space(4.0);
+    ui.add_space(if st.nav.compact { 0.0 } else { 4.0 });
     egui::Frame::new()
         .fill(ui.visuals().faint_bg_color)
         .corner_radius(12)

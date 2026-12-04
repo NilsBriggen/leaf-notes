@@ -111,6 +111,7 @@ impl NotesApp {
                             row(ui, "Serif headings", "Page titles and headings in a book-style typeface.", |ui| { toggle(ui, &mut p.serif); });
                             row(ui, "Show the assistant pane", "The AI pane on the right of the page.", |ui| { toggle(ui, &mut p.show_ai); });
                             row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
+                            row(ui, "Compact layout on touch screens", "One slim title row and no status bar, so the page gets the room. Off: the full layout with the tab row and the status bar.", |ui| { toggle(ui, &mut p.compact_chrome); });
                         }
                         1 => {
                             heading(ui, "Pen & input");

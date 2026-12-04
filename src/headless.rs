@@ -363,7 +363,8 @@ mod clickthrough {
     #[test]
     fn two_finger_tap_undoes() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::new();
+        // a finger device: the Redo button floats over the page in the compact layout (a mouse would switch back to the desktop one)
+        let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, true);
         let before = page_blocks(&h);
         insert_block(&mut h);
         assert_eq!(page_blocks(&h), before + 1);
@@ -372,6 +373,7 @@ mod clickthrough {
         tap(&mut h, &two, 1, 2);
         assert_eq!(page_blocks(&h), before, "a quick two-finger tap on the page undoes");
         assert!(h.app.st.canvas.tap_undone.is_some(), "the toast offers Redo");
+        for _ in 0..16 { h.run(vec![]); }
         h.click("↷ Redo");
         assert_eq!(page_blocks(&h), before + 1, "the Redo button on the toast takes it back");
         tap(&mut h, &two, 1, 2);
@@ -746,12 +748,12 @@ mod clickthrough {
     const MIN_TARGET: f32 = 44.0;
 
     /// What a phone or tablet must keep: the writing area's share of the screen height, and the most controls
-    /// that may still be smaller than [`MIN_TARGET`]. A number here is today's measured state, not the goal: the
-    /// goal is 0.70 in portrait and 0 controls. Mobile layout cards raise the share / lower the count as they
+    /// that may still be smaller than [`MIN_TARGET`]. The share is the goal (70%, every device, keyboard closed);
+    /// the control count is today's measured state, the goal being 0. Mobile layout cards lower the count as they
     /// fix things (never the other way round); a regression fails the test.
     ///   (device, least canvas share, most small controls)
     const LAYOUT_FLOOR: [(&str, f32, usize); 4] = [
-        ("tab-land", 0.64, 57), ("tab-port", 0.73, 49), ("phone-port", 0.61, 25), ("phone-land", 0.52, 34),
+        ("tab-land", 0.70, 48), ("tab-port", 0.70, 34), ("phone-port", 0.70, 7), ("phone-land", 0.70, 15),
     ];
 
     #[test]
@@ -786,6 +788,94 @@ mod clickthrough {
         assert!(!h.app.st.nav.touch_ui);
         // the check is aimed at touch: it must see small mouse controls, or it would be looking at nothing
         assert!(!too_small(&h, MIN_TARGET).is_empty());
+    }
+
+    // ---- compact chrome (touch layout): one slim title row, no status bar ----
+
+    #[test]
+    fn compact_chrome_follows_the_screen_and_the_setting() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // (device, phone layout expected): the Tab S11 is compact in both ways round, but never the phone layout
+        for ((name, w, hgt, ppp), phone) in DEVICES.into_iter().zip([false, false, true, true]) {
+            let mut h = device(w, hgt, ppp);
+            assert!(h.app.st.nav.compact, "{name}: compact on a touch screen by default");
+            assert_eq!(h.app.st.nav.phone, phone, "{name}: phone layout");
+            h.app.st.p.compact_chrome = false;
+            h.run(vec![]);
+            assert!(!h.app.st.nav.compact && !h.app.st.nav.phone, "{name}: the setting turns it off");
+            assert!(h.app.st.canvas.sheet.height() / hgt < 0.70 || name == "tab-port", "{name}: and the full layout is back");
+        }
+        let desktop = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        assert!(!desktop.app.st.nav.compact, "a mouse-and-keyboard window keeps the desktop layout");
+    }
+
+    #[test]
+    fn phone_menu_holds_what_the_title_row_has_no_room_for() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(411.0, 891.0, 2.625);
+        let pages = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len();
+        h.click("⋯");
+        for item in ["🔍  Search all notes", "✦  Assistant", "↶  Undo", "↷  Redo", "☆  Add to favourites", "⋯  Page actions", "?  Help", "⚙  Settings"] {
+            assert!(h.nodes.values().any(|(l, _)| l == crate::tr(item) || l == item), "the ⋯ menu lacks {item:?}; it has {:?}", h.nodes.values().map(|v| &v.0).collect::<Vec<_>>());
+        }
+        for _ in 0..8 { h.run(vec![]); }
+        h.click("⚙  Settings");
+        assert!(h.app.st.modals.has_settings(), "settings open from the menu");
+        h.app.st.modals.toggle_settings(0);
+        h.run(vec![]);
+        h.click("⋯");
+        h.click("✦  Assistant");
+        assert!(h.app.st.p.show_ai, "the assistant opens from the menu");
+        let before = pages(&h);
+        h.click("⋯");
+        h.click("⋯  Page actions");
+        for item in ["⧉  Duplicate page", "🕓  Page history…", "🗑  Delete page"] { assert!(h.nodes.values().any(|(l, _)| l == item), "the page actions lack {item:?}"); }
+        h.click("⧉  Duplicate page");
+        assert_eq!(pages(&h), before + 1, "a page action picked in the title bar menu is carried out");
+    }
+
+    #[test]
+    fn phone_tab_chip_picks_the_toolbar_tab() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(411.0, 891.0, 2.625);
+        assert!(!h.nodes.values().any(|(l, _)| l == "Insert"), "no tab row on a phone");
+        h.click("Home ▾");
+        h.click("Draw");
+        assert!(h.app.st.tab == crate::Tab::Draw && h.app.st.p.ribbon_open);
+        h.click("Draw ▾");
+        h.click("⌃  Hide the toolbar");
+        assert!(!h.app.st.p.ribbon_open, "the chip folds the toolbar away");
+        h.run(vec![]);
+        assert!(h.app.st.canvas.sheet.height() / 891.0 > 0.85, "and the page gets even more room");
+    }
+
+    #[test]
+    fn the_page_title_is_edited_in_the_phone_title_bar() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(411.0, 891.0, 2.625);
+        h.app.st.nav.focus_id = Some(egui::Id::unique("page-title"));
+        h.run(vec![]);
+        h.run(vec![egui::Event::Text("ZZ".into())]);
+        h.run(vec![]);
+        h.run(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        for _ in 0..3 { h.run(vec![]); }
+        let title = &h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].title;
+        assert!(title.contains("ZZ"), "typed into the title field: {title:?}");
+    }
+
+    #[test]
+    fn messages_float_over_the_page_instead_of_moving_it() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (_, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let page = h.app.st.canvas.sheet;
+            h.app.st.say("Exported to the Documents folder.");
+            h.app.st.canvas.tap_undone = Some((crate::now_f(), false));
+            for _ in 0..16 { h.run(vec![]); }
+            let chip = h.nodes.values().find(|(l, _)| l == "↷ Redo").unwrap_or_else(|| panic!("the message pill shows at {w}x{hgt}")).1;
+            assert!(page.intersects(chip), "the pill floats over the page at {w}x{hgt}: {chip:?} in {page:?}");
+            assert_eq!(h.app.st.canvas.sheet, page, "the page does not jump when a message appears at {w}x{hgt}");
+        }
     }
 
     #[test]

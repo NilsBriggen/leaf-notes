@@ -211,6 +211,9 @@ impl eframe::App for NotesApp {
                 s.spacing.item_spacing = if touch { Vec2::new(10.0, 8.0) } else { Vec2::new(8.0, 6.0) };
             });
         }
+        let (w, h) = (ctx.content_rect().width(), ctx.content_rect().height());
+        self.st.nav.compact = self.st.p.compact_chrome && (self.st.nav.touch_ui || h < 520.0);
+        self.st.nav.phone = self.st.nav.compact && (w < PHONE_W || h < PHONE_LAND_H);
         self.st.index.tick(&self.store, data_dir().join("files"), self.st.persist, now_f());
         #[cfg(target_os = "android")]
         self.take_incoming();
@@ -318,6 +321,7 @@ impl eframe::App for NotesApp {
             });
             self.st.jobs.bg_jobs.push(BgJob { kind: BgJobKind::Note, rx });
         }
+        let page_action = page_action.or_else(|| self.st.nav.page_action.take());
         match page_action {
             Some(canvas::PageAction::Export) => self.export_page(),
             Some(canvas::PageAction::Retitled(old)) => { let (id, new) = (self.page().id, std::mem::replace(&mut self.page().title, old)); self.rename(id, new); }

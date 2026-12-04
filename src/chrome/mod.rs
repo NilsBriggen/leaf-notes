@@ -1,6 +1,7 @@
 //! Everything around the page: title bar, ribbon, navigation, search, AI pane, status bar and dialogs.
 
 mod ai_pane;
+mod compact;
 mod dialogs;
 mod nav;
 mod ribbon;

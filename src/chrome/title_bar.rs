@@ -7,6 +7,10 @@ use eframe::egui::{Align, Align2, FontId, Layout, Rect, RichText, Sense};
 
 impl NotesApp {
     pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui) {
+        if self.st.nav.compact {
+            self.compact_title_bar(ui);
+            return;
+        }
         let desk = ui.visuals().panel_fill;
         let my = if self.st.nav.touch_ui { 5 } else { 10 };
         egui::Panel::top("title")
@@ -163,13 +167,7 @@ impl NotesApp {
                         if self.st.audio.recorder.is_some()
                             && ui.add(egui::Button::new(RichText::new("⚑").size(16.0)).frame_when_inactive(false)).tip("Mark this moment (a note linked to it)").clicked()
                         {
-                            let at = self.st.audio.recorder.as_ref().map_or(0.0, |r| now_f() - r.3);
-                            let y = self.next_free_y();
-                            let mut b = block(24.0, y, 260.0, Kind::Text { text: tf!("⚑ Marked at {t}", t = format!("{:02}:{:02}", at as u64 / 60, at as u64 % 60)), heading: 0 });
-                            b.tag = Tag::Important;
-                            let snap = self.page().clone();
-                            self.st.snap(&snap);
-                            self.page().blocks.push(b);
+                            self.mark_moment();
                         }
                     });
                 });
@@ -180,7 +178,7 @@ impl NotesApp {
             });
     }
 
-    fn tab_names(&self) -> [String; 6] {
+    pub(crate) fn tab_names(&self) -> [String; 6] {
         let due = self.st.cache.due_now;
         let study = if due > 0 { tf!("Study · {due}", due = due) } else { tr("Study").to_string() };
         [tr("Home").into(), tr("Insert").into(), tr("Draw").into(), tr("AI").into(), study, tr("View").into()]
@@ -192,7 +190,7 @@ impl NotesApp {
     }
 
     /// The ribbon tabs as a segmented pill; shrinks padding first and adds visible overflow cue on narrow phones.
-    fn tabs(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn tabs(&mut self, ui: &mut egui::Ui) {
         let show_expand = !self.st.p.ribbon_open;
         let expand_w = if show_expand { 30.0 } else { 0.0 };
         let avail = (ui.available_width() - expand_w).max(80.0);
@@ -272,18 +270,34 @@ impl NotesApp {
             ui.painter().text(r.center(), Align2::CENTER_CENTER, name, font.clone(), col);
             let resp = if sel && open { resp.tip("Click again to fold the toolbar away") } else { resp };
             if resp.clicked() {
-                if sel {
-                    self.st.p.ribbon_open ^= true;
-                } else {
-                    self.st.tab = *t;
-                    self.st.p.ribbon_open = true;
-                    // Switching to Draw from Type automatically arms the pen so the user can write immediately.
-                    if *t == Tab::Draw && self.st.canvas.tool == Tool::Type {
-                        self.st.canvas.tool = Tool::Pen;
-                    }
-                }
-                self.st.dirty = true;
+                self.pick_tab(*t);
             }
         }
+    }
+
+    /// Choose a ribbon tab (the open one again folds the toolbar away).
+    pub(crate) fn pick_tab(&mut self, t: Tab) {
+        if self.st.tab == t {
+            self.st.p.ribbon_open ^= true;
+        } else {
+            self.st.tab = t;
+            self.st.p.ribbon_open = true;
+            // Switching to Draw from Type automatically arms the pen so the user can write immediately.
+            if t == Tab::Draw && self.st.canvas.tool == Tool::Type {
+                self.st.canvas.tool = Tool::Pen;
+            }
+        }
+        self.st.dirty = true;
+    }
+
+    /// While recording: drop a note on the page that is linked to this moment of the recording.
+    pub(crate) fn mark_moment(&mut self) {
+        let at = self.st.audio.recorder.as_ref().map_or(0.0, |r| now_f() - r.3);
+        let y = self.next_free_y();
+        let mut b = block(24.0, y, 260.0, Kind::Text { text: tf!("⚑ Marked at {t}", t = format!("{:02}:{:02}", at as u64 / 60, at as u64 % 60)), heading: 0 });
+        b.tag = Tag::Important;
+        let snap = self.page().clone();
+        self.st.snap(&snap);
+        self.page().blocks.push(b);
     }
 }

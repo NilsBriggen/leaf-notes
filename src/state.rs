@@ -348,6 +348,12 @@ pub(crate) struct NavState {
     pub short: bool,
     /// Last input was touch: bigger buttons and spacing.
     pub touch_ui: bool,
+    /// Compact chrome: one slim title row and no status bar (touch screens and short windows, unless turned off in Settings).
+    pub compact: bool,
+    /// Compact chrome on a screen under 600 dp wide: the page title and the page actions live in the title bar.
+    pub phone: bool,
+    /// A page action picked in the title bar's menu, carried out after the page is drawn.
+    pub page_action: Option<crate::canvas::PageAction>,
     /// The all-tasks list is showing in the page column.
     pub tasks: bool,
     pub search: String,
@@ -382,6 +388,9 @@ impl Default for NavState {
             narrow: false,
             short: false,
             touch_ui: false,
+            compact: false,
+            phone: false,
+            page_action: None,
             tasks: false,
             search: String::new(),
             search_open: false,
