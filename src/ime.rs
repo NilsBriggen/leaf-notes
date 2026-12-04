@@ -37,13 +37,15 @@ pub fn parse(json: &str) -> Vec<Msg> {
 /// word a keyboard is still working on) is open in the focused text field.
 #[derive(Default)]
 pub struct Bridge {
-    composing: bool,
+    /// The text of the open composition (empty = none). egui's `Commit` replaces the preedit text with its
+    /// own text, so ending a composition without losing the word means committing this very text.
+    preedit: String,
 }
 
 impl Bridge {
     /// A composition is open: the keyboard has sent text it may still replace.
     #[cfg(test)]
-    pub fn composing(&self) -> bool { self.composing }
+    pub fn composing(&self) -> bool { !self.preedit.is_empty() }
 
     /// egui events for these messages, in order.
     pub fn events(&mut self, msgs: Vec<Msg>) -> Vec<Event> {
@@ -51,23 +53,23 @@ impl Bridge {
         for m in msgs {
             match m.k.as_str() {
                 "preedit" => {
-                    self.composing = !m.t.is_empty();
+                    self.preedit.clone_from(&m.t);
                     out.push(Event::Ime(ImeEvent::Preedit { text: m.t, active_range_chars: None }));
                 }
                 // a lone line break is the Enter key: egui's text fields ignore it as text
                 "commit" if m.t == "\n" || m.t == "\r" => {
-                    self.composing = false;
+                    self.preedit.clear();
                     out.extend(enter());
                 }
                 "commit" => {
-                    self.composing = false;
+                    self.preedit.clear();
                     out.push(Event::Ime(ImeEvent::Commit(m.t)));
                 }
                 "delete" => out.push(Event::Ime(ImeEvent::DeleteSurrounding { before_chars: m.b, after_chars: m.a })),
                 // the keyboard takes the last `b` characters (the word `t`) up again to correct them:
                 // take them out and start the same word as a composition
                 "recompose" if m.b > 0 && !m.t.is_empty() => {
-                    self.composing = true;
+                    self.preedit.clone_from(&m.t);
                     out.push(Event::Ime(ImeEvent::DeleteSurrounding { before_chars: m.b, after_chars: 0 }));
                     out.push(Event::Ime(ImeEvent::Preedit { text: m.t, active_range_chars: None }));
                 }
@@ -78,7 +80,7 @@ impl Bridge {
                 }
                 "enter" => out.extend(enter()),
                 "paste" if !m.t.is_empty() => {
-                    self.composing = false;
+                    self.preedit.clear();
                     out.push(Event::Paste(m.t));
                 }
                 _ => {}
@@ -89,12 +91,15 @@ impl Bridge {
 
     /// The cursor was moved by hand (a tap) or the field changed: whatever the keyboard was composing
     /// stays as plain text and the next word starts a new composition. `None` when nothing was open.
+    /// This commits the preedit text itself: egui clears the preedit before inserting a commit, so an
+    /// empty commit would delete the word instead of keeping it.
     pub fn finish_composition(&mut self) -> Option<Event> {
-        std::mem::take(&mut self.composing).then(|| Event::Ime(ImeEvent::Commit(String::new())))
+        let word = std::mem::take(&mut self.preedit);
+        (!word.is_empty()).then_some(Event::Ime(ImeEvent::Commit(word)))
     }
 
     /// The text field lost focus to another one: the old composition can't be continued.
-    pub fn forget(&mut self) { self.composing = false; }
+    pub fn forget(&mut self) { self.preedit.clear(); }
 }
 
 fn enter() -> [Event; 2] { press(Key::Enter) }
@@ -223,8 +228,64 @@ mod tests {
         let mut b = Bridge::default();
         assert_eq!(b.finish_composition(), None); // nothing open: egui's text field mustn't get a stray commit
         b.events(vec![msg("preedit", "wor")]);
-        assert_eq!(b.finish_composition(), Some(Event::Ime(ImeEvent::Commit(String::new()))));
+        assert_eq!(b.finish_composition(), Some(Event::Ime(ImeEvent::Commit("wor".into()))));
         assert_eq!(b.finish_composition(), None);
+        // the latest preedit wins, a recomposed word counts too, an emptied one is nothing
+        b.events(vec![msg("preedit", "w"), msg("preedit", "wo")]);
+        assert_eq!(b.finish_composition(), Some(Event::Ime(ImeEvent::Commit("wo".into()))));
+        b.events(vec![Msg { k: "recompose".into(), t: "Welt".into(), b: 4, a: 0 }]);
+        assert_eq!(b.finish_composition(), Some(Event::Ime(ImeEvent::Commit("Welt".into()))));
+        b.events(vec![msg("preedit", "x"), msg("preedit", "")]);
+        assert_eq!(b.finish_composition(), None);
+    }
+
+    /// Run one headless egui frame with a focused single-line `TextEdit` holding `text`.
+    fn frame(ctx: &egui::Context, text: &mut String, events: Vec<Event>) {
+        let input = egui::RawInput { events, ..Default::default() };
+        let _ = ctx.run_ui(input, |ui| {
+            let out = egui::TextEdit::singleline(text).id(egui::Id::unique("t")).show(ui);
+            out.response.request_focus();
+        });
+    }
+
+    /// The real egui text field, driven the way `raw_input_hook` drives it: a word is composing, then a tap.
+    #[test]
+    fn a_tap_while_composing_keeps_the_word_in_a_real_text_field() {
+        for tap_pos in [egui::pos2(5.0, 5.0), egui::pos2(700.0, 500.0)] { // inside the field, and far outside it
+            let ctx = egui::Context::default();
+            let mut b = Bridge::default();
+            let mut text = String::from("Hello ");
+            frame(&ctx, &mut text, vec![]);
+            frame(&ctx, &mut text, vec![]);
+            let ev = b.events(vec![msg("preedit", "wor")]);
+            frame(&ctx, &mut text, ev);
+            assert_eq!(text, "Hello wor", "the composing word is shown");
+            let mut ev = vec![
+                Event::PointerMoved(tap_pos),
+                Event::PointerButton { pos: tap_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+                Event::PointerButton { pos: tap_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+            ];
+            ev.extend(b.finish_composition());
+            frame(&ctx, &mut text, ev);
+            assert!(text.contains("wor"), "tap at {tap_pos:?} lost the word: {text:?}");
+            // and the next word starts a fresh composition after it
+            let ev = b.events(vec![msg("preedit", "d")]);
+            frame(&ctx, &mut text, ev);
+            assert!(text.contains("wor"), "{text:?}");
+        }
+    }
+
+    /// Why the empty commit was wrong: egui's own contract for it.
+    #[test]
+    fn an_empty_commit_would_delete_the_word() {
+        let ctx = egui::Context::default();
+        let mut text = String::from("Hello ");
+        frame(&ctx, &mut text, vec![]);
+        frame(&ctx, &mut text, vec![]);
+        frame(&ctx, &mut text, vec![Event::Ime(ImeEvent::Preedit { text: "wor".into(), active_range_chars: None })]);
+        assert_eq!(text, "Hello wor");
+        frame(&ctx, &mut text, vec![Event::Ime(ImeEvent::Commit(String::new()))]);
+        assert_eq!(text, "Hello ");
     }
 
     #[test]

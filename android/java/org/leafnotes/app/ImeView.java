@@ -83,7 +83,7 @@ public class ImeView extends View {
         if (!isFocusable()) { setFocusable(true); setFocusableInTouchMode(true); }
         if (!hasFocus()) requestFocus(); // gaining focus starts the input connection by itself
         if (restart) {
-            if (conn != null) conn.dead = true; // what the old connection still reports belongs to the old field
+            if (conn != null) { conn.dead = true; conn.wipe(); } // what the old connection still reports belongs to the old field (and may be a key)
             imm.restartInput(this);
         }
         imm.showSoftInput(this, 0);
@@ -93,7 +93,7 @@ public class ImeView extends View {
     void hide() {
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(getWindowToken(), 0);
-        if (conn != null) conn.dead = true;
+        if (conn != null) { conn.dead = true; conn.wipe(); } // a typed API key mustn't linger in the mirror
         clearFocus();
         setFocusable(false);
     }
@@ -124,7 +124,7 @@ public class ImeView extends View {
             if (before > 0 || after > 0) o.put("b", before).put("a", after);
             out.add(o.toString());
         } catch (Exception e) { return; }
-        try { nativeWake(); } catch (UnsatisfiedLinkError e) { /* the Rust library isn't up yet; take() is polled as well */ }
+        try { nativeWake(); } catch (UnsatisfiedLinkError e) { /* the Rust library isn't up yet: ime_take only runs once IME_PENDING is set, so this message waits in the queue until the next wake-up or a later keyboard message */ }
     }
 
     private final class Conn extends BaseInputConnection {
@@ -137,6 +137,14 @@ public class ImeView extends View {
         Conn(View v) { super(v, true); }
 
         void seed() { reset(); }
+
+        /** Forget everything the mirror holds (a field was left, a typed secret must not stay in memory). */
+        void wipe() {
+            Editable e = getEditable();
+            removeComposingSpans(e);
+            e.clear();
+            base = 0;
+        }
 
         /** Start the mirror afresh. */
         void reset() {
