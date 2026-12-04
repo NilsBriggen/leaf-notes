@@ -91,14 +91,13 @@ impl NotesApp {
         const STEPS: u8 = 5;
         let (mut close, mut empty_start) = (false, false);
         let mut open_settings_tab = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(24)).corner_radius(20);
         let id = egui::Id::unique("tour");
-        let top = self.st.bars[0] + (ctx.content_rect().height() * 0.08).min(80.0);
-        let body_max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 180.0).max(140.0);
-        let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            let w = crate::fit_w(ui.ctx(), 520.0);
-            ui.set_width(w);
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let spec = crate::chrome::sheet::Spec::new(520.0).margin(24).radius(20).top((fit.room.height() * 0.08).min(80.0));
+        // the body scrolls inside the dialog; what stays is the step dots and the Back / Next row (taller on a phone)
+        let body_max_h = (fit.max_h(&spec) - if fit.phone { 160.0 } else { 125.0 }).max(80.0);
+        let modal = crate::chrome::sheet::modal(ctx, fit, id, spec, |ui, _| {
+            let w = ui.available_width();
             let big = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(tr(t)).font(rich::serif(26.0)).color(ui.visuals().strong_text_color())); ui.add_space(6.0); };
             let text = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(tr(t)).size(15.0)); ui.add_space(4.0); };
             let min_h = if step == 4 && !fresh {
@@ -218,13 +217,12 @@ impl NotesApp {
 
     pub(crate) fn news_window(&mut self, ctx: &egui::Context) -> bool {
         let mut close = false;
-        let top = self.st.bars[0] + (ctx.content_rect().height() * 0.08).min(64.0);
-        let max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 160.0).clamp(120.0, 420.0);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
         let id = egui::Id::unique("news");
-        let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ctx, 460.0));
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let spec = crate::chrome::sheet::Spec::new(460.0).margin(20).top((fit.room.height() * 0.08).min(64.0));
+        // the list gets what the title and the "Got it" button leave
+        let max_h = (fit.max_h(&spec) - if fit.phone { 170.0 } else { 130.0 }).clamp(60.0, 420.0);
+        let modal = crate::chrome::sheet::modal(ctx, fit, id, spec, |ui, _| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION)).font(rich::serif(20.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -263,13 +261,11 @@ impl NotesApp {
             ("Locked sections", "Right-click a section ▸ Lock with a password. Its pages are encrypted; without the password they can't be opened, by anyone."),
             ("Keyboard", "Settings ▸ Your data ▸ Keyboard shortcuts lists them all."),
         ];
-        let top = self.st.bars[0] + (ctx.content_rect().height() * 0.06).min(52.0);
-        let max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 185.0).clamp(120.0, 640.0);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
         let id = egui::Id::unique("help");
-        let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ctx, 560.0));
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let spec = crate::chrome::sheet::Spec::new(560.0).margin(20).top((fit.room.height() * 0.06).min(52.0));
+        let max_h = (fit.max_h(&spec) - if fit.phone { 250.0 } else { 170.0 }).clamp(60.0, 640.0);
+        let modal = crate::chrome::sheet::modal(ctx, fit, id, spec, |ui, _| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Help")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -377,13 +373,9 @@ pub(crate) fn crash_reports() -> Vec<std::path::PathBuf> {
 impl NotesApp {
     pub(crate) fn crash_window(&mut self, ctx: &egui::Context, _path: &std::path::Path, text: &str) -> bool {
         let (mut send, mut delete, mut later) = (false, false, false);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
-        let modal = egui::Modal::new(egui::Id::unique("crash")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 520.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().id_salt("crash-outer").max_height(max_modal_h).show(ui, |ui| {
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let modal = crate::chrome::sheet::modal(ctx, fit, egui::Id::unique("crash"), crate::chrome::sheet::Spec::new(520.0).no_scroll(), |ui, max_modal_h| {
+            egui::ScrollArea::vertical().id_salt("crash-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.label(RichText::new(tr("Leaf Notes closed unexpectedly")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.label(tr("Your notes were saved up to a few seconds before. A short report of what went wrong can help fix it; it contains no notes, only where in the program it happened. You'll see it before it's sent."));
                 ui.add_space(6.0);

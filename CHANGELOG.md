@@ -4,6 +4,13 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**Dialogs and Settings fit phones and tablets, with the keyboard open**
+- Every dialog (Settings, page jump, lock, history, bin, help, tour, study, restore, and the rest) now takes the room that is really left: the screen minus the status bar, the navigation bar and the keyboard, minus 16 dp. If its content is taller it scrolls inside the dialog instead of running off the screen.
+- On phones a dialog is a full-width sheet standing on top of the keyboard (rounded at the top), with 48 dp buttons, tabs and list rows. On a tablet, like the Galaxy Tab S11 in either orientation, it stays a centred card in what the keyboard leaves. A phone on its side with the keyboard up drops Settings' title row so the page keeps its height.
+- A text field in a dialog or in Settings that you tap (or that the keyboard slides over) scrolls to the middle of its page when it isn't fully in view, so the API key, server address and password boxes are never under the keyboard.
+- The assistant pane is at most half the width of a tablet in portrait.
+- New layout tests: every dialog on the phone and tablet sizes, portrait and landscape, with and without the keyboard.
+
 **Lecture audio on touch screens**
 - Playing a recording is one small pill (32 dp: play/pause, the time and a chevron) floating over the bottom-left of the page instead of a full-width bar under the title, so it takes no room from the page. The chevron opens the scrubber, ±10 s, speed, tap-to-jump and the recording menu upwards, over the page.
 - Audio still playing from another page is the same pill with that page's title (tap it to go there) and a ✕: the mini-player bar is gone on touch screens. While recording, the one indicator is the red timer in the title bar.
