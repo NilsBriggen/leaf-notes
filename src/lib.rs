@@ -19,6 +19,7 @@ mod transcribe;
 mod updates;
 #[cfg(target_os = "android")]
 mod droid;
+mod clip;
 mod safety;
 pub mod headless;
 pub mod i18n;
@@ -165,6 +166,8 @@ pub(crate) struct Prefs {
     pub pen_detect: bool,
     /// Palm rejection: milliseconds after the stylus last hovered or touched during which fingers are ignored (0 = only while it touches).
     pub palm_grace_ms: u32,
+    /// A quick tap with two fingers undoes, with three redoes (on the page only).
+    pub tap_undo: bool,
     pub lang: String,
     pub seen_version: String,
     pub high_contrast: bool,
@@ -182,7 +185,7 @@ impl Default for Prefs {
             follow_system: false, accent: [15, 118, 110], note_size: 15.0, line: 1.55, serif: true, new_paper: Paper::Plain,
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
-            pen_detect: false, palm_grace_ms: 500, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
+            pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
         }
     }
 }
@@ -490,7 +493,10 @@ fn android_main(app: android_activity::AndroidApp) {
     ANDROID_ACTIVE.store(true, std::sync::atomic::Ordering::Release);
     audio::set_activity(app.activity_as_ptr());
     let options = eframe::NativeOptions { android_app: Some(app.clone()), ..Default::default() };
-    let _ = eframe::run_native("Leaf Notes", options, Box::new(move |cc| Ok(Box::new(NotesApp::new(cc, None).with_android(app)))));
+    let _ = eframe::run_native("Leaf Notes", options, Box::new(move |cc| {
+        cc.egui_ctx.add_plugin(clip::Bridge::default());
+        Ok(Box::new(NotesApp::new(cc, None).with_android(app)))
+    }));
     ANDROID_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
     audio::clear_activity();
 }

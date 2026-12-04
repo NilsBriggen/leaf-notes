@@ -118,6 +118,7 @@ impl NotesApp {
                             #[cfg(not(target_os = "android"))]
                             row(ui, "Draw with the mouse or trackpad", "On Linux, drawing tablets act like a mouse — switch this on to draw with them.", |ui| { toggle(ui, &mut p.draw_mouse); });
                             row(ui, "Draw with a finger", "Some phones report finger pressure like a pen; on those, fingers may still draw.", |ui| { toggle(ui, &mut p.draw_finger); });
+                            row(ui, "Tap to undo and redo", "Tap the page with two fingers to undo, with three to redo. Never fires over menus, dialogs or while typing, or right after the pen.", |ui| { toggle(ui, &mut p.tap_undo); });
                             #[cfg(target_os = "android")]
                             row(ui, "Palm rejection time", "How long after the pen was last near the screen touches by your hand are ignored. Longer = safer for a resting palm; 0 = only while the pen touches.", |ui| { ui.add(egui::Slider::new(&mut p.palm_grace_ms, 0..=1500).step_by(50.0).suffix(" ms")); });
                             row(ui, "Pressure-sensitive lines", "Press harder for thicker ink (fountain pen, pencil). Off: even lines.", |ui| { toggle(ui, &mut p.pressure); });
@@ -179,7 +180,7 @@ impl NotesApp {
                                     ui.label(RichText::new(tr("Server address")).size(12.5).weak());
                                     ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(f32::INFINITY));
                                     ui.label(RichText::new(tr("API key")).size(12.5).weak());
-                                    ui.add(egui::TextEdit::singleline(&mut a.api_key).password(true).hint_text(tr("paste your key")).desired_width(f32::INFINITY));
+                                    crate::clip::field(ui, &mut a.api_key, true, Some(tr("paste your key").to_string()), f32::INFINITY);
                                     ui.label(RichText::new(tr("Model")).size(12.5).weak());
                                     ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(f32::INFINITY));
                                     if a.provider == ai::Provider::OpenAiCompatible {
@@ -195,7 +196,7 @@ impl NotesApp {
                                         });
                                         ui.end_row();
                                         ui.label(tr("Server address")); ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(ui.available_width().min(300.0))); ui.end_row();
-                                        ui.label(tr("API key")); ui.add(egui::TextEdit::singleline(&mut a.api_key).password(true).hint_text(tr("paste your key")).desired_width(ui.available_width().min(300.0))); ui.end_row();
+                                        ui.label(tr("API key")); crate::clip::field(ui, &mut a.api_key, true, Some(tr("paste your key").to_string()), ui.available_width().min(300.0)); ui.end_row();
                                         ui.label(tr("Model")); ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(ui.available_width().min(300.0))); ui.end_row();
                                         if a.provider == ai::Provider::OpenAiCompatible {
                                             ui.label(tr("Speech to text")); ui.add(egui::TextEdit::singleline(&mut a.transcribe_model).desired_width(ui.available_width().min(300.0))).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)"); ui.end_row();
@@ -252,12 +253,12 @@ impl NotesApp {
                                         ui.label(RichText::new(tr("User name")).size(12.5).weak());
                                         ui.add(egui::TextEdit::singleline(&mut s.user).desired_width(f32::INFINITY));
                                         ui.label(RichText::new(tr("Password")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut s.password).password(true).desired_width(f32::INFINITY));
+                                        crate::clip::field(ui, &mut s.password, true, None, f32::INFINITY);
                                     } else {
                                         egui::Grid::new("dav_grid").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
                                             ui.label(tr("Server address")); ui.add(egui::TextEdit::singleline(&mut s.url).hint_text(tr("https://")).desired_width(ui.available_width().min(320.0))); ui.end_row();
                                             ui.label(tr("User name")); ui.add(egui::TextEdit::singleline(&mut s.user).desired_width(ui.available_width().min(320.0))); ui.end_row();
-                                            ui.label(tr("Password")); ui.add(egui::TextEdit::singleline(&mut s.password).password(true).desired_width(ui.available_width().min(320.0))); ui.end_row();
+                                            ui.label(tr("Password")); crate::clip::field(ui, &mut s.password, true, None, ui.available_width().min(320.0)); ui.end_row();
                                         });
                                     }
                                     if sync::is_unencrypted_lan_url(&s.url) || s.allow_lan_http {
@@ -286,7 +287,7 @@ impl NotesApp {
                                                 });
                                                 ui.label(RichText::new(tr("Browser stuck on a page that won't load after signing in? Copy its address and paste it here:")).size(12.0).weak());
                                                 ui.horizontal_wrapped(|ui| {
-                                                    let field = ui.add(egui::TextEdit::singleline(&mut self.st.sync_st.google_paste).hint_text("http://127.0.0.1:…").desired_width(ui.available_width().min(320.0)));
+                                                    let field = crate::clip::field(ui, &mut self.st.sync_st.google_paste, false, Some("http://127.0.0.1:…".to_string()), ui.available_width().min(320.0));
                                                     let go = ui.button(tr("Finish")).clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                                                     if go && !self.st.sync_st.google_paste.trim().is_empty() {
                                                         if self.st.sync_st.google_paste.contains("code=") {
