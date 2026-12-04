@@ -20,7 +20,7 @@ use eframe::egui::{Align, Align2, Layout, RichText, Sense};
 pub(crate) const ROW: f32 = 48.0;
 /// The smallest a finger target may be, in dp.
 const TARGET: f32 = 44.0;
-const TABS: [Tab; 6] = [Tab::Home, Tab::Insert, Tab::Draw, Tab::Ai, Tab::Study, Tab::View];
+pub(super) const TABS: [Tab; 6] = [Tab::Home, Tab::Insert, Tab::Draw, Tab::Ai, Tab::Study, Tab::View];
 
 fn icon_btn(ui: &mut egui::Ui, glyph: &str, size: f32, color: Color32) -> egui::Response {
     ui.add(egui::Button::new(RichText::new(glyph).size(size).color(color)).frame_when_inactive(false).min_size(Vec2::splat(TARGET)))

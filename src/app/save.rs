@@ -17,6 +17,8 @@ impl NotesApp {
         let sealed = self.sealed();
         let mut prefs = self.st.p.clone();
         if let Some(c) = &self.st.canvas.capture { (prefs.show_nav, prefs.show_ai, prefs.ribbon_open) = c.keep; }
+        // compact chrome folds the toolbar for the session only: the desktop layout keeps the choice made there
+        if self.st.nav.compact { prefs.ribbon_open = self.st.nav.desktop_ribbon; }
         let full = std::mem::take(&mut self.st.full_save) || now_f() - self.st.full_at > 20.0;
         if full { self.st.full_at = now_f(); }
         let front = (!full).then(|| self.page().id);

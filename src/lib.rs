@@ -183,6 +183,8 @@ pub(crate) struct Prefs {
     pub check_updates: bool,
     /// Touch screens (and short windows): one slim title row, no status bar, so the page gets the room.
     pub compact_chrome: bool,
+    /// Compact chrome: the toolbar folds away after the first stroke or keystroke (the handle or the tab chip brings it back).
+    pub ribbon_autohide: bool,
 }
 
 impl Default for Prefs {
@@ -196,7 +198,7 @@ impl Default for Prefs {
             follow_system: false, accent: [15, 118, 110], note_size: 15.0, line: 1.55, serif: true, new_paper: Paper::Plain,
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
-            pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true, compact_chrome: true,
+            pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true, compact_chrome: true, ribbon_autohide: true,
         }
     }
 }

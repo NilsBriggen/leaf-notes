@@ -206,7 +206,8 @@ impl eframe::App for NotesApp {
         let short = ctx.content_rect().height() < 520.0;
         if short != self.st.nav.short {
             self.st.nav.short = short;
-            self.st.p.ribbon_open = !short;
+            // compact chrome keeps the toolbar folded by itself; a keyboard opening and closing must not toggle it
+            if !self.st.nav.compact { self.st.p.ribbon_open = !short; }
         }
         let touch = cfg!(target_os = "android") || matches!(self.st.canvas.input, Input::Finger | Input::Pen);
         // Defer touch_ui layout spacing shift while an active stroke is in flight so coordinates don't jump mid-stroke.
@@ -221,6 +222,17 @@ impl eframe::App for NotesApp {
         let (w, h) = (ctx.content_rect().width(), ctx.content_rect().height());
         self.st.nav.compact = self.st.p.compact_chrome && (self.st.nav.touch_ui || h < 520.0);
         self.st.nav.phone = self.st.nav.compact && (w < PHONE_W || h < PHONE_LAND_H);
+        // Compact chrome starts with the toolbar folded away (a handle brings it back); leaving it restores the desktop choice.
+        if self.st.nav.compact != self.st.nav.was_compact {
+            self.st.nav.was_compact = self.st.nav.compact;
+            self.st.nav.ribbon_sheet = false;
+            if self.st.nav.compact {
+                self.st.nav.desktop_ribbon = self.st.p.ribbon_open;
+                self.st.p.ribbon_open = false;
+            } else {
+                self.st.p.ribbon_open = self.st.nav.desktop_ribbon;
+            }
+        }
         self.st.index.tick(&self.store, data_dir().join("files"), self.st.persist, now_f());
         #[cfg(target_os = "android")]
         self.take_incoming();
@@ -276,8 +288,10 @@ impl eframe::App for NotesApp {
         // On phones / narrow drawers, when a full-width drawer (Nav or AI) is open, skip CentralPanel so no sliver renders.
         let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W && (self.st.p.show_nav || self.st.p.show_ai);
         let page_area = ui.available_rect_before_wrap();
+        let handle_gap = if phone_covered { 0.0 } else { self.ribbon_handle_gap() };
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             if phone_covered { return; }
+            ui.add_space(handle_gap);
             if !self.st.persist && self.screenshot.is_none() {
                 let dark = ui.visuals().dark_mode;
                 let bg = if dark { Color32::from_rgb(72, 34, 28) } else { Color32::from_rgb(254, 226, 226) };
@@ -296,6 +310,7 @@ impl eframe::App for NotesApp {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
         });
+        if !phone_covered { self.ribbon_handle(&ctx, page_area); }
         // touch layout: the lecture audio is a small pill over the page (the desktop layout has its bar under the title)
         if self.st.nav.compact && !phone_covered {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
@@ -306,6 +321,7 @@ impl eframe::App for NotesApp {
             self.st.audio.pill_lift = 0.0;
         }
         if let Some(t) = self.st.canvas.open_link.take() { self.open_title(&t); }
+        self.ribbon_autohide(&ctx);
         if let Some((f, b)) = self.st.canvas.make_card.take() { self.add_card(f, b); }
         if let Some(id) = self.st.jobs.transcribe_req.take() { self.start_transcribe(id); }
         if self.st.canvas.capture.as_ref().is_some_and(|c| c.page != self.store.notebooks[nb].sections[sec].pages[pg].id) {

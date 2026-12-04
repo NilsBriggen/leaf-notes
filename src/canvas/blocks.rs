@@ -212,6 +212,9 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
             ui.vertical(|ui| {
                 if block_body(ui, b, st, hovered || active, typing) && matches!(act, BlockAction::None) {
                     act = BlockAction::Changed;
+                    // typed, not ticked or dragged: the compact toolbar folds away on the first key
+                    let keys = |e: &egui::Event| matches!(e, egui::Event::Text(_) | egui::Event::Ime(_) | egui::Event::Paste(_) | egui::Event::Key { pressed: true, .. });
+                    if ui.input(|i| i.events.iter().any(keys)) { st.canvas.typed = true; }
                 }
             });
         });

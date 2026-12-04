@@ -12,15 +12,17 @@ type Tex = (usize, usize, Vec<Color32>);
 /// How `--screenshot` draws: `--size WxH` (points, i.e. dp), `--ppp N` (pixels per point) and `--touch`
 /// (the finger/stylus layout of a phone or tablet). Giving any of them skips the window and draws headless,
 /// so the picture is the same on every machine: it uses only egui's built-in fonts, not the system's.
+/// `--toolbar [TAB]` draws with the toolbar unfolded (touch layouts start with it folded away; TAB is home, insert,
+/// draw, ai, study or view) and `--sheet` also opens the phone's "More" sheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ShotOpts { pub size: egui::Vec2, pub ppp: f32, pub touch: bool, pub headless: bool }
+pub struct ShotOpts { pub size: egui::Vec2, pub ppp: f32, pub touch: bool, pub headless: bool, pub toolbar: Option<usize>, pub sheet: bool }
 
 impl Default for ShotOpts {
-    fn default() -> Self { ShotOpts { size: egui::vec2(1280.0, 800.0), ppp: 1.5, touch: false, headless: false } }
+    fn default() -> Self { ShotOpts { size: egui::vec2(1280.0, 800.0), ppp: 1.5, touch: false, headless: false, toolbar: None, sheet: false } }
 }
 
 impl ShotOpts {
-    /// Reads `--size`, `--ppp`, `--touch` and `--headless` from the command line.
+    /// Reads `--size`, `--ppp`, `--touch`, `--headless`, `--toolbar` and `--sheet` from the command line.
     pub fn parse(args: &[String]) -> Result<ShotOpts, String> {
         let mut o = ShotOpts::default();
         let value = |flag: &str| -> Result<Option<&String>, String> {
@@ -29,6 +31,15 @@ impl ShotOpts {
                 Some(i) => args.get(i + 1).filter(|v| !v.starts_with("--")).map(Some).ok_or_else(|| format!("{flag} needs a value")),
             }
         };
+        if let Some(i) = args.iter().position(|a| a == "--toolbar") {
+            let tabs = ["home", "insert", "draw", "ai", "study", "view"];
+            o.toolbar = Some(match args.get(i + 1).filter(|v| !v.starts_with("--")) {
+                None => 0,
+                Some(v) => tabs.iter().position(|t| t.eq_ignore_ascii_case(v)).ok_or_else(|| format!("--toolbar {v:?} is not one of {}", tabs.join(", ")))?,
+            });
+            o.headless = true;
+        }
+        if args.iter().any(|a| a == "--sheet") { o.sheet = true; o.toolbar.get_or_insert(0); o.headless = true; }
         if let Some(v) = value("--size")? {
             let (w, h) = v.split_once(['x', 'X']).ok_or_else(|| format!("--size wants WIDTHxHEIGHT (like 411x891), not {v:?}"))?;
             let dim = |s: &str| s.trim().parse::<f32>().ok().filter(|n| n.is_finite() && (100.0..=8192.0).contains(n)).ok_or_else(|| format!("--size {v:?}: {s:?} is not a size between 100 and 8192"));
@@ -58,6 +69,14 @@ pub fn screenshot(path: &Path, frames: usize, opts: &ShotOpts) -> Result<(), Str
     let mut textures: HashMap<TextureId, Tex> = HashMap::new();
     let mut last = (vec![], ppp);
     for i in 0..frames.max(1) {
+        if i == 8 {
+            if let Some(t) = opts.toolbar {
+                app.st.tab = [crate::Tab::Home, crate::Tab::Insert, crate::Tab::Draw, crate::Tab::Ai, crate::Tab::Study, crate::Tab::View][t];
+                app.st.p.ribbon_open = true;
+                app.st.nav.ribbon_sheet = opts.sheet;
+                if app.st.tab == crate::Tab::Draw { app.st.canvas.tool = crate::Tool::Pen; }
+            }
+        }
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             time: Some(i as f64 / 60.0),
@@ -317,7 +336,10 @@ mod clickthrough {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for touch in [false, true] {
             let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, touch);
-            let top = |h: &Harness| h.nodes.values().find(|(l, _)| l == "+ Page").map(|(_, r)| r.top()).expect("the page list's + Page");
+            h.app.st.p.ribbon_open = true; // touch screens start with it folded away
+            for _ in 0..3 { h.run(vec![]); }
+            // (the harness keeps a node it has seen at the old place while the toolbar was folded: the lowest is the live one)
+            let top = |h: &Harness| h.nodes.values().filter(|(l, _)| l == "+ Page").map(|(_, r)| r.top()).reduce(f32::max).expect("the page list's + Page");
             let home = top(&h);
             for tab in ["Insert", "AI", "Study ·", "View", "Draw"] { h.click(tab); assert_eq!(top(&h), home, "the {tab} tab (touch: {touch})"); }
             for tool in [crate::Tool::Pen, crate::Tool::Eraser, crate::Tool::Highlighter, crate::Tool::Lasso, crate::Tool::Type] {
@@ -753,7 +775,7 @@ mod clickthrough {
     /// fix things (never the other way round); a regression fails the test.
     ///   (device, least canvas share, most small controls)
     const LAYOUT_FLOOR: [(&str, f32, usize); 4] = [
-        ("tab-land", 0.70, 48), ("tab-port", 0.70, 34), ("phone-port", 0.70, 7), ("phone-land", 0.70, 15),
+        ("tab-land", 0.70, 35), ("tab-port", 0.70, 20), ("phone-port", 0.70, 5), ("phone-land", 0.70, 15),
     ];
 
     #[test]
@@ -842,11 +864,244 @@ mod clickthrough {
         h.click("Home ▾");
         h.click("Draw");
         assert!(h.app.st.tab == crate::Tab::Draw && h.app.st.p.ribbon_open);
+        assert!(h.app.st.nav.ribbon_sheet, "a tab picked from the chip opens its sheet on a phone");
+        h.app.st.nav.ribbon_sheet = false;
+        h.run(vec![]);
         h.click("Draw ▾");
         h.click("⌃  Hide the toolbar");
         assert!(!h.app.st.p.ribbon_open, "the chip folds the toolbar away");
         h.run(vec![]);
         assert!(h.app.st.canvas.sheet.height() / 891.0 > 0.85, "and the page gets even more room");
+    }
+
+    /// A finger tap on the screen at `p`.
+    fn press_at(h: &mut Harness, p: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let finger = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: p, force: None };
+        h.run(vec![egui::Event::PointerMoved(p)]);
+        h.run(vec![finger(egui::TouchPhase::Start), button(true)]);
+        h.run(vec![finger(egui::TouchPhase::End), button(false)]);
+        for _ in 0..3 { h.run(vec![]); }
+    }
+
+    fn control<'a>(h: &'a Harness, label: &str) -> Option<&'a (accesskit::Role, String, egui::Rect)> {
+        h.controls.values().filter(|c| c.1 == label || c.1 == crate::tr(label)).min_by(|a, b| a.2.top().total_cmp(&b.2.top()))
+    }
+
+    #[test]
+    fn the_folded_toolbar_handle_keeps_clear_of_the_title_and_every_other_control() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let handle = control(&h, "Show the toolbar").unwrap_or_else(|| panic!("{name}: no handle")).2;
+            // what the finger could mean instead: named buttons and tabs, and the title field (the widest text field
+            // above the writing area; unnamed ones belong to notes that are scrolled out of sight)
+            let clash: Vec<String> = h.controls.values()
+                .filter(|c| matches!(c.0, accesskit::Role::Button | accesskit::Role::Tab | accesskit::Role::ComboBox) && !c.1.is_empty() && c.1 != crate::tr("Show the toolbar") && c.2.intersects(handle))
+                .map(|c| format!("{:?} {:?} {:?}", c.0, c.1, c.2)).collect();
+            assert!(clash.is_empty(), "{name}: the handle {handle:?} covers:\n  {}", clash.join("\n  "));
+            let sheet = h.app.st.canvas.sheet;
+            let title = h.controls.values()
+                .filter(|c| matches!(c.0, accesskit::Role::TextInput | accesskit::Role::MultilineTextInput) && c.2.top() < sheet.top())
+                .map(|c| c.2).max_by(|a, b| a.width().total_cmp(&b.width()))
+                .unwrap_or_else(|| panic!("{name}: no title field above the writing area"));
+            assert!(!title.intersects(handle), "{name}: the handle {handle:?} sits on the title field {title:?}");
+            // it hangs from the page column, not the middle of the screen
+            assert!(sheet.x_range().contains(handle.center().x), "{name}: the handle {handle:?} is over the page column {sheet:?}");
+            assert!((handle.center().x - sheet.center().x).abs() < 12.0, "{name}: the handle {handle:?} is centred on the page column {sheet:?}");
+            // a tap in the middle of the title is the title's, not the handle's
+            press_at(&mut h, title.center());
+            assert!(!h.app.st.p.ribbon_open, "{name}: tapping the title must not open the toolbar");
+        }
+    }
+
+    #[test]
+    fn the_toolbar_starts_folded_on_touch_screens_and_a_handle_brings_it_back() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            assert!(!h.app.st.p.ribbon_open, "{name}: folded by default");
+            let folded = h.app.st.canvas.sheet;
+            let handle = control(&h, "Show the toolbar").unwrap_or_else(|| panic!("{name}: no handle to bring the toolbar back")).2;
+            assert!(handle.width() >= 44.0 && handle.height() >= 44.0, "{name}: the handle is a finger target, not {handle:?}");
+            assert!(handle.top() < folded.top() + 60.0, "{name}: it sits at the top of the page");
+            press_at(&mut h, handle.center());
+            assert!(h.app.st.p.ribbon_open, "{name}: a tap on the handle shows the toolbar");
+            assert!(h.app.st.canvas.sheet.top() > folded.top(), "{name}: and the page makes room for it");
+            assert!(control(&h, "Show the toolbar").is_none(), "{name}: the handle is gone while the toolbar shows");
+        }
+        // a swipe down from the handle does the same
+        let mut h = device(411.0, 891.0, 2.625);
+        let p = control(&h, "Show the toolbar").unwrap().2.center();
+        h.run(vec![egui::Event::PointerMoved(p)]);
+        h.run(vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }]);
+        for dy in [8.0, 20.0, 34.0] { h.run(vec![egui::Event::PointerMoved(p + egui::vec2(0.0, dy))]); }
+        h.run(vec![egui::Event::PointerButton { pos: p + egui::vec2(0.0, 34.0), button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }]);
+        for _ in 0..3 { h.run(vec![]); }
+        assert!(h.app.st.p.ribbon_open, "swiping down from the handle shows the toolbar");
+        // the desktop layout is as it was: toolbar open, no handle
+        let desktop = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        assert!(desktop.app.st.p.ribbon_open && control(&desktop, "Show the toolbar").is_none());
+    }
+
+    #[test]
+    fn compact_chrome_never_saves_its_folded_toolbar_as_the_desktop_choice() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(800.0, 1280.0, 2.0);
+        assert!(!h.app.st.p.ribbon_open && h.app.st.nav.desktop_ribbon);
+        h.app.st.p.compact_chrome = false;
+        h.run(vec![]);
+        h.run(vec![]);
+        assert!(h.app.st.p.ribbon_open, "turning compact chrome off brings the desktop toolbar back");
+        h.app.st.p.compact_chrome = true;
+        h.run(vec![]);
+        h.run(vec![]);
+        assert!(!h.app.st.p.ribbon_open && h.app.st.nav.desktop_ribbon, "and on folds it again, remembering the desktop choice");
+    }
+
+    #[test]
+    fn the_phone_strip_has_the_common_tools_one_tap_away() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt) in [("phone-port", 411.0, 891.0), ("phone-land", 891.0, 411.0)] {
+            let mut h = device(w, hgt, 2.625);
+            h.app.st.p.ribbon_open = true;
+            for _ in 0..3 { h.run(vec![]); }
+            let cells: Vec<egui::Rect> = ["Type", "Pen", "Eraser", "Undo", "Insert", "More"].map(|l| control(&h, l).unwrap_or_else(|| panic!("{name}: no {l:?} in the strip")).2).to_vec();
+            for (i, c) in cells.iter().enumerate() {
+                assert!(c.width() >= 44.0 && c.height() >= 44.0, "{name}: strip button {i} is {c:?}");
+                assert_eq!(c.top(), cells[0].top(), "{name}: one row");
+                assert!(c.right() <= w, "{name}: button {i} fits the screen");
+            }
+            assert!(h.app.st.canvas.sheet.height() / hgt > if hgt > w { 0.72 } else { 0.5 }, "{name}: the strip leaves the page its room");
+            press_at(&mut h, cells[2].center());
+            assert_eq!(h.app.st.canvas.tool, crate::Tool::Eraser, "{name}: the eraser, one tap");
+            press_at(&mut h, cells[1].center());
+            assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen, "{name}: the pen, one tap");
+            press_at(&mut h, cells[0].center());
+            assert_eq!(h.app.st.canvas.tool, crate::Tool::Type, "{name}: and typing");
+        }
+    }
+
+    #[test]
+    fn the_phone_insert_button_puts_things_on_the_page_and_more_opens_a_sheet() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(411.0, 891.0, 2.625);
+        h.app.st.p.ribbon_open = true;
+        for _ in 0..3 { h.run(vec![]); }
+        let blocks = page_blocks(&h);
+        let insert = control(&h, "Insert").unwrap().2;
+        press_at(&mut h, insert.center());
+        for item in ["¶  Text", "☑  Checklist", "▦  Table", "∑  Equation", "🖼  Picture", "🕓  Date & time"] {
+            assert!(h.nodes.values().any(|(l, _)| l == item), "Insert lacks {item:?}; it has {:?}", h.nodes.values().map(|v| &v.0).collect::<Vec<_>>());
+        }
+        h.click("▦  Table");
+        for _ in 0..3 { h.run(vec![]); }
+        assert_eq!(page_blocks(&h), blocks + 1, "a table lands on the page");
+        let more = control(&h, "More").unwrap().2;
+        press_at(&mut h, more.center());
+        assert!(h.app.st.nav.ribbon_sheet, "More opens the sheet");
+        let shown = |h: &Harness, l: &str| h.nodes.values().any(|(n, _)| n == l);
+        for tab in ["Home", "Insert", "Draw", "AI", "View"] { assert!(shown(&h, tab), "the sheet has the {tab} tab"); }
+        assert!(shown(&h, "Select ink"), "and the tools of the open tab");
+        h.click("Draw");
+        for _ in 0..3 { h.run(vec![]); }
+        assert!(shown(&h, "Ink to text") && h.app.st.nav.ribbon_sheet, "another tab, same sheet");
+        let screen = h.size;
+        assert!(h.app.st.nav.ribbon_sheet && control(&h, "Ink to text").is_some_and(|c| c.2.bottom() <= screen.y), "the sheet sits on the screen");
+        // a tap outside (on the dimmed page) closes it, leaving the strip
+        press_at(&mut h, egui::pos2(205.0, 150.0));
+        assert!(!h.app.st.nav.ribbon_sheet && h.app.st.p.ribbon_open, "a tap outside closes the sheet");
+    }
+
+    fn a_stroke() -> crate::Stroke {
+        crate::Stroke { id: 1, points: vec![[10.0, 10.0, 0.8], [40.0, 30.0, 0.8]], color: [30, 30, 30, 255], width: 2.0, highlighter: false, pen: crate::PenKind::Ballpoint, t: 0.0 }
+    }
+
+    #[test]
+    fn the_toolbar_folds_away_after_the_first_stroke_but_never_in_the_middle_of_one() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            h.app.st.p.ribbon_open = true;
+            for _ in 0..3 { h.run(vec![]); }
+            let page = h.app.st.canvas.sheet;
+            h.app.st.canvas.current = Some(a_stroke());
+            h.app.st.nav.was_inking = false;
+            h.app.ribbon_autohide(&h.ctx.clone());
+            assert!(h.app.st.p.ribbon_open && h.app.st.nav.was_inking, "{name}: a stroke in flight keeps the toolbar (the page must not slide under the pen)");
+            h.app.st.canvas.current = None;
+            h.run(vec![]);
+            assert!(!h.app.st.p.ribbon_open, "{name}: the stroke ended: the toolbar folds away");
+            for _ in 0..3 { h.run(vec![]); }
+            assert!(h.app.st.canvas.sheet.top() < page.top(), "{name}: and the page has the room");
+            // switched off in Settings, it stays
+            h.app.st.p.ribbon_autohide = false;
+            h.app.st.p.ribbon_open = true;
+            h.app.st.canvas.current = Some(a_stroke());
+            h.app.ribbon_autohide(&h.ctx.clone());
+            h.app.st.canvas.current = None;
+            h.app.ribbon_autohide(&h.ctx.clone());
+            assert!(h.app.st.p.ribbon_open, "{name}: unless the setting is off");
+        }
+    }
+
+    #[test]
+    fn the_toolbar_folds_away_on_the_first_key_typed() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(1280.0, 800.0, 2.0);
+        h.app.st.p.ribbon_open = true;
+        for _ in 0..3 { h.run(vec![]); }
+        h.click("Insert");
+        h.click("Checklist");
+        assert!(h.app.st.canvas.editing.is_some() && h.app.st.p.ribbon_open, "starting a note keeps the toolbar");
+        h.run(vec![egui::Event::Text("milk".into())]);
+        h.run(vec![]);
+        assert!(!h.app.st.p.ribbon_open, "the first keystroke folds it away");
+        // the handle is there to get it back, and a tab pick from the title bar works too
+        assert!(control(&h, "Show the toolbar").is_some());
+    }
+
+    #[test]
+    fn a_real_pen_stroke_folds_the_toolbar_when_it_lifts() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(1280.0, 800.0, 2.0);
+        // a stylus: touches that carry a pressure (the harness has no stylus of its own)
+        h.app.st.canvas.tool = crate::Tool::Pen;
+        h.app.st.p.ribbon_open = true;
+        for _ in 0..12 { h.run(vec![]); }
+        let page = h.app.st.canvas.sheet;
+        let tools = control(&h, "Select ink").expect("the Home tab's tools").2;
+        let strokes = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len();
+        let before = strokes(&h);
+        let at = |dx: f32, dy: f32| egui::pos2(page.center().x + dx, page.center().y + dy);
+        let button = |p: egui::Pos2, pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let pen = |p: egui::Pos2, phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(9), phase, pos: p, force: Some(0.6) };
+        h.run(vec![egui::Event::PointerMoved(at(0.0, 0.0))]);
+        h.run(vec![pen(at(0.0, 0.0), egui::TouchPhase::Start), button(at(0.0, 0.0), true)]);
+        for i in 1..8 {
+            let p = at(i as f32 * 12.0, (i as f32).sin() * 10.0);
+            h.run(vec![egui::Event::PointerMoved(p), pen(p, egui::TouchPhase::Move)]);
+        }
+        assert!(h.app.st.canvas.current.is_some(), "the pen is down");
+        assert!(h.app.st.p.ribbon_open, "the toolbar stays while the stroke is being drawn");
+        assert_eq!(control(&h, "Select ink").map(|c| c.2), Some(tools), "and does not slide under the pen");
+        h.run(vec![pen(at(84.0, 6.0), egui::TouchPhase::End), button(at(84.0, 6.0), false)]);
+        for _ in 0..3 { h.run(vec![]); }
+        assert_eq!(strokes(&h), before + 1, "the stroke was written");
+        assert!(!h.app.st.p.ribbon_open, "the toolbar folded away when the pen lifted");
+    }
+
+    #[test]
+    fn the_toolbar_stays_put_while_the_phone_keyboard_opens_and_closes() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(411.0, 891.0, 2.625);
+        h.app.st.p.ribbon_open = true;
+        h.size = egui::vec2(411.0, 400.0); // the keyboard took the screen: a "short" window
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(h.app.st.p.ribbon_open, "a short window does not decide for the person in compact chrome");
+        h.size = egui::vec2(411.0, 891.0);
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(h.app.st.p.ribbon_open);
     }
 
     #[test]
@@ -1025,7 +1280,7 @@ mod clickthrough {
         let dir = std::env::temp_dir().join(format!("ln-shots-{}", std::process::id()));
         for (name, w, hgt, ppp) in DEVICES {
             let path = dir.join(format!("{name}.png"));
-            let opts = super::ShotOpts { size: egui::vec2(w, hgt), ppp, touch: true, headless: true };
+            let opts = super::ShotOpts { size: egui::vec2(w, hgt), ppp, touch: true, headless: true, ..Default::default() };
             super::screenshot(&path, 30, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
             let img = image::open(&path).unwrap().to_rgba8();
             assert_eq!((img.width(), img.height()), ((w * ppp).round() as u32, (hgt * ppp).round() as u32), "{name}");
@@ -1045,6 +1300,11 @@ mod clickthrough {
         assert_eq!((phone.size, phone.ppp, phone.touch, phone.headless), (egui::vec2(411.0, 891.0), 2.625, true, true));
         assert!(ShotOpts::parse(&args("x --size 891X411")).unwrap().headless, "the X may be upper case");
         assert!(ShotOpts::parse(&args("x --ppp 2")).unwrap().headless, "a scale alone also means a window-less picture");
+        assert_eq!(ShotOpts::parse(&args("x --toolbar")).unwrap().toolbar, Some(0), "--toolbar alone unfolds the Home tab");
+        let sheet = ShotOpts::parse(&args("x --toolbar draw --sheet")).unwrap();
+        assert_eq!((sheet.toolbar, sheet.sheet, sheet.headless), (Some(2), true, true));
+        assert!(ShotOpts::parse(&args("x --toolbar nonsense")).is_err());
+        assert_eq!(ShotOpts::parse(&args("x --size 411x891")).unwrap().toolbar, None, "folded unless asked");
         for bad in ["x --size", "x --size 411", "x --size 0x500", "x --size axb", "x --size 99999x500", "x --ppp", "x --ppp 0", "x --ppp fast", "x --ppp --touch"] {
             assert!(ShotOpts::parse(&args(bad)).is_err(), "{bad:?} should be refused");
         }

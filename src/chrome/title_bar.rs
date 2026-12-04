@@ -277,6 +277,14 @@ impl NotesApp {
 
     /// Choose a ribbon tab (the open one again folds the toolbar away).
     pub(crate) fn pick_tab(&mut self, t: Tab) {
+        // a phone's toolbar is a strip of the common tools: a tab picked from the chip opens its sheet
+        if self.st.nav.phone {
+            self.st.tab = t;
+            self.st.p.ribbon_open = true;
+            self.st.nav.ribbon_sheet = true;
+            if t == Tab::Draw && self.st.canvas.tool == Tool::Type { self.st.canvas.tool = Tool::Pen; }
+            return;
+        }
         if self.st.tab == t {
             self.st.p.ribbon_open ^= true;
         } else {
