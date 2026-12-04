@@ -390,7 +390,7 @@ impl NotesApp {
         let p: Prefs = if persist { load(PREFS_FILE).unwrap_or_default() } else { Prefs::default() };
         let mut sync: sync::SyncSettings = if persist { load(sync::SYNC_FILE).unwrap_or_default() } else { Default::default() };
         if persist {
-            keys::load("ai-key", &mut ai.api_key);
+            ai.load_keys();
             keys::load("webdav-password", &mut sync.password);
             keys::load("google-token", &mut sync.google_token);
         }
