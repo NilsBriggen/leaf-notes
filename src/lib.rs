@@ -32,6 +32,10 @@ mod i18n_table;
 #[allow(dead_code)]
 #[path = "../vendor/winit/src/platform_impl/android/palm.rs"]
 mod palm_guard;
+/// Recorded MotionEvent sequences replayed through the guard (src/palm_fixtures).
+#[cfg(test)]
+#[path = "palm_replay_tests.rs"]
+mod palm_replay_tests;
 pub(crate) mod state;
 pub(crate) use i18n::tr;
 use state::*;
@@ -226,8 +230,18 @@ pub struct NotesApp {
     ime_wait: u8,
 }
 
+/// Set by the window-less drawing (`headless`): use only the fonts built into egui, never the machine's, so a
+/// text-sized button has the same size on every computer and layout checks give the same numbers in CI.
+pub(crate) static BUNDLED_FONTS_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Use the platform's own UI font (egui's as fallback), a bold face for **bold**, and math-capable fallbacks.
 fn setup_fonts(ctx: &egui::Context) {
+    if BUNDLED_FONTS_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
+        ctx.set_fonts(egui::FontDefinitions::default());
+        rich::HAS_BOLD.store(false, std::sync::atomic::Ordering::Relaxed);
+        rich::HAS_SERIF.store(false, std::sync::atomic::Ordering::Relaxed);
+        return;
+    }
     const REGULAR: &[&str] = &["C:\\Windows\\Fonts\\segoeui.ttf", "/system/fonts/Roboto-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
         "/usr/share/fonts/TTF/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/google-noto/NotoSans-Regular.ttf"];
     const BOLD: &[&str] = &["C:\\Windows\\Fonts\\segoeuib.ttf", "/system/fonts/Roboto-Bold.ttf", "/usr/share/fonts/noto/NotoSans-Bold.ttf",
@@ -404,7 +418,7 @@ impl NotesApp {
         let p: Prefs = if persist { load(PREFS_FILE).unwrap_or_default() } else { Prefs::default() };
         let mut sync: sync::SyncSettings = if persist { load(sync::SYNC_FILE).unwrap_or_default() } else { Default::default() };
         if persist {
-            keys::load("ai-key", &mut ai.api_key);
+            ai.load_keys();
             keys::load("webdav-password", &mut sync.password);
             keys::load("google-token", &mut sync.google_token);
         }

@@ -273,6 +273,7 @@ pub(crate) fn page_view(
             let avail = ui.available_size();
             let outer = Rect::from_min_size(ui.cursor().min, avail);
             st.canvas.rect = Some(outer);
+            st.canvas.sheet = outer;
             let mut view = st.canvas.views.get(&page.id).copied().unwrap_or(Rect::from_min_size(Pos2::ZERO, avail));
             let content_right = page
                 .blocks

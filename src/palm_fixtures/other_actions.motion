@@ -1,0 +1,6 @@
+# Button presses, scrolls and other actions never reach the guard's finger logic.
+config grace=500 armed=0 palm_px=220
+0    OTHER 0:stylus:400,400:0
+10   OTHER 0:finger:300,300:40
+20   DOWN 0:finger:300,300:40
+    => FINGER START 0

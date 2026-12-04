@@ -25,6 +25,12 @@ pub fn place() -> &'static str {
     crate::tr(if no_keyring() { "this device's Leaf Notes folder (no system keyring available)" } else { "your system's keyring" })
 }
 
+/// True when this run couldn't tell whether `name` is in the keyring (locked, not read yet), so
+/// a record of it must not be dropped. Always false on Android, where the value lives in the file.
+pub fn unresolved(name: &str) -> bool {
+    !cfg!(target_os = "android") && known(name).is_none()
+}
+
 /// Fill `value` from the keyring when the file had none (a value still in an older file wins, and moves over on the next save).
 pub fn load(name: &str, value: &mut String) {
     #[cfg(target_os = "android")]

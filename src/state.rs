@@ -240,6 +240,8 @@ pub(crate) struct CanvasState {
     pub status_is_sel: bool,
     /// Saved canvas zoom before opening Nav on narrow (`600..1000 px`) viewports, restored on close.
     pub pre_nav_scale: Option<(u64, f32)>,
+    /// Where the page's writing area was drawn last frame (points); the layout tests read it.
+    pub sheet: egui::Rect,
     pub mouse_hint: bool,
     /// Visible part of each page's canvas (zoom and pan), in page coordinates.
     pub views: HashMap<u64, egui::Rect>,
@@ -308,6 +310,7 @@ impl Default for CanvasState {
             ink_pass: false,
             status_is_sel: false,
             pre_nav_scale: None,
+            sheet: egui::Rect::NOTHING,
             mouse_hint: false,
             views: HashMap::new(),
             pan: Vec2::ZERO,

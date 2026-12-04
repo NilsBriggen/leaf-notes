@@ -1,0 +1,11 @@
+# The window loses focus mid-gesture: fingers are cancelled and the pen state is forgotten.
+config grace=500 armed=0 palm_px=220
+0    HOVER_ENTER 0:stylus:400,400:0
+10   DOWN 0:finger:300,300:40
+20   reset
+30   DOWN 1:finger:300,300:40
+    => FINGER START 1
+40   reset
+    => FINGER CANCEL 1
+50   DOWN 2:finger:300,300:40
+    => FINGER START 2
