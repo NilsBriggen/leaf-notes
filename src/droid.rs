@@ -1,5 +1,5 @@
 //! Android: calls into LeafActivity (android/java) for the file picker, files shared into the app,
-//! opening attachments, the key store and the system language.
+//! opening attachments, the key store, the clipboard and the system language.
 use crate::audio::with_activity;
 use jni::{objects::{JObject, JString}, strings::JNIString, Env};
 use std::path::{Path, PathBuf};
@@ -109,3 +109,22 @@ fn crypt(method: &str, input: &str) -> Option<String> {
 /// Encrypt with a key that lives in the Android key store (None: not available).
 pub fn protect(plain: &str) -> Option<String> { crypt("protect", plain) }
 pub fn unprotect(sealed: &str) -> Option<String> { crypt("unprotect", sealed) }
+
+/// What the system clipboard holds as text: `Some("")` when it is empty or holds something else (a picture, say),
+/// `None` when it can't be asked.
+pub fn clipboard_text() -> Option<String> {
+    with_activity(|env, act| {
+        let o = env.call_method(&act, JNIString::new("getClipboardText"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        if o.is_null() { return Ok(None); }
+        string(env, o).map(Some)
+    }).ok().flatten()
+}
+
+/// Put text on the system clipboard (false: the call didn't go through).
+pub fn set_clipboard_text(text: &str) -> bool {
+    with_activity(|env, act| {
+        let s = env.new_string(text)?;
+        env.call_method(&act, JNIString::new("setClipboardText"), jni::jni_sig!("(Ljava/lang/String;)V"), &[(&s).into()])?;
+        Ok(())
+    }).is_ok()
+}

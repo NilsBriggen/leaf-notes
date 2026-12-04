@@ -19,6 +19,7 @@ mod transcribe;
 mod updates;
 #[cfg(target_os = "android")]
 mod droid;
+mod clip;
 mod safety;
 pub mod headless;
 pub mod i18n;
@@ -479,7 +480,10 @@ fn android_main(app: android_activity::AndroidApp) {
     ANDROID_ACTIVE.store(true, std::sync::atomic::Ordering::Release);
     audio::set_activity(app.activity_as_ptr());
     let options = eframe::NativeOptions { android_app: Some(app.clone()), ..Default::default() };
-    let _ = eframe::run_native("Leaf Notes", options, Box::new(move |cc| Ok(Box::new(NotesApp::new(cc, None).with_android(app)))));
+    let _ = eframe::run_native("Leaf Notes", options, Box::new(move |cc| {
+        cc.egui_ctx.add_plugin(clip::Bridge::default());
+        Ok(Box::new(NotesApp::new(cc, None).with_android(app)))
+    }));
     ANDROID_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
     audio::clear_activity();
 }
