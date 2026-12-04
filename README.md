@@ -39,6 +39,21 @@ cargo test --release
 cargo run --release -- --screenshot shot.png   # renders a preview picture and exits
 ```
 
+`--screenshot` also takes `--size WxH` (in dp), `--ppp N` (pixels per dp) and `--touch` (finger/stylus layout);
+any of them draws without a window, so the picture is the same on every machine and needs no display. A phone and a
+Galaxy Tab S11, both ways round (`sh tools/layout-shots.sh [dir] [prefix]` draws all of them, CI uploads them as the
+`layout-shots` artifact; run it before and after a mobile-layout change and attach both sets to the PR):
+
+```sh
+cargo run --release -- --screenshot phone.png --size 411x891 --ppp 2.625 --touch   # 891x411 for landscape
+cargo run --release -- --screenshot tab.png --size 800x1280 --ppp 2 --touch        # 1280x800 for landscape
+```
+
+The layout checks (`src/headless.rs`, `LAYOUT_FLOOR`) run with `cargo test`: the writing area's share of the screen
+height and the number of finger targets under 44 dp may not get worse at those sizes. The numbers are today's state;
+mobile-layout cards tighten them toward 70 % in portrait and zero small targets. `layout_report` lists the offenders:
+`cargo test --release layout_report -- --ignored --nocapture`.
+
 Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk`):
 
 ```sh

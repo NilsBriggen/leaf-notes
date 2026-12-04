@@ -9,12 +9,50 @@ use std::path::Path;
 /// A texture as plain pixels: width, height, premultiplied colours.
 type Tex = (usize, usize, Vec<Color32>);
 
-/// Run the app for `frames` frames in a `size` (points) window at `ppp` pixels per point and save the last one as a PNG.
-pub fn screenshot(path: &Path, frames: usize, size: egui::Vec2, ppp: f32) -> Result<(), String> {
+/// How `--screenshot` draws: `--size WxH` (points, i.e. dp), `--ppp N` (pixels per point) and `--touch`
+/// (the finger/stylus layout of a phone or tablet). Giving any of them skips the window and draws headless,
+/// so the picture is the same on every machine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotOpts { pub size: egui::Vec2, pub ppp: f32, pub touch: bool, pub headless: bool }
+
+impl Default for ShotOpts {
+    fn default() -> Self { ShotOpts { size: egui::vec2(1280.0, 800.0), ppp: 1.5, touch: false, headless: false } }
+}
+
+impl ShotOpts {
+    /// Reads `--size`, `--ppp`, `--touch` and `--headless` from the command line.
+    pub fn parse(args: &[String]) -> Result<ShotOpts, String> {
+        let mut o = ShotOpts::default();
+        let value = |flag: &str| -> Result<Option<&String>, String> {
+            match args.iter().position(|a| a == flag) {
+                None => Ok(None),
+                Some(i) => args.get(i + 1).filter(|v| !v.starts_with("--")).map(Some).ok_or_else(|| format!("{flag} needs a value")),
+            }
+        };
+        if let Some(v) = value("--size")? {
+            let (w, h) = v.split_once(['x', 'X']).ok_or_else(|| format!("--size wants WIDTHxHEIGHT (like 411x891), not {v:?}"))?;
+            let dim = |s: &str| s.trim().parse::<f32>().ok().filter(|n| n.is_finite() && (100.0..=8192.0).contains(n)).ok_or_else(|| format!("--size {v:?}: {s:?} is not a size between 100 and 8192"));
+            o.size = egui::vec2(dim(w)?, dim(h)?);
+            o.headless = true;
+        }
+        if let Some(v) = value("--ppp")? {
+            o.ppp = v.trim().parse::<f32>().ok().filter(|n| n.is_finite() && (0.5..=8.0).contains(n)).ok_or_else(|| format!("--ppp {v:?} is not a number between 0.5 and 8"))?;
+            o.headless = true;
+        }
+        if args.iter().any(|a| a == "--touch") { o.touch = true; o.headless = true; }
+        if args.iter().any(|a| a == "--headless") { o.headless = true; }
+        Ok(o)
+    }
+}
+
+/// Run the app for `frames` frames and save the last one as a PNG (see [`ShotOpts`]).
+pub fn screenshot(path: &Path, frames: usize, opts: &ShotOpts) -> Result<(), String> {
     use eframe::App;
+    let (size, ppp) = (opts.size, opts.ppp);
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut app = crate::NotesApp::new(&cc, Some(path.to_path_buf()));
+    if opts.touch { app.st.canvas.input = crate::Input::Finger; }
     let mut frame = eframe::Frame::_new_kittest();
     let mut textures: HashMap<TextureId, Tex> = HashMap::new();
     let mut last = (vec![], ppp);
@@ -115,7 +153,7 @@ mod clickthrough {
     use std::collections::HashMap;
 
     struct Harness {
-        ctx: egui::Context, app: crate::NotesApp, frame: eframe::Frame, t: f64, nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>,
+        ctx: egui::Context, app: crate::NotesApp, frame: eframe::Frame, t: f64, nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>, controls: HashMap<accesskit::NodeId, (accesskit::Role, String, egui::Rect)>,
         size: egui::Vec2, touch: bool, pixels: Option<(HashMap<egui::TextureId, super::Tex>, Vec<egui::epaint::ClippedPrimitive>, f32)>,
     }
 
@@ -126,7 +164,7 @@ mod clickthrough {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let app = crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), Some(std::env::temp_dir().join("ln-click.png")));
-            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)) };
+            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), controls: HashMap::new(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)) };
             if touch { h.app.st.canvas.input = crate::Input::Finger; }
             h.run(vec![]);
             h.run(vec![]);
@@ -146,7 +184,13 @@ mod clickthrough {
             }
             out.textures_delta.clear();
             if let Some(u) = out.platform_output.accesskit_update {
+                // egui sends the whole tree every frame: what is not in it is gone
+                self.controls.clear();
                 for (id, node) in u.nodes {
+                    if let Some(b) = node.bounds() {
+                        let r = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
+                        if !node.is_hidden() { self.controls.insert(id, (node.role(), node.label().unwrap_or_default().to_string(), r)); }
+                    }
                     if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
                         self.nodes.insert(id, (label.to_string(), egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))));
                     } else { self.nodes.remove(&id); }
@@ -475,5 +519,127 @@ mod clickthrough {
         }
         crate::HIGH_CONTRAST.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::i18n::set("en");
+    }
+
+    // ---- layout checks at the sizes we ship to: Galaxy Tab S11 and a phone, both ways round ----
+
+    /// (name, width dp, height dp, pixels per dp): the Tab S11 is 2560x1600 px at 2.0, the phone 1079x2339 px at 2.625.
+    const DEVICES: [(&str, f32, f32, f32); 4] = [
+        ("tab-land", 1280.0, 800.0, 2.0), ("tab-port", 800.0, 1280.0, 2.0),
+        ("phone-port", 411.0, 891.0, 2.625), ("phone-land", 891.0, 411.0, 2.625),
+    ];
+
+    /// A finger-and-stylus device showing the first page, as it is a few frames after the start.
+    fn device(w: f32, h: f32, ppp: f32) -> Harness {
+        let mut h = Harness::sized(egui::vec2(w, h), Some(ppp), true);
+        for _ in 0..30 { h.run(vec![]); }
+        h
+    }
+
+    fn is_interactive(role: accesskit::Role) -> bool {
+        use accesskit::Role::*;
+        matches!(role, Button | CheckBox | RadioButton | Switch | Link | Tab | Slider | SpinButton | ComboBox | TextInput | MultilineTextInput | SearchInput | MenuItem | DisclosureTriangle)
+    }
+
+    /// Controls on screen that are smaller than `min` dp on a side, as "role label WxH @x,y".
+    fn too_small(h: &Harness, min: f32) -> Vec<String> {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
+        let mut v: Vec<String> = h.controls.values()
+            .filter(|(role, _, r)| is_interactive(*role) && r.is_positive() && screen.contains_rect(*r))
+            .filter(|(_, _, r)| r.width() < min - 0.01 || r.height() < min - 0.01)
+            .map(|(role, label, r)| format!("{role:?} {label:?} {:.0}x{:.0} at {:.0},{:.0}", r.width(), r.height(), r.left(), r.top()))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Prints what the checks below see at every size: `cargo test --release layout_report -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn layout_report() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let h = device(w, hgt, ppp);
+            let sheet = h.app.st.canvas.sheet;
+            eprintln!("== {name}: touch_ui {} sheet {:?} = {:.0}% of the height; {} controls", h.app.st.nav.touch_ui, sheet, sheet.height() / hgt * 100.0, h.controls.len());
+            for s in too_small(&h, MIN_TARGET) { eprintln!("   {s}"); }
+        }
+    }
+
+    /// The smallest a finger target may be, in dp (and the card's "44 dp" rule).
+    const MIN_TARGET: f32 = 44.0;
+
+    /// What a phone or tablet must keep: the writing area's share of the screen height, and the most controls
+    /// that may still be smaller than [`MIN_TARGET`]. A number here is today's measured state, not the goal: the
+    /// goal is 0.70 in portrait and 0 controls. Mobile layout cards raise the share / lower the count as they
+    /// fix things (never the other way round); a regression fails the test.
+    ///   (device, least canvas share, most small controls)
+    const LAYOUT_FLOOR: [(&str, f32, usize); 4] = [
+        ("tab-land", 0.62, 57), ("tab-port", 0.70, 49), ("phone-port", 0.58, 24), ("phone-land", 0.49, 34),
+    ];
+
+    #[test]
+    fn the_canvas_keeps_its_share_of_the_screen() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for ((name, w, hgt, ppp), (floor_name, least, _)) in DEVICES.into_iter().zip(LAYOUT_FLOOR) {
+            assert_eq!(name, floor_name);
+            let h = device(w, hgt, ppp);
+            let share = h.app.st.canvas.sheet.height() / hgt;
+            assert!(h.app.st.canvas.sheet.is_positive(), "{name}: no writing area was drawn");
+            assert!(share >= least, "{name}: the writing area is {:.0}% of the screen height, down from the {:.0}% it must keep", share * 100.0, least * 100.0);
+            if hgt > w { eprintln!("{name}: canvas {:.0}% of the height (goal for portrait: 70%)", share * 100.0); }
+        }
+    }
+
+    #[test]
+    fn finger_targets_do_not_get_smaller() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for ((name, w, hgt, ppp), (_, _, most)) in DEVICES.into_iter().zip(LAYOUT_FLOOR) {
+            let h = device(w, hgt, ppp);
+            assert!(h.app.st.nav.touch_ui, "{name}: the finger layout is on");
+            let small = too_small(&h, MIN_TARGET);
+            assert!(small.len() <= most, "{name}: {} controls under {MIN_TARGET} dp, at most {most} allowed:\n  {}", small.len(), small.join("\n  "));
+            if small.len() < most { eprintln!("{name}: only {} controls under {MIN_TARGET} dp now: lower LAYOUT_FLOOR from {most}", small.len()); }
+        }
+    }
+
+    #[test]
+    fn desktop_layout_is_not_the_finger_layout() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        assert!(!h.app.st.nav.touch_ui);
+        // the check is aimed at touch: it must see small mouse controls, or it would be looking at nothing
+        assert!(!too_small(&h, MIN_TARGET).is_empty());
+    }
+
+    #[test]
+    fn screenshots_come_out_the_size_asked_for() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("ln-shots-{}", std::process::id()));
+        for (name, w, hgt, ppp) in DEVICES {
+            let path = dir.join(format!("{name}.png"));
+            let opts = super::ShotOpts { size: egui::vec2(w, hgt), ppp, touch: true, headless: true };
+            super::screenshot(&path, 30, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let img = image::open(&path).unwrap().to_rgba8();
+            assert_eq!((img.width(), img.height()), ((w * ppp).round() as u32, (hgt * ppp).round() as u32), "{name}");
+            let distinct = img.pixels().step_by(97).collect::<std::collections::HashSet<_>>().len();
+            assert!(distinct > 20, "{name}: the picture looks blank ({distinct} colours)");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shot_options_from_the_command_line() {
+        use super::ShotOpts;
+        let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        let plain = ShotOpts::parse(&args("leafnotes --screenshot a.png")).unwrap();
+        assert_eq!((plain.size, plain.ppp, plain.touch, plain.headless), (egui::vec2(1280.0, 800.0), 1.5, false, false), "no flags: the window as before");
+        let phone = ShotOpts::parse(&args("leafnotes --screenshot a.png --size 411x891 --ppp 2.625 --touch")).unwrap();
+        assert_eq!((phone.size, phone.ppp, phone.touch, phone.headless), (egui::vec2(411.0, 891.0), 2.625, true, true));
+        assert!(ShotOpts::parse(&args("x --size 891X411")).unwrap().headless, "the X may be upper case");
+        assert!(ShotOpts::parse(&args("x --ppp 2")).unwrap().headless, "a scale alone also means a window-less picture");
+        for bad in ["x --size", "x --size 411", "x --size 0x500", "x --size axb", "x --size 99999x500", "x --ppp", "x --ppp 0", "x --ppp fast", "x --ppp --touch"] {
+            assert!(ShotOpts::parse(&args(bad)).is_err(), "{bad:?} should be refused");
+        }
     }
 }

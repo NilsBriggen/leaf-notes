@@ -30,6 +30,14 @@ jobs:
       - run: cargo test
       - run: cargo test --release
       - run: cargo build --release
+      - name: Layout pictures (Galaxy Tab S11 and phone, both ways round)
+        # drawn without a window; the layout checks themselves are the cargo tests above
+        run: sh tools/layout-shots.sh layout-shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: layout-shots
+          path: layout-shots/*.png
+          if-no-files-found: error
       - name: Package AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
