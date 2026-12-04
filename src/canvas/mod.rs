@@ -33,6 +33,80 @@ pub(crate) enum PageAction {
     Retitled(String),
 }
 
+/// The headings (and printout page starts) of a page as `(y, text)`, top to bottom.
+pub(crate) fn outline(page: &Page) -> Vec<(f32, String)> {
+    let mut heads: Vec<(f32, String)> = page
+        .blocks
+        .iter()
+        .flat_map(|b| match &b.kind {
+            Kind::Text { text, heading } if *heading > 0 => vec![(b.pos[1], text.lines().next().unwrap_or("").to_string())],
+            Kind::Text { text, .. } => text
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| matches!(rich::classify(l).0, rich::LineKind::Heading(_)))
+                .map(|(i, l)| (b.pos[1] + i as f32 * 22.0, l.trim_start_matches(['#', ' ']).to_string()))
+                .collect(),
+            Kind::Image { file } => printout_page_num(file)
+                .map(|n| vec![(b.pos[1] + 30.0, tf!("Page {n}", n = n))])
+                .unwrap_or_default(),
+            _ => vec![],
+        })
+        .filter(|(_, t)| !t.trim().is_empty())
+        .collect();
+    heads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    heads
+}
+
+/// The entries of the outline menu: pick one to scroll the page to that heading.
+pub(crate) fn outline_items(ui: &mut egui::Ui, page_id: u64, heads: &[(f32, String)], st: &mut St) {
+    ui.label(RichText::new(tr("ON THIS PAGE")).size(10.5).weak());
+    for (y, t) in heads {
+        if ui.button(t).clicked() {
+            let v = st.canvas.views.get(&page_id).copied().unwrap_or(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0)));
+            st.canvas.views.insert(page_id, v.translate(Vec2::new(-v.left(), y - 30.0 - v.top())));
+            ui.close();
+        }
+    }
+}
+
+/// The page actions menu (duplicate, history, export, delete…). `linked_from` adds the pages that link here
+/// (the compact layout has no room for that row under the title).
+pub(crate) fn page_menu(ui: &mut egui::Ui, page: &Page, st: &mut St, linked_from: &[(String, (usize, usize, usize))]) -> Option<PageAction> {
+    let mut action = None;
+    if !linked_from.is_empty() {
+        ui.label(RichText::new(tr("↩ Linked from")).size(10.5).weak());
+        for (title, at) in linked_from {
+            let t = if title.trim().is_empty() { tr("Untitled page") } else { title.as_str() };
+            if ui.button(t).clicked() { action = Some(PageAction::Go(at.0, at.1, at.2)); ui.close(); }
+        }
+        ui.separator();
+    }
+        if ui.button(tr("⧉  Duplicate page")).clicked() { action = Some(PageAction::Duplicate); ui.close(); }
+        if ui.button(tr("🕓  Page history…")).clicked() { action = Some(PageAction::History); ui.close(); }
+        if ui.button(tr("⎘  Copy as Markdown")).clicked() { action = Some(PageAction::Copy); ui.close(); }
+        if crate::export::printout_source(page, &|id| st.canvas.heights.get(&id).copied()).is_some() {
+            if ui.button(tr("⇩  Export printout with notes (PDF)…")).tip("The original PDF pages, with your ink and typed notes on top").clicked() {
+                action = Some(PageAction::Pdf(false));
+                ui.close();
+            }
+            if ui.button(tr("⇩  Export whole page as PDF…")).clicked() {
+                action = Some(PageAction::Pdf(true));
+                ui.close();
+            }
+        } else if ui.button(tr("⇩  Export as PDF…")).tip("Just the part of the page you wrote on, with the title, on A4 pages").clicked() {
+            action = Some(PageAction::Pdf(true));
+            ui.close();
+        }
+        if ui.button(tr("⇪  Export as Markdown…")).clicked() { action = Some(PageAction::Export); ui.close(); }
+        if page.kind == PageKind::Deck && ui.button(tr("▶  Study this deck")).clicked() { action = Some(PageAction::Study); ui.close(); }
+        ui.separator();
+        if ui.button(RichText::new(tr("🗑  Delete page")).color(crate::chrome::danger_color(ui))).clicked() {
+            action = Some(PageAction::Delete);
+            ui.close();
+        }
+    action
+}
+
 /// Whole-page PDF export in progress: the page is shown tile by tile at a fixed zoom and each
 /// tile is photographed (so the PDF looks exactly like the page, maths and all).
 pub(crate) struct Capture {
@@ -85,8 +159,9 @@ pub(crate) fn page_view(
         .outer_margin(egui::Margin { left: edge(st.p.show_nav), right: edge(st.p.show_ai), top: 0, bottom: 6 })
         .show(ui, |ui| {
             let head_top = ui.cursor().top();
-            let head = !(st.canvas.typing_kb && page.kind == PageKind::Notes);
-            if head {
+            // Phone layout: the title lives in the title bar (and the page actions in its menu), so no header here.
+            let head = !(st.canvas.typing_kb && page.kind == PageKind::Notes) && !st.nav.phone;
+            if head && !(st.nav.compact && page.kind != PageKind::Locked) {
                 ui.horizontal_wrapped(|ui| {
                     if !touch {
                         if !st.nav.nav_back.is_empty()
@@ -169,37 +244,10 @@ pub(crate) fn page_view(
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let m = ui.add(egui::Button::new(RichText::new("⋯").size(18.0)).frame_when_inactive(false)).tip("Page actions");
-                        let mut heads: Vec<(f32, String)> = page
-                            .blocks
-                            .iter()
-                            .flat_map(|b| match &b.kind {
-                                Kind::Text { text, heading } if *heading > 0 => vec![(b.pos[1], text.lines().next().unwrap_or("").to_string())],
-                                Kind::Text { text, .. } => text
-                                    .lines()
-                                    .enumerate()
-                                    .filter(|(_, l)| matches!(rich::classify(l).0, rich::LineKind::Heading(_)))
-                                    .map(|(i, l)| (b.pos[1] + i as f32 * 22.0, l.trim_start_matches(['#', ' ']).to_string()))
-                                    .collect(),
-                                Kind::Image { file } => printout_page_num(file)
-                                    .map(|n| vec![(b.pos[1] + 30.0, tf!("Page {n}", n = n))])
-                                    .unwrap_or_default(),
-                                _ => vec![],
-                            })
-                            .filter(|(_, t)| !t.trim().is_empty())
-                            .collect();
-                        heads.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        let heads = outline(page);
                         if heads.len() >= 2 {
                             let o = ui.add(egui::Button::new(RichText::new("☰").size(16.0)).frame_when_inactive(false)).tip("Outline — jump to a heading");
-                            egui::Popup::menu(&o).show(|ui| {
-                                ui.label(RichText::new(tr("ON THIS PAGE")).size(10.5).weak());
-                                for (y, t) in &heads {
-                                    if ui.button(t).clicked() {
-                                        let v = st.canvas.views.get(&page.id).copied().unwrap_or(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0)));
-                                        st.canvas.views.insert(page.id, v.translate(Vec2::new(-v.left(), y - 30.0 - v.top())));
-                                        ui.close();
-                                    }
-                                }
-                            });
+                            egui::Popup::menu(&o).show(|ui| outline_items(ui, page.id, &heads, st));
                         }
                         let star = ui
                             .add(
@@ -215,29 +263,8 @@ pub(crate) fn page_view(
                             action = Some(PageAction::ToggleFav);
                         }
                         egui::Popup::menu(&m).show(|ui| {
-                            if ui.button(tr("⧉  Duplicate page")).clicked() { action = Some(PageAction::Duplicate); ui.close(); }
-                            if ui.button(tr("🕓  Page history…")).clicked() { action = Some(PageAction::History); ui.close(); }
-                            if ui.button(tr("⎘  Copy as Markdown")).clicked() { action = Some(PageAction::Copy); ui.close(); }
-                            if crate::export::printout_source(page, &|id| st.canvas.heights.get(&id).copied()).is_some() {
-                                if ui.button(tr("⇩  Export printout with notes (PDF)…")).tip("The original PDF pages, with your ink and typed notes on top").clicked() {
-                                    action = Some(PageAction::Pdf(false));
-                                    ui.close();
-                                }
-                                if ui.button(tr("⇩  Export whole page as PDF…")).clicked() {
-                                    action = Some(PageAction::Pdf(true));
-                                    ui.close();
-                                }
-                            } else if ui.button(tr("⇩  Export as PDF…")).tip("Just the part of the page you wrote on, with the title, on A4 pages").clicked() {
-                                action = Some(PageAction::Pdf(true));
-                                ui.close();
-                            }
-                            if ui.button(tr("⇪  Export as Markdown…")).clicked() { action = Some(PageAction::Export); ui.close(); }
-                            if page.kind == PageKind::Deck && ui.button(tr("▶  Study this deck")).clicked() { action = Some(PageAction::Study); ui.close(); }
-                            ui.separator();
-                            if ui.button(RichText::new(tr("🗑  Delete page")).color(crate::chrome::danger_color(ui))).clicked() {
-                                action = Some(PageAction::Delete);
-                                ui.close();
-                            }
+                            let more: &[(String, (usize, usize, usize))] = if st.nav.compact { backlinks } else { &[] };
+                            if let Some(a) = page_menu(ui, page, st, more) { action = Some(a); }
                         });
                     });
                 });
@@ -250,7 +277,7 @@ pub(crate) fn page_view(
                 return;
             }
             audio_bar(ui, page, st);
-            ui.add_space(6.0);
+            ui.add_space(if st.nav.compact { 2.0 } else { 6.0 });
             let (y, full) = (ui.cursor().top(), ui.max_rect());
             ui.painter().hline((full.left() - ml as f32)..=(full.right() + 12.0), y, EStroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
             ui.add_space(1.0);

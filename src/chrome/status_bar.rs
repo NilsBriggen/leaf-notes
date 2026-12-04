@@ -58,6 +58,10 @@ impl NotesApp {
 
     pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
         self.mini_player_bar(ui);
+        if self.st.nav.compact {
+            self.toasts(ui);
+            return;
+        }
         egui::Panel::bottom("status")
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin { left: 18, right: 18, top: 0, bottom: 3 }))
@@ -126,47 +130,13 @@ impl NotesApp {
                         if !phone_toast {
                             self.focus_timer(ui);
                         }
-                        if let Some((at, redone)) = self.st.canvas.tap_undone {
-                            if now_f() - at < 10.0 {
-                                if ui.add(egui::Button::new(RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" })).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
-                                    self.st.canvas.tap_undone = None;
-                                    self.undo(!redone);
-                                }
-                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-                            } else {
-                                self.st.canvas.tap_undone = None;
-                            }
-                        }
-                        if self.st.nav.undo_delete.is_some_and(|t| now_f() - t < 10.0) && !self.store.trash.is_empty() {
-                            if ui.add(egui::Button::new(RichText::new(tr("↶ Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
-                                self.st.nav.undo_delete = None;
-                                let i = self.store.trash.len() - 1;
-                                self.restore(i);
-                            }
-                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-                        }
+                        self.undo_chips(ui);
                         if !phone_toast && !is_deck && (self.st.canvas.zoom_now - 1.0).abs() > 0.02
                             && ui.add(egui::Button::new(RichText::new(format!("{:.0}%", self.st.canvas.zoom_now * 100.0)).size(11.5)).frame_when_inactive(false)).tip("Page zoom — click for actual size").clicked()
                         {
                             self.st.canvas.zoom_req = Some(ZoomReq::To(1.0));
                         }
-                        if self.st.jobs.ai_busy() {
-                            ui.label(RichText::new(tr("AI working…")).size(11.5).color(accent(ui)));
-                            ui.spinner();
-                        } else if let Some((_, _, cancel, _)) = &self.st.jobs.transcribe {
-                            let cancel = cancel.clone();
-                            if ui.small_button(tr("Cancel")).clicked() {
-                                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                            }
-                            let label = match self.st.jobs.transcribe_progress {
-                                Some((done, total)) if total > 1 => tf!("Transcribing {done}/{total}…", done = done.min(total), total = total),
-                                _ => tr("Making a transcript…").to_string(),
-                            };
-                            ui.label(RichText::new(label).size(11.5).color(accent(ui)));
-                            ui.spinner();
-                        } else if self.st.jobs.bg_busy() {
-                            ui.spinner();
-                        }
+                        self.busy_chips(ui);
                         if !phone_toast && self.st.canvas.tool != Tool::Type {
                             let name = tr(match self.st.canvas.tool {
                                 Tool::Pen => "✏ Pen",
@@ -202,8 +172,52 @@ impl NotesApp {
             });
     }
 
+    /// The "↶ Undo" / "↷ Redo" chip after a finger tap, and "↶ Undo delete" after a delete: for ten seconds each.
+    pub(crate) fn undo_chips(&mut self, ui: &mut egui::Ui) {
+        if let Some((at, redone)) = self.st.canvas.tap_undone {
+            if now_f() - at < 10.0 {
+                if ui.add(egui::Button::new(RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" })).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+                    self.st.canvas.tap_undone = None;
+                    self.undo(!redone);
+                }
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+            } else {
+                self.st.canvas.tap_undone = None;
+            }
+        }
+        if self.st.nav.undo_delete.is_some_and(|t| now_f() - t < 10.0) && !self.store.trash.is_empty() {
+            if ui.add(egui::Button::new(RichText::new(tr("↶ Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+                self.st.nav.undo_delete = None;
+                let i = self.store.trash.len() - 1;
+                self.restore(i);
+            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+        }
+    }
+
+    /// What is working in the background: the assistant, a transcript, anything else.
+    pub(crate) fn busy_chips(&mut self, ui: &mut egui::Ui) {
+        if self.st.jobs.ai_busy() {
+            ui.label(RichText::new(tr("AI working…")).size(11.5).color(accent(ui)));
+            ui.spinner();
+        } else if let Some((_, _, cancel, _)) = &self.st.jobs.transcribe {
+            let cancel = cancel.clone();
+            if ui.small_button(tr("Cancel")).clicked() {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            let label = match self.st.jobs.transcribe_progress {
+                Some((done, total)) if total > 1 => tf!("Transcribing {done}/{total}…", done = done.min(total), total = total),
+                _ => tr("Making a transcript…").to_string(),
+            };
+            ui.label(RichText::new(label).size(11.5).color(accent(ui)));
+            ui.spinner();
+        } else if self.st.jobs.bg_busy() {
+            ui.spinner();
+        }
+    }
+
     /// A study timer: 25 minutes of focus, then a 5-minute break.
-    fn focus_timer(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn focus_timer(&mut self, ui: &mut egui::Ui) {
         let now = now_f();
         if let Some((end, brk)) = self.st.focus {
             if now >= end {

@@ -173,6 +173,8 @@ pub(crate) struct Prefs {
     pub seen_version: String,
     pub high_contrast: bool,
     pub check_updates: bool,
+    /// Touch screens (and short windows): one slim title row, no status bar, so the page gets the room.
+    pub compact_chrome: bool,
 }
 
 impl Default for Prefs {
@@ -186,7 +188,7 @@ impl Default for Prefs {
             follow_system: false, accent: [15, 118, 110], note_size: 15.0, line: 1.55, serif: true, new_paper: Paper::Plain,
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
-            pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
+            pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true, compact_chrome: true,
         }
     }
 }
@@ -381,6 +383,10 @@ fn rec_marker(id: u64) -> PathBuf { data_dir().join("files").join(format!("{id}.
 pub(crate) static HIGH_CONTRAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Width threshold below which Nav and AI panes act as full-width drawers covering the canvas.
 pub(crate) const DRAWER_COVER_W: f32 = 600.0;
+/// Under this width (dp) the compact layout becomes the phone layout: title and page actions move into the title bar...
+pub(crate) const PHONE_W: f32 = 600.0;
+/// ...and under this height (a phone on its side, however wide).
+pub(crate) const PHONE_LAND_H: f32 = 500.0;
 
 impl NotesApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
