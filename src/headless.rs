@@ -1310,6 +1310,244 @@ mod clickthrough {
         }
     }
 
+    // ---- dialogs fit the room that is left, with and without the keyboard ----
+
+    /// How far up the soft keyboard reaches on each of `DEVICES` (dp): Gboard is about 330 dp on a phone in portrait, a bit
+    /// over half the height on a phone on its side, and on the Tab S11 around 340 landscape / 420 portrait. A little more
+    /// than real, so there is no luck in it.
+    const KEYBOARD: [f32; 4] = [340.0, 420.0, 330.0, 220.0];
+    /// The status bar, and a navigation bar when the keyboard is closed.
+    const BAR: f32 = 24.0;
+
+    type Open = fn(&mut Harness);
+
+    /// (name, id, how to open it): every dialog the app has.
+    fn dialogs() -> Vec<(&'static str, &'static str, Open)> {
+        fn page(h: &Harness) -> crate::Page { h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone() }
+        vec![
+            ("settings", "settings", |h| h.app.st.modals.open_settings(0)),
+            ("settings-ai", "settings", |h| h.app.st.modals.open_settings(3)),
+            ("settings-data", "settings", |h| h.app.st.modals.open_settings(4)),
+            ("settings-sync", "settings", |h| h.app.st.modals.open_settings(5)),
+            ("switcher", "switcher", |h| h.app.st.modals.push(ActiveModal::Switcher { query: String::new(), sel: 0 })),
+            ("help", "help", |h| h.app.st.modals.push(ActiveModal::Help)),
+            ("shortcuts", "shortcuts", |h| h.app.st.modals.push(ActiveModal::Shortcuts)),
+            ("bin", "trash", |h| h.app.st.modals.push(ActiveModal::Trash)),
+            ("history", "history", |h| {
+                let p = page(h);
+                let mut older = p.clone();
+                older.title = format!("{} (earlier)", p.title);
+                h.app.st.modals.push(ActiveModal::History { page: p.id, versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)], sel: 0 });
+            }),
+            ("compare", "compare", |h| { let id = page(h).id; h.app.st.modals.push(ActiveModal::Compare { orig: id, copy: id }); }),
+            ("lock", "lock-section", |h| {
+                let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
+                h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
+            }),
+            ("mic", "mic", |h| h.app.st.modals.push(ActiveModal::MicPrompt)),
+            ("sync-ask", "sync-ask", |h| h.app.st.modals.push(ActiveModal::SyncAsk { pages: 14 })),
+            ("news", "news", |h| h.app.st.modals.push(ActiveModal::News)),
+            ("tour", "tour", |h| h.app.st.modals.push(ActiveModal::Tour { step: 0, fresh: true })),
+            ("tour-last", "tour", |h| h.app.st.modals.push(ActiveModal::Tour { step: 4, fresh: true })),
+            ("crash", "crash", |h| h.app.st.modals.push(ActiveModal::Crash { path: std::path::PathBuf::from("crash.txt"), text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION) })),
+            ("study", "study", |h| h.app.start_review()),
+            ("ink-review", "ink-review", |h| h.app.st.modals.push(ActiveModal::InkReview(crate::InkReview { math: true, page: 1, strokes: vec![], at: [0.0; 2], width: 300.0, text: "\\frac{a}{b}".into() }))),
+            ("transcribe", "transcribe-ask", |h| h.app.st.modals.push(ActiveModal::TranscribeAsk { rec_id: 1 })),
+            ("drop-pdf", "drop-pdf", |h| h.app.st.modals.push(ActiveModal::DropPdf { path: std::path::PathBuf::from("lecture.pdf") })),
+            ("restore", "restore-ask", |h| { let s = h.app.store.clone(); h.app.st.modals.push(ActiveModal::RestoreAsk { path: std::path::PathBuf::from("backup.json"), parsed: Some(s) }); }),
+        ]
+    }
+
+    fn set_bars(h: &mut Harness, bottom: f32, kb: f32) {
+        h.app.st.bars = [BAR, bottom, 0.0, 0.0];
+        h.app.st.kb = kb;
+    }
+
+    /// The screen minus the bars, as the dialogs see it.
+    fn room(h: &Harness) -> egui::Rect {
+        crate::chrome::sheet::Fit::new(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size), h.app.st.bars, h.app.st.nav.phone).room
+    }
+
+    fn dialog_rect(h: &Harness, id: &str) -> Option<egui::Rect> { h.ctx.memory(|m| m.area_rect(egui::Id::unique(id))) }
+
+    #[test]
+    fn every_dialog_fits_the_room_on_every_device_with_and_without_the_keyboard() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bad = vec![];
+        for ((dev, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
+            for (name, id, open) in dialogs() {
+                for (open_kb, bottom) in [(false, BAR), (true, kb)] {
+                    let mut h = device(w, hgt, ppp);
+                    set_bars(&mut h, bottom, if open_kb { kb } else { 0.0 });
+                    open(&mut h);
+                    for _ in 0..24 { h.run(vec![]); }
+                    let label = format!("{name} on {dev} {}", if open_kb { "with the keyboard" } else { "without it" });
+                    let Some(r) = dialog_rect(&h, id) else { bad.push(format!("{label}: not on screen")); continue };
+                    let room = room(&h);
+                    if !room.expand(1.0).contains_rect(r) { bad.push(format!("{label}: {r:?} sticks out of the room {room:?}")); }
+                    if h.app.st.nav.phone {
+                        if (r.left() - room.left()).abs() > 1.0 || (r.right() - room.right()).abs() > 1.0 || (r.bottom() - room.bottom()).abs() > 1.0 {
+                            bad.push(format!("{label}: a phone gets a full-width sheet standing on the keyboard, this is {r:?} in {room:?}"));
+                        }
+                    } else if r.left() < room.left() + 7.0 || r.right() > room.right() - 7.0 {
+                        bad.push(format!("{label}: {r:?} touches the sides of {room:?}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} dialogs don't fit:\n  {}", bad.len(), bad.join("\n  "));
+    }
+
+    /// A finger tap (touch and the mouse press egui makes of it).
+    fn tap_at(h: &mut Harness, p: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let touch = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: p, force: None };
+        h.run(vec![egui::Event::PointerMoved(p)]);
+        h.run(vec![touch(egui::TouchPhase::Start), button(true)]);
+        h.run(vec![touch(egui::TouchPhase::End), button(false)]);
+        h.run(vec![]);
+    }
+
+    /// Is the field on screen: inside the scroll area it is in (a tall multi-line field only needs its first 44 dp: the
+    /// line being typed in), and that inside the room?
+    fn field_visible(h: &Harness, id: egui::Id) -> Result<(), String> {
+        let Some(f) = h.ctx.read_response(id) else { return Err("the field isn't drawn".into()) };
+        let (seen, room) = (f.interact_rect, room(h));
+        if !seen.is_positive() || seen.height() < (f.rect.height() - 1.0).min(44.0) { return Err(format!("only {seen:?} of the field {:?} is in the scroll area", f.rect)); }
+        if !room.expand(1.0).contains_rect(seen) { return Err(format!("the field {seen:?} is outside the room {room:?} (under the keyboard)")); }
+        Ok(())
+    }
+
+    /// Scroll the dialog with the mouse wheel until the field is in view, like a person would before tapping it.
+    fn scroll_to_field(h: &mut Harness, dialog: &str, id: egui::Id) {
+        for _ in 0..80 {
+            if field_visible(h, id).is_ok() { return; }
+            let at = dialog_rect(h, dialog).map_or(egui::pos2(300.0, 300.0), |d| d.center());
+            h.run(vec![egui::Event::PointerMoved(at), egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -30.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
+            for _ in 0..12 { h.run(vec![]); } // let it glide to a stop before looking
+        }
+    }
+
+    /// The tap on a field, then what the keyboard does to the room: it can already be up (the dialog opens with it) or
+    /// come up after the tap. Either way the field has to be fully visible above the keyboard at the end.
+    fn focus_check(open: Open, dialog: &str, field_of: fn(&Harness) -> egui::Id, what: &str) {
+        let mut bad = vec![];
+        for ((dev, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
+            for keyboard_first in [false, true] {
+                let mut h = device(w, hgt, ppp);
+                let first = if keyboard_first { kb } else { BAR };
+                set_bars(&mut h, first, if keyboard_first { kb } else { 0.0 });
+                open(&mut h);
+                for _ in 0..24 { h.run(vec![]); }
+                let field = field_of(&h);
+                scroll_to_field(&mut h, dialog, field);
+                for _ in 0..20 { h.run(vec![]); } // the scrolling glides
+                let label = format!("{what} on {dev}, {}", if keyboard_first { "keyboard up before the tap" } else { "keyboard comes up after the tap" });
+                if let Err(e) = field_visible(&h, field) { bad.push(format!("{label}: can't even reach it before the tap: {e}")); continue; }
+                let f = h.ctx.read_response(field).unwrap();
+                tap_at(&mut h, f.rect.center());
+                if !h.ctx.memory(|m| m.has_focus(field)) { bad.push(format!("{label}: the tap didn't focus the field")); continue; }
+                set_bars(&mut h, kb, kb);
+                for _ in 0..30 { h.run(vec![]); }
+                if let Err(e) = field_visible(&h, field) { bad.push(format!("{label}: {e}")); }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n  "));
+    }
+
+    /// The tallest dialog content (Settings ▸ AI) with a field far down it.
+    #[test]
+    fn a_field_in_settings_stays_above_the_keyboard() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        focus_check(|h| h.app.st.modals.open_settings(3), "settings", |_| egui::Id::unique(("settings-field", "ai-prompts")), "Settings ▸ AI ▸ your own prompts");
+    }
+
+    #[test]
+    fn a_field_in_the_lock_dialog_stays_above_the_keyboard() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        focus_check(|h| {
+            let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
+            h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
+        }, "lock-section", |h| egui::Id::unique(("lock-again", h.app.store.notebooks[h.app.nb].sections[h.app.sec].id)), "Lock ▸ password again");
+    }
+
+    /// On a phone every button in a dialog is a 48 dp target.
+    #[test]
+    fn phone_dialog_actions_are_48_dp() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut small = vec![];
+        for (dev, w, hgt, ppp) in [DEVICES[2], DEVICES[3]] {
+            let behind: Vec<(String, egui::Rect)> = {
+                let mut b = device(w, hgt, ppp);
+                set_bars(&mut b, BAR, 0.0);
+                for _ in 0..24 { b.run(vec![]); }
+                b.controls.values().map(|(_, l, r)| (l.clone(), *r)).collect()
+            };
+            for (name, id, open) in dialogs() {
+                let mut h = device(w, hgt, ppp);
+                set_bars(&mut h, BAR, 0.0);
+                open(&mut h);
+                for _ in 0..24 { h.run(vec![]); }
+                let Some(d) = dialog_rect(&h, id) else { continue };
+                for (role, label, r) in h.controls.values() {
+                    // what the page already has behind the dialog is not the dialog's
+                    if behind.iter().any(|(l, br)| l == label && br == r) { continue; }
+                    if matches!(role, accesskit::Role::Button | accesskit::Role::Tab) && d.contains_rect(*r) && r.is_positive() && d.intersects(*r) && r.height() < 47.5 && r.min.y >= d.min.y && r.max.y <= d.max.y - 1.0 {
+                        small.push(format!("{name} on {dev}: {role:?} {label:?} {:.0}x{:.0}", r.width(), r.height()));
+                    }
+                }
+            }
+        }
+        small.sort();
+        small.dedup();
+        assert!(small.is_empty(), "{} dialog controls under 48 dp on a phone:\n  {}", small.len(), small.join("\n  "));
+    }
+
+    /// Pictures of the dialogs with the keyboard up, for a look: `LEAFNOTES_SHOTS=/tmp/x cargo test --release dialog_gallery -- --ignored`.
+    /// The keyboard is drawn as a grey block so it is clear what the room is.
+    #[test]
+    #[ignore]
+    fn dialog_gallery() {
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir).unwrap();
+        for ((dev, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
+            for (name, _, open) in dialogs() {
+                if !["settings-ai", "lock", "switcher", "bin", "help", "ink-review"].contains(&name) { continue; }
+                for open_kb in [false, true] {
+                    let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), true);
+                    for _ in 0..30 { h.run(vec![]); }
+                    set_bars(&mut h, if open_kb { kb } else { BAR }, if open_kb { kb } else { 0.0 });
+                    open(&mut h);
+                    for _ in 0..30 { h.run(vec![]); }
+                    h.shot(&dir.join(format!("{dev}-{name}-{}.png", if open_kb { "kb" } else { "nokb" })));
+                }
+            }
+        }
+    }
+
+    /// Where there is room (a laptop, the Tab S11 without the keyboard) a dialog is not a scrolled one: its own
+    /// scroll area has nothing to scroll, so no button of it is out of sight.
+    #[test]
+    fn dialogs_do_not_scroll_where_there_is_room() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bad = vec![];
+        let screens = [("laptop", 1280.0, 800.0, 1.5, false), ("window", 900.0, 700.0, 1.0, false), ("tab-land", 1280.0, 800.0, 2.0, true), ("tab-port", 800.0, 1280.0, 2.0, true)];
+        for (dev, w, hgt, ppp, touch) in screens {
+            for (name, id, open) in dialogs() {
+                let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), touch);
+                for _ in 0..30 { h.run(vec![]); }
+                set_bars(&mut h, BAR, 0.0);
+                open(&mut h);
+                for _ in 0..24 { h.run(vec![]); }
+                if let Some(over) = crate::chrome::sheet::overflow(&h.ctx, egui::Id::unique(id)) {
+                    if over > 1.0 { bad.push(format!("{name} on {dev}: {over:.0} dp of it are out of sight (dialog {:?})", dialog_rect(&h, id))); }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n  "));
+    }
+
     // ---- writing mode: every bar hidden, the page fills the screen ----
 
     /// Writing mode on, and a few frames for the layout to settle.

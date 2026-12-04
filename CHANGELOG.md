@@ -4,6 +4,13 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**Dialogs and Settings fit phones and tablets, with the keyboard open**
+- Every dialog (Settings, page jump, lock, history, bin, help, tour, study, restore, and the rest) now takes the room that is really left: the screen minus the status bar, the navigation bar and the keyboard, minus 16 dp. If its content is taller it scrolls inside the dialog instead of running off the screen.
+- On phones a dialog is a full-width sheet standing on top of the keyboard (rounded at the top), with 48 dp buttons, tabs and list rows. On a tablet, like the Galaxy Tab S11 in either orientation, it stays a centred card in what the keyboard leaves. A phone on its side with the keyboard up drops Settings' title row so the page keeps its height.
+- A text field in a dialog or in Settings that you tap (or that the keyboard slides over) scrolls to the middle of its page when it isn't fully in view, so the API key, server address and password boxes are never under the keyboard.
+- The assistant pane is at most half the width of a tablet in portrait.
+- New layout tests: every dialog on the phone and tablet sizes, portrait and landscape, with and without the keyboard.
+
 **Writing mode**
 - `⛶ Focus` (View tab), the `⛶` button in the tablet title bar, `⋯ ▸ Writing mode` on phones and `F11` now hide every bar: title bar, toolbar, status bar, notebook and assistant panes, the page's breadcrumb row and the audio bar. The page fills the screen; on Android the system status and navigation bars go too (swipe from the screen's edge to see them for a moment).
 - A translucent 40 dp handle hangs at the top of the page. Tap it, or swipe down from it or from the top edge of the page, to bring everything back (the toolbar opens too on touch screens). `Esc`, Android's Back and `F11` do the same, as does anything that asks for a notebook pane (search, `Ctrl+B`).

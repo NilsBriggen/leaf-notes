@@ -2,6 +2,7 @@
 //! memory for this session; everything written to disk, synced or backed up is the sealed form.
 use crate::chrome::danger_color;
 use crate::*;
+use crate::chrome::sheet::Reveal;
 use eframe::egui::RichText;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -393,13 +394,9 @@ impl NotesApp {
     pub(crate) fn lock_window(&mut self, ctx: &egui::Context, mut lp: LockPrompt) -> Option<LockPrompt> {
         let busy = matches!(self.st.locks.pending, Some(PendingLockOp::Lock { .. }));
         let (mut go, mut cancel) = (false, false);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
-        let modal = egui::Modal::new(egui::Id::unique("lock-section")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 420.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().id_salt("lock-outer").max_height(max_modal_h).show(ui, |ui| {
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let modal = crate::chrome::sheet::modal(ctx, fit, egui::Id::unique("lock-section"), crate::chrome::sheet::Spec::new(420.0).no_scroll(), |ui, max_modal_h| {
+            egui::ScrollArea::vertical().id_salt("lock-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.label(RichText::new(tr("Lock this section")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.add_space(6.0);
                 ui.label(tr("Its pages are encrypted with this password. You'll need it to open them, also on your other devices."));
@@ -409,8 +406,8 @@ impl NotesApp {
                 let pw_id = egui::Id::unique(("lock-pw", lp.section));
                 let again_id = egui::Id::unique(("lock-again", lp.section));
                 ui.add_enabled_ui(!busy, |ui| {
-                    let r1 = ui.add(egui::TextEdit::singleline(&mut lp.pw).id(pw_id).password(true).hint_text(tr("Password")).desired_width(f32::INFINITY));
-                    let r2 = ui.add(egui::TextEdit::singleline(&mut lp.again).id(again_id).password(true).hint_text(tr("The same password again")).desired_width(f32::INFINITY));
+                    let r1 = ui.add(egui::TextEdit::singleline(&mut lp.pw).id(pw_id).password(true).hint_text(tr("Password")).desired_width(f32::INFINITY)).reveal();
+                    let r2 = ui.add(egui::TextEdit::singleline(&mut lp.again).id(again_id).password(true).hint_text(tr("The same password again")).desired_width(f32::INFINITY)).reveal();
                     if ui.memory(|m| m.focused().is_none()) {
                         r1.request_focus();
                     }

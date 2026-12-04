@@ -11,7 +11,9 @@ impl NotesApp {
         let panel = if full < crate::DRAWER_COVER_W {
             panel.exact_size((full - 28.0).max(220.0)).resizable(false)
         } else {
-            panel.default_size(284.0).size_range(240.0..=520.0)
+            // a tablet in portrait (800 dp) keeps room for the page: at most half the width, never past 520
+            let most = (full * 0.5).clamp(240.0, 520.0);
+            panel.default_size(284.0_f32.min(most)).size_range(240.0..=most)
         };
         panel
             .frame(crate::card(ui).inner_margin(14).outer_margin(egui::Margin { left: 6, right: 14, top: 0, bottom: 12 }))

@@ -1,9 +1,9 @@
 //! Unified modal stack dispatcher and dialogs (switcher, study, mic, ink review, trash, shortcuts, prompts).
 
-use super::{danger_color, format_date, one_line, shuffle, Study, StudyUndo, SwitchHit, COMMANDS};
+use super::{danger_color, format_date, one_line, shuffle, sheet::{self, Reveal}, Study, StudyUndo, SwitchHit, COMMANDS};
 use crate::state::ActiveModal;
 use crate::*;
-use eframe::egui::{Align, Align2, FontId, Layout, Rect, RichText, Sense};
+use eframe::egui::{Align, FontId, Layout, Rect, RichText, Sense};
 
 impl NotesApp {
     /// Cards due again, and up to 20 never studied.
@@ -182,13 +182,9 @@ impl NotesApp {
 
     fn mic_window(&mut self, ctx: &egui::Context) -> bool {
         let (mut allow, mut no) = (false, false);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(24)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
-        let modal = egui::Modal::new(egui::Id::unique("mic")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 440.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().id_salt("mic-outer").max_height(max_modal_h).show(ui, |ui| {
+        let fit = sheet::Fit::of(ctx, &self.st);
+        let modal = sheet::modal(ctx, fit, egui::Id::unique("mic"), sheet::Spec::new(440.0).margin(24).no_scroll(), |ui, max_h| {
+            egui::ScrollArea::vertical().id_salt("mic-outer").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
                 let (c, acc) = (r.center(), accent(ui));
                 ui.painter().circle_filled(c, 28.0, ui.visuals().selection.bg_fill);
@@ -237,14 +233,10 @@ impl NotesApp {
             if k1 { rate = Some(0) } else if k2 { rate = Some(1) } else if k3 { rate = Some(2) }
         }
         let mut back = back;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
-        let max_card_h = (max_modal_h - 190.0).max(90.0);
-        let modal = egui::Modal::new(egui::Id::unique("study")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 600.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().id_salt("study-outer").max_height(max_modal_h).show(ui, |ui| {
+        let fit = sheet::Fit::of(ctx, &self.st);
+        let modal = sheet::modal(ctx, fit, egui::Id::unique("study"), sheet::Spec::new(600.0).no_scroll(), |ui, max_modal_h| {
+            let max_card_h = (max_modal_h - 190.0).max(90.0);
+            egui::ScrollArea::vertical().id_salt("study-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
                 let acc = accent(ui);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Study")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
@@ -301,7 +293,7 @@ impl NotesApp {
                         });
                         ui.add_space(14.0);
                         let keycap_btn = |ui: &mut egui::Ui, label: &str, key_hint: Option<&str>, fill: Color32, w: f32| -> bool {
-                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::click());
+                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, if fit.phone { sheet::PHONE_ACTION } else { 38.0 }), Sense::click());
                             let bg = if resp.hovered() { mix(fill, Color32::WHITE, 0.12) } else { fill };
                             ui.painter().rect_filled(rect, 10.0, bg);
                             let lg = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(14.0), Color32::WHITE);
@@ -441,34 +433,33 @@ impl NotesApp {
         if down { sel = (sel + 1).min(hits.len().saturating_sub(1)); }
         if up { sel = sel.saturating_sub(1); }
         let mut go = if enter { hits.get(sel).map(|h| h.3) } else { None };
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(16)).corner_radius(16);
         let id = egui::Id::unique("switcher");
-        let top = self.st.bars[0] + if self.st.nav.narrow { 12.0 } else { (ctx.content_rect().height() * 0.12).min(120.0) };
-        let raw_room = (ctx.content_rect().height() - top - self.st.bars[1] - 156.0).max(100.0);
-        // Snap list height to whole rows (44 px + 6 px spacing = 50 px) so short windows never slice a row mid-text.
-        let rows_fit = ((raw_room + 6.0) / 50.0).floor().max(2.0);
-        let room = rows_fit * 50.0 - 6.0;
-        let area = egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 520.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            let r = ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Jump to a page… (> for commands)")).font(FontId::proportional(18.0)).desired_width(f32::INFINITY).frame(egui::Frame::NONE));
+        let fit = sheet::Fit::of(ctx, &self.st);
+        let gap = if self.st.nav.narrow { 12.0 } else { (fit.room.height() * 0.12).min(120.0) };
+        let spec = sheet::Spec::new(520.0).margin(16).radius(16).top(gap);
+        // a row is 44 dp (48 on a phone); snap the list to whole rows (+ 6 dp spacing) so short windows never slice a row mid-text
+        let row_h = if fit.phone { sheet::PHONE_ACTION } else { 44.0 };
+        let raw_room = (fit.max_h(&spec) - if fit.phone { 132.0 } else { 112.0 }).max(row_h);
+        let rows_fit = ((raw_room + 6.0) / (row_h + 6.0)).floor().max(1.0);
+        let room = rows_fit * (row_h + 6.0) - 6.0;
+        let dy = (row_h - 44.0) / 2.0;
+        let modal = sheet::modal(ctx, fit, id, spec, |ui, _| {
+            let r = ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Jump to a page… (> for commands)")).font(FontId::proportional(18.0)).desired_width(f32::INFINITY).frame(egui::Frame::NONE)).reveal();
             if !r.has_focus() { r.request_focus(); }
             if r.changed() { sel = 0; }
             ui.separator();
             ui.label(RichText::new(tr(if cmd_only { "COMMANDS" } else { "PAGES" })).size(10.5).weak());
             egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
                 for (i, (_, title, path, at)) in hits.iter().enumerate() {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::click());
                     if i == sel || resp.hovered() {
                         ui.painter().rect_filled(rect, 8.0, if i == sel { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.hovered.weak_bg_fill });
                     }
                     let (strong, weak) = (ui.visuals().strong_text_color(), ui.visuals().weak_text_color());
                     let g = one_line(ui.painter(), title, FontId::proportional(14.5), strong, rect.width() - 24.0);
-                    ui.painter().galley(rect.min + Vec2::new(12.0, 13.0 - g.size().y / 2.0), g, strong);
+                    ui.painter().galley(rect.min + Vec2::new(12.0, 13.0 + dy - g.size().y / 2.0), g, strong);
                     let g = one_line(ui.painter(), path, FontId::proportional(11.5), weak, rect.width() - 24.0);
-                    ui.painter().galley(rect.min + Vec2::new(12.0, 31.0 - g.size().y / 2.0), g, weak);
+                    ui.painter().galley(rect.min + Vec2::new(12.0, 31.0 + dy - g.size().y / 2.0), g, weak);
                     if resp.clicked() { go = Some(*at); }
                     if i == sel && (down || up) { ui.scroll_to_rect(rect, None); }
                 }
@@ -505,12 +496,11 @@ impl NotesApp {
 
     fn ink_review_window(&mut self, ctx: &egui::Context, mut r: InkReview) -> Option<InkReview> {
         let mut done = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(16);
-        let m = egui::Modal::new(egui::Id::unique("ink-review")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 460.0));
+        let fit = sheet::Fit::of(ctx, &self.st);
+        let m = sheet::modal(ctx, fit, egui::Id::unique("ink-review"), sheet::Spec::new(460.0).margin(20).radius(16), |ui, _| {
             ui.label(RichText::new(tr(if r.math { "Read as maths" } else { "Read as text" })).font(rich::serif(20.0)));
             ui.label(RichText::new(tr("Correct anything misread, then choose what to do.")).weak());
-            ui.add(egui::TextEdit::multiline(&mut r.text).desired_rows(4).desired_width(f32::INFINITY).font(if r.math { egui::TextStyle::Monospace } else { egui::TextStyle::Body }));
+            ui.add(egui::TextEdit::multiline(&mut r.text).desired_rows(4).desired_width(f32::INFINITY).font(if r.math { egui::TextStyle::Monospace } else { egui::TextStyle::Body })).reveal();
             if r.math && !r.text.trim().is_empty() { math::math_label(ui, &r.text, 20.0); }
             ui.horizontal_wrapped(|ui| {
                 if ui.add(egui::Button::new(RichText::new(tr("Replace the ink")).color(Color32::WHITE)).fill(accent_base())).clicked() { done = Some(Some(false)); }
@@ -529,10 +519,9 @@ impl NotesApp {
     fn transcribe_ask_window(&mut self, ctx: &egui::Context, id: u64) -> bool {
         let secs = self.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).flat_map(|p| &p.recordings).find(|r| r.id == id).map_or(0.0, |r| r.secs);
         let host = self.st.ai.base_url.split('/').nth(2).unwrap_or("").to_string();
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
+        let fit = sheet::Fit::of(ctx, &self.st);
         let mut go = None;
-        let m = egui::Modal::new(egui::Id::unique("transcribe-ask")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 420.0));
+        let m = sheet::modal(ctx, fit, egui::Id::unique("transcribe-ask"), sheet::Spec::new(420.0), |ui, _| {
             ui.label(RichText::new(tr("Make a transcript?")).font(rich::serif(20.0)));
             ui.label(tf!("About {min} minutes of audio (≈{mb} MB) will be sent to {host} to be turned into text. Services charge for this by the minute.", min = format!("{:.0}", (secs / 60.0).ceil()), mb = format!("{:.0}", secs * 32_000.0 / 1e6), host = host));
             ui.horizontal_wrapped(|ui| {
@@ -551,9 +540,8 @@ impl NotesApp {
     fn drop_pdf_window(&mut self, ctx: &egui::Context, path: &std::path::Path) -> bool {
         let mut how = None;
         let mut cancel = false;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let m = egui::Modal::new(egui::Id::unique("drop-pdf")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 400.0));
+        let fit = sheet::Fit::of(ctx, &self.st);
+        let m = sheet::modal(ctx, fit, egui::Id::unique("drop-pdf"), sheet::Spec::new(400.0), |ui, _| {
             ui.label(RichText::new(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).strong());
             ui.add_space(6.0);
             if ui.button(tr("Print its pages onto this page (to write on them)")).clicked() { how = Some(Ins::Printout); }
@@ -571,10 +559,10 @@ impl NotesApp {
         let mut close = false;
         let mut restore = None;
         let mut purge = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
-        let max_h = (ctx.content_rect().height() - 220.0 - self.st.bars[0] - self.st.bars[1]).clamp(120.0, 420.0);
-        let m = egui::Modal::new(egui::Id::unique("trash")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 460.0));
+        let fit = sheet::Fit::of(ctx, &self.st);
+        let m = sheet::modal(ctx, fit, egui::Id::unique("trash"), sheet::Spec::new(460.0).margin(20), |ui, room_h| {
+            // the list takes what the title and the "Empty the bin" row leave; the whole dialog scrolls if even that is too much
+            let max_h = (room_h - if fit.phone { 150.0 } else { 125.0 }).clamp(80.0, 420.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Recently deleted")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -594,14 +582,14 @@ impl NotesApp {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let sure_id = egui::Id::unique("purge-one-sure");
                             if ui.data(|d| d.get_temp::<usize>(sure_id)) == Some(i) {
-                                if ui.small_button(tr("Cancel")).clicked() { ui.data_mut(|d| d.remove::<usize>(sure_id)); }
-                                if ui.small_button(RichText::new(tr("Delete for good")).color(danger_color(ui))).clicked() {
+                                if sheet::action(ui, &fit, tr("Cancel")).clicked() { ui.data_mut(|d| d.remove::<usize>(sure_id)); }
+                                if sheet::action(ui, &fit, RichText::new(tr("Delete for good")).color(danger_color(ui))).clicked() {
                                     purge = Some(i);
                                     ui.data_mut(|d| d.remove::<usize>(sure_id));
                                 }
                             } else {
-                                if ui.small_button(tr("Delete forever")).clicked() { ui.data_mut(|d| d.insert_temp(sure_id, i)); }
-                                if ui.small_button(tr("Restore")).clicked() {
+                                if sheet::action(ui, &fit, tr("Delete forever")).clicked() { ui.data_mut(|d| d.insert_temp(sure_id, i)); }
+                                if sheet::action(ui, &fit, tr("Restore")).clicked() {
                                     restore = Some(i);
                                     ui.data_mut(|d| d.remove::<usize>(sure_id));
                                 }
@@ -646,13 +634,11 @@ impl NotesApp {
 
     fn shortcuts_window(&mut self, ctx: &egui::Context) -> bool {
         let mut close = false;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
-        let top = self.st.bars[0] + (ctx.content_rect().height() * 0.06).min(52.0);
-        let max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 120.0).clamp(140.0, 620.0);
         let id = egui::Id::unique("shortcuts");
-        let area = egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let m = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 580.0));
+        let fit = sheet::Fit::of(ctx, &self.st);
+        let spec = sheet::Spec::new(580.0).margin(20).top((fit.room.height() * 0.06).min(52.0));
+        let m = sheet::modal(ctx, fit, id, spec, |ui, room_h| {
+            let max_h = (room_h - 70.0).clamp(60.0, 620.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Keyboard shortcuts")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -17,14 +17,10 @@ impl NotesApp {
     pub(crate) fn history_window(&mut self, ctx: &egui::Context, id: u64, versions: &[(u64, Page)], sel: &mut usize) -> bool {
         let (mut close, mut restore, mut as_copy) = (false, None, None);
         let narrow = ctx.content_rect().width() < 600.0;
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
-        let max_h = (max_modal_h - 60.0).clamp(130.0, 520.0);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(if narrow { 14 } else { 20 })).corner_radius(18);
-        let modal = egui::Modal::new(egui::Id::unique("history")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ctx, 780.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            ScrollArea::vertical().id_salt("history-outer").max_height(max_modal_h).show(ui, |ui| {
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let modal = crate::chrome::sheet::modal(ctx, fit, egui::Id::unique("history"), crate::chrome::sheet::Spec::new(780.0).margin(if narrow { 14 } else { 20 }).no_scroll(), |ui, max_modal_h| {
+            let max_h = (max_modal_h - 60.0).clamp(60.0, 520.0);
+            ScrollArea::vertical().id_salt("history-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Page history")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -137,9 +133,8 @@ impl NotesApp {
         let backup = parsed.as_ref().unwrap();
         let (notebooks, pages): (usize, usize) = (backup.notebooks.len(), backup.notebooks.iter().flat_map(|n| &n.sections).map(|s| s.pages.len()).sum());
         let mut choice = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let m = egui::Modal::new(egui::Id::unique("restore-ask")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 440.0));
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let m = crate::chrome::sheet::modal(ctx, fit, egui::Id::unique("restore-ask"), crate::chrome::sheet::Spec::new(440.0), |ui, _| {
             ui.label(RichText::new(tr("Restore a backup")).font(rich::serif(20.0)));
             ui.label(tf!("This backup has {n} notebook(s) with {p} page(s).", n = notebooks, p = pages));
             if self.st.sync_st.settings.on() {
@@ -271,14 +266,10 @@ impl NotesApp {
         let (Some(a), Some(b)) = (get(orig), get(copy)) else { return false };
         let (mut close, mut choice) = (false, None);
         let narrow = ctx.content_rect().width() < 620.0;
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
-        let max_h = (max_modal_h - 140.0).clamp(90.0, 380.0);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(if narrow { 14 } else { 20 })).corner_radius(18);
-        let modal = egui::Modal::new(egui::Id::unique("compare")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ctx, 900.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            ScrollArea::vertical().id_salt("compare-outer").max_height(max_modal_h).show(ui, |ui| {
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let modal = crate::chrome::sheet::modal(ctx, fit, egui::Id::unique("compare"), crate::chrome::sheet::Spec::new(900.0).margin(if narrow { 14 } else { 20 }).no_scroll(), |ui, max_modal_h| {
+            let max_h = (max_modal_h - 140.0).clamp(90.0, 380.0);
+            ScrollArea::vertical().id_salt("compare-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Two versions of this page")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
