@@ -10,6 +10,7 @@ mod search_tasks;
 pub(crate) mod sheet;
 mod status_bar;
 mod title_bar;
+mod writing;
 
 use crate::*;
 use eframe::egui::{Align, Align2, FontId, Layout, Rect, RichText, Sense};

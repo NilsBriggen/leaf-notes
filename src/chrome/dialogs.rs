@@ -668,7 +668,7 @@ impl NotesApp {
                         ("- , 1. , [ ] , #", "Start a list, checkbox or heading while typing"), ("/", "Insert menu while typing"), ("[[", "Link to another page while typing"),
                         ("Space · 1 2 3", "Flashcards: show the answer, then rate it"), ("Alt+← / Alt+→", "Back / forward between pages"),
                         ("Ctrl+D", "Duplicate this page"), ("F2", "Rename this page"), ("Ctrl+Shift+T", "All tasks"), ("Ctrl+Shift+R", "Review due flashcards"),
-                        ("Ctrl+,", "Settings"), ("F1", "This list"),
+                        ("Ctrl+,", "Settings"), ("F1", "This list"), ("F11", "Writing mode: hide every bar (Esc or the handle brings them back)"),
                     ] {
                         let kstr = key_label(k);
                         egui::Frame::new()

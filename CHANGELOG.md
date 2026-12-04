@@ -11,6 +11,13 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - The assistant pane is at most half the width of a tablet in portrait.
 - New layout tests: every dialog on the phone and tablet sizes, portrait and landscape, with and without the keyboard.
 
+**Writing mode**
+- `⛶ Focus` (View tab), the `⛶` button in the tablet title bar, `⋯ ▸ Writing mode` on phones and `F11` now hide every bar: title bar, toolbar, status bar, notebook and assistant panes, the page's breadcrumb row and the audio bar. The page fills the screen; on Android the system status and navigation bars go too (swipe from the screen's edge to see them for a moment).
+- A translucent 40 dp handle hangs at the top of the page. Tap it, or swipe down from it or from the top edge of the page, to bring everything back (the toolbar opens too on touch screens). `Esc`, Android's Back and `F11` do the same, as does anything that asks for a notebook pane (search, `Ctrl+B`).
+- Lecture audio stays as the floating pill. While a recording runs the pill is red with the running time, ⚑ (mark this moment) and ■ (stop), since the title bar's timer is hidden. Only warnings (⚠) still float over the page.
+- `Settings ▸ Appearance ▸ Writing mode by itself` starts it after 30 s, 1, 2 or 5 minutes of writing (strokes or typing; pauses under 20 s count as writing; never mid-stroke). Writing mode is remembered between sessions.
+- Turning the tablet keeps writing mode on and the handle centred on the page.
+
 **Lecture audio on touch screens**
 - Playing a recording is one small pill (32 dp: play/pause, the time and a chevron) floating over the bottom-left of the page instead of a full-width bar under the title, so it takes no room from the page. The chevron opens the scrubber, ±10 s, speed, tap-to-jump and the recording menu upwards, over the page.
 - Audio still playing from another page is the same pill with that page's title (tap it to go there) and a ✕: the mini-player bar is gone on touch screens. While recording, the one indicator is the red timer in the title bar.

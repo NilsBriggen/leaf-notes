@@ -23,6 +23,58 @@ const REACH: f32 = (HIT - PILL_H) / 2.0;
 const MARGIN: f32 = 24.0;
 /// What the open pill adds above the pill row: a little air, the scrubber row and the buttons row.
 const OPEN_EXTRA: f32 = 6.0 + HIT + HIT;
+/// Width of the recording pill (writing mode): the running time, ⚑ and ■.
+const REC_W: f32 = 176.0;
+
+/// Whether the recording pill is drawn: in writing mode there is no title bar to show that a recording is running.
+pub(crate) fn recording_shown(st: &St) -> bool {
+    st.p.writing_mode && st.audio.recorder.is_some() && st.canvas.capture.is_none()
+}
+
+/// What a tap on the recording pill asked for.
+#[derive(Default)]
+pub(crate) struct RecPill { pub stop: bool, pub mark: bool }
+
+/// The recording pill of writing mode: a red pill in the bottom-left corner of the page with the running time, ⚑ (mark
+/// this moment) and ■ (stop). It is the only trace of the chrome while writing: the title bar's red timer is hidden.
+pub(crate) fn recording_pill(ctx: &egui::Context, area: Rect, st: &mut St) -> RecPill {
+    let mut out = RecPill::default();
+    if !recording_shown(st) || !area.is_positive() { return out; }
+    let secs = st.audio.recorder.as_ref().map_or(0, |r| (now_f() - r.3).max(0.0) as u64);
+    let red = Color32::from_rgb(200, 40, 38);
+    let pulse = (ctx.input(|i| i.time) * 2.0).sin() > 0.0;
+    let shown = egui::Area::new(egui::Id::unique("recording-pill"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(Pos2::new(area.left() + MARGIN, area.bottom() - MARGIN + REACH - HIT))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let back = ui.painter().add(Shape::Noop);
+            let row = ui.horizontal(|ui| {
+                let (rect, label) = ui.allocate_exact_size(Vec2::new(REC_W - 2.0 * HIT, HIT), Sense::hover());
+                let time = format!("{}  {:02}:{:02}", if pulse { "●" } else { "○" }, secs / 60, secs % 60);
+                label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Timer, true, tf!("Recording {t}", t = format!("{:02}:{:02}", secs / 60, secs % 60))));
+                ui.painter().text(rect.center() + Vec2::new(4.0, 0.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), Color32::WHITE);
+                let mark = zone(ui, HIT, "Mark this moment").tip("Mark this moment (a note linked to it)");
+                ui.painter().text(mark.rect.center(), Align2::CENTER_CENTER, "⚑", FontId::proportional(17.0), Color32::WHITE);
+                let stop = zone(ui, HIT, "Stop recording").tip("Stop recording");
+                ui.painter().rect_filled(Rect::from_center_size(stop.rect.center(), Vec2::splat(11.0)), 2.0, Color32::WHITE);
+                out.mark = mark.clicked();
+                out.stop = stop.clicked();
+            }).response.rect;
+            let mut vis = row;
+            vis.min.y += REACH;
+            vis.max.y -= REACH;
+            let shadow = Color32::from_black_alpha(if ui.visuals().dark_mode { 90 } else { 40 });
+            ui.painter().set(back, Shape::Vec(vec![
+                egui::Shadow { offset: [0, 2], blur: 14, spread: 0, color: shadow }.as_shape(vis, PILL_H / 2.0).into(),
+                RectShape::filled(vis, PILL_H / 2.0, red).into(),
+            ]));
+            vis.height()
+        });
+    st.audio.pill_lift = st.audio.pill_lift.max((MARGIN - 12.0) + shown.inner + 8.0);
+    ctx.request_repaint_after(std::time::Duration::from_millis(500));
+    out
+}
 
 #[derive(Clone, Copy)]
 enum Glyph { Play, Pause, Up, Down, Close, Dots }
@@ -97,7 +149,12 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
     };
 
     let open = st.audio.pill_open;
-    let width = (area.width() - 2.0 * MARGIN).clamp(180.0, 340.0);
+    // while the recording pill (writing mode) sits in the corner, the playback pill moves over to make room, or, opened
+    // up (too wide to sit beside it on a phone), stacks above it
+    let rec_on = recording_shown(st);
+    let shift = if rec_on && !open { REC_W + 8.0 } else { 0.0 };
+    let stack = if rec_on && open { HIT + 4.0 } else { 0.0 };
+    let width = (area.width() - 2.0 * MARGIN - shift).clamp(180.0, 340.0);
     let mut open_page = None;
     let (mut toggle, mut seek, mut close, mut flip) = (false, None::<f32>, false, false);
     let v = ctx.global_style().visuals.clone();
@@ -106,7 +163,7 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
     let out = egui::Area::new(egui::Id::unique("audio-pill"))
         .order(egui::Order::Foreground)
         // placed by its known height (a pivot would lag a frame behind when it opens)
-        .fixed_pos(Pos2::new(area.left() + MARGIN, area.bottom() - MARGIN + REACH - HIT - if open { OPEN_EXTRA } else { 0.0 }))
+        .fixed_pos(Pos2::new(area.left() + MARGIN + shift, area.bottom() - MARGIN + REACH - HIT - stack - if open { OPEN_EXTRA } else { 0.0 }))
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             ui.spacing_mut().interact_size.y = HIT;
@@ -192,7 +249,7 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
             ]));
             vis.height()
         });
-    st.audio.pill_lift = (MARGIN - 12.0) + out.inner + 8.0;
+    st.audio.pill_lift = (MARGIN - 12.0) + out.inner + 8.0 + stack;
 
     if flip { st.audio.pill_open ^= true; }
     if close {

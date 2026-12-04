@@ -329,6 +329,40 @@ public class LeafActivity extends NativeActivity {
         if (decor != null) decor.requestApplyInsets(); // whatever changed while the app was away is dispatched (and pushed) again
     }
 
+    /** Writing mode asked for the system bars to go (or come back). */
+    private boolean immersive;
+
+    /** Hide the status and navigation bars (a swipe from the edge shows them for a moment), or show them again.
+     *  The window is edge to edge either way, so the insets that follow make the app lay out over the whole screen. */
+    public void immersive(final boolean on) {
+        runOnUiThread(new Runnable() { public void run() { immersive = on; applyImmersive(); } });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyImmersive() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = decor.getWindowInsetsController();
+            if (c == null) return;
+            if (immersive) {
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                c.hide(WindowInsets.Type.systemBars());
+            } else {
+                c.show(WindowInsets.Type.systemBars());
+            }
+            return;
+        }
+        int flags = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        sysUi = immersive ? (sysUi | flags) : (sysUi & ~flags);
+        decor.setSystemUiVisibility(sysUi);
+    }
+
+    /** The system takes immersive mode away when the window loses focus (a dialog, the share sheet): put it back. */
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && immersive) applyImmersive();
+    }
+
     /** A copy of the file in Downloads/Leaf Notes, which other apps may read (null if that failed).
      *  Android 8 and 9: a copy other apps may read through FileShare instead. */
     private Uri toDownloads(String path, String name, String mime) throws Exception {

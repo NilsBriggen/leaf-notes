@@ -363,6 +363,11 @@ pub(crate) struct NavState {
     pub ribbon_sheet: bool,
     /// A stroke was being drawn last frame (the toolbar folds away when it ends, never mid-stroke).
     pub was_inking: bool,
+    /// Writing mode: the side panels as they were before it hid them (restored when it ends).
+    pub wm_saved: Option<(bool, bool)>,
+    /// Writing mode by itself: when the current stretch of writing began, and when it last showed signs of life.
+    pub write_since: Option<f64>,
+    pub write_last: f64,
     /// A page action picked in the title bar's menu, carried out after the page is drawn.
     pub page_action: Option<crate::canvas::PageAction>,
     /// The all-tasks list is showing in the page column.
@@ -405,6 +410,9 @@ impl Default for NavState {
             desktop_ribbon: true,
             ribbon_sheet: false,
             was_inking: false,
+            wm_saved: None,
+            write_since: None,
+            write_last: 0.0,
             page_action: None,
             tasks: false,
             search: String::new(),

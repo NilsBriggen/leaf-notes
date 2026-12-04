@@ -285,6 +285,13 @@ impl Recorder {
         Ok(Recorder { stream: Some(stream), writer: Some(writer), path: path.to_path_buf(), error })
     }
 
+    /// A recorder with no microphone behind it, for tests: stopping it finishes an empty file.
+    #[cfg(test)]
+    pub(crate) fn silent(path: &Path) -> Recorder {
+        let _ = std::fs::write(part_path(path), wav_header_rate(0, RATE));
+        Recorder { stream: None, writer: Some(std::thread::spawn(|| Ok(0u64))), path: path.to_path_buf(), error: Arc::new(std::sync::Mutex::new(None)) }
+    }
+
     /// Stop and finish the file; returns its length in seconds.
     pub fn stop(mut self) -> Result<f32, String> {
         drop(self.stream.take());

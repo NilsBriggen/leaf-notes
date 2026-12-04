@@ -111,9 +111,9 @@ pub(super) fn recording_actions(ui: &mut egui::Ui, page: &mut Page, st: &mut St,
     }
 }
 
-/// Under the title: recording controls, or playback with a scrubber. (The touch layout has the floating pill instead.)
+/// Under the title: recording controls, or playback with a scrubber. (The touch layout and writing mode have the floating pill instead.)
 pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
-    if st.nav.compact { return; }
+    if st.nav.compact || st.p.writing_mode { return; }
     let Some(mut i) = current_recording(page, st) else { return };
     ui.add_space(4.0);
     egui::Frame::new()

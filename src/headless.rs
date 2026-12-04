@@ -1547,4 +1547,366 @@ mod clickthrough {
         }
         assert!(bad.is_empty(), "{}", bad.join("\n  "));
     }
+
+    // ---- writing mode: every bar hidden, the page fills the screen ----
+
+    /// Writing mode on, and a few frames for the layout to settle.
+    fn writing(h: &mut Harness) {
+        h.app.set_writing_mode(true);
+        for _ in 0..6 { h.run(vec![]); }
+    }
+
+    fn finger(p: egui::Pos2, phase: egui::TouchPhase) -> egui::Event {
+        egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: p, force: None }
+    }
+
+    fn button(p: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    /// A finger dragged straight down by `dy` dp from `from`.
+    fn swipe_down(h: &mut Harness, from: egui::Pos2, dy: f32) {
+        h.run(vec![egui::Event::PointerMoved(from)]);
+        h.run(vec![finger(from, egui::TouchPhase::Start), button(from, true)]);
+        let mut p = from;
+        for k in 1..=8 {
+            p = from + egui::vec2(0.0, dy * k as f32 / 8.0);
+            h.run(vec![egui::Event::PointerMoved(p), finger(p, egui::TouchPhase::Move)]);
+        }
+        h.run(vec![finger(p, egui::TouchPhase::End), button(p, false)]);
+        for _ in 0..3 { h.run(vec![]); }
+    }
+
+    #[test]
+    fn writing_mode_hides_every_bar_and_the_page_gets_the_screen() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let (before, controls) = (h.app.st.canvas.sheet, h.controls.values().filter(|c| is_interactive(c.0)).count());
+            assert!(control(&h, "Show the bars").is_none(), "{name}: no handle while the bars are there");
+            writing(&mut h);
+            let page = h.app.st.canvas.sheet;
+            let share = page.height() / hgt;
+            assert!(page.top() < before.top() && page.bottom() >= before.bottom() && page.width() >= before.width(), "{name}: the page grew: {before:?} to {page:?}");
+            assert!(share >= 0.85, "{name}: the page is {:.0}% of the screen height, not (nearly) all of it", share * 100.0);
+            let left = h.controls.values().filter(|c| is_interactive(c.0)).count();
+            assert!(left < controls, "{name}: fewer controls on screen ({controls} before, {left} now)");
+            for gone in ["Show the toolbar", "Play", "Pause"] { assert!(control(&h, gone).is_none(), "{name}: {gone:?} is hidden"); }
+            let handle = control(&h, "Show the bars").unwrap_or_else(|| panic!("{name}: no handle")).2;
+            assert!(handle.height() >= 40.0 - 0.01 && handle.width() >= 40.0, "{name}: the handle is a 40 dp target: {handle:?}");
+            assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size).contains_rect(handle), "{name}: and on the screen");
+            // it covers no button, tab or the title field
+            let clash: Vec<String> = h.controls.values()
+                .filter(|c| matches!(c.0, accesskit::Role::Button | accesskit::Role::Tab | accesskit::Role::ComboBox) && !c.1.is_empty() && c.1 != crate::tr("Show the bars") && c.1 != crate::tr("Swipe down to show the bars") && c.2.intersects(handle))
+                .map(|c| c.1.clone()).collect();
+            assert!(clash.is_empty(), "{name}: the handle covers {clash:?}");
+            // the title field is the widest text field above the writing area (unnamed ones belong to notes scrolled out of sight)
+            if let Some(title) = h.controls.values().filter(|c| c.0 == accesskit::Role::MultilineTextInput && c.2.bottom() <= page.top() + 1.0 && c.2.top() >= 0.0).map(|c| c.2).max_by(|a, b| a.width().total_cmp(&b.width())) {
+                assert!(title.width() > 150.0 && !title.intersects(handle), "{name}: the handle is not on the title field: {title:?} vs {handle:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_handle_brings_the_bars_back_with_a_tap_or_a_swipe() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let before = h.app.st.canvas.sheet;
+            writing(&mut h);
+            let at = control(&h, "Show the bars").unwrap().2.center();
+            press_at(&mut h, at);
+            assert!(!h.app.st.p.writing_mode, "{name}: a tap on the handle ends writing mode");
+            assert!(h.app.st.canvas.sheet.top() >= before.top(), "{name}: and the bars are back (the toolbar too, so the page starts lower than with it folded)");
+            assert!(h.app.st.p.ribbon_open, "{name}: with the toolbar open, ready to use");
+            assert!(control(&h, "Show the bars").is_none());
+
+            writing(&mut h);
+            let handle = control(&h, "Show the bars").unwrap().2;
+            swipe_down(&mut h, handle.center(), 60.0);
+            assert!(!h.app.st.p.writing_mode, "{name}: so does a swipe down from the handle");
+
+            // a short drag is not a swipe
+            writing(&mut h);
+            let handle = control(&h, "Show the bars").unwrap().2;
+            swipe_down(&mut h, handle.center(), 10.0);
+            assert!(h.app.st.p.writing_mode, "{name}: a nudge of 10 dp does nothing");
+
+            // the whole top edge of a tablet's page is a swipe strip (a phone's page starts at the top: only the handle)
+            if !h.app.st.nav.phone {
+                let strip = control(&h, "Swipe down to show the bars").unwrap_or_else(|| panic!("{name}: no swipe strip")).2;
+                assert!(strip.width() > handle.width() * 3.0, "{name}: the strip spans the page: {strip:?}");
+                swipe_down(&mut h, egui::pos2(strip.left() + 40.0, strip.top() + 6.0), 60.0);
+                assert!(!h.app.st.p.writing_mode, "{name}: a swipe down from the top edge of the page ends it");
+            }
+        }
+    }
+
+    #[test]
+    fn writing_mode_works_in_both_orientations_of_the_tablet() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(1280.0, 800.0, 2.0);
+        writing(&mut h);
+        let land = h.app.st.canvas.sheet;
+        // the tablet is turned: still writing, still full screen, the handle is where it should be
+        h.size = egui::vec2(800.0, 1280.0);
+        for _ in 0..8 { h.run(vec![]); }
+        assert!(h.app.st.p.writing_mode, "turning the tablet does not end writing mode");
+        let port = h.app.st.canvas.sheet;
+        assert!(port.height() / 1280.0 >= 0.85 && port.width() >= 760.0, "portrait: the page fills the screen: {port:?}");
+        let handle = control(&h, "Show the bars").expect("the handle in portrait").2;
+        assert!((handle.center().x - port.center().x).abs() < 12.0, "centred on the page: {handle:?} / {port:?}");
+        h.size = egui::vec2(1280.0, 800.0);
+        for _ in 0..8 { h.run(vec![]); }
+        assert!(h.app.st.p.writing_mode && h.app.st.canvas.sheet == land, "and back to landscape: {:?} vs {land:?}", h.app.st.canvas.sheet);
+        assert!(!h.app.st.p.show_nav && !h.app.st.p.show_ai, "no notebook pane sneaks in on the wide screen");
+        // leaving it in landscape brings the wide layout's notebook pane back
+        h.app.set_writing_mode(false);
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(h.app.st.p.show_nav, "the notebooks are back on the wide screen");
+    }
+
+    #[test]
+    fn writing_mode_is_remembered_and_old_settings_still_load() {
+        let mut p = crate::Prefs::default();
+        assert!(!p.writing_mode && p.writing_auto_secs == 0, "off until asked for");
+        p.writing_mode = true;
+        p.writing_auto_secs = 60;
+        let back: crate::Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert!(back.writing_mode && back.writing_auto_secs == 60, "saved with the other settings");
+        let old: crate::Prefs = serde_json::from_str("{\"dark\":true}").unwrap();
+        assert!(old.dark && !old.writing_mode && old.writing_auto_secs == 0, "settings from before this feature load unchanged");
+    }
+
+    #[test]
+    fn leaving_writing_mode_after_a_restart_brings_the_side_panes_back_on_wide_windows_only() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        for (size, wide) in [(egui::vec2(1280.0, 800.0), true), (egui::vec2(800.0, 1280.0), false)] {
+            let mut h = Harness::sized(size, Some(2.0), false);
+            for _ in 0..20 { h.run(vec![]); }
+            assert_eq!(h.app.st.p.show_nav, wide, "{size:?}: the notebook pane follows the width");
+            h.app.set_writing_mode(true);
+            for _ in 0..4 { h.run(vec![]); }
+            // what save_now writes, read back by a fresh app (wm_saved lives in memory only)
+            let saved: crate::Prefs = serde_json::from_str(&serde_json::to_string(&h.app.st.p).unwrap()).unwrap();
+            assert!(saved.writing_mode && !saved.show_nav, "saved while writing: the panes are hidden");
+            let mut h = Harness::sized(size, Some(2.0), false);
+            h.app.st.p = saved;
+            assert!(h.app.st.nav.wm_saved.is_none(), "a restart forgets what writing mode hid");
+            for _ in 0..20 { h.run(vec![]); }
+            assert!(h.app.st.p.writing_mode && !h.app.st.p.show_nav, "{size:?}: it starts in writing mode");
+            h.run(vec![key(egui::Key::Escape)]);
+            for _ in 0..4 { h.run(vec![]); }
+            assert!(!h.app.st.p.writing_mode, "Esc ends writing mode");
+            assert_eq!(h.app.st.p.show_nav, wide, "{size:?}: the notebook pane is back exactly where the layout has room for it");
+            assert!(!h.app.st.p.show_ai);
+        }
+    }
+
+    #[test]
+    fn esc_f11_and_the_focus_button_toggle_writing_mode_on_the_desktop() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        for _ in 0..20 { h.run(vec![]); }
+        let (page, nav) = (h.app.st.canvas.sheet, h.app.st.p.show_nav);
+        assert!(nav, "the notebook pane is open on a wide window");
+        let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        h.click("View");
+        h.click("Focus");
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(h.app.st.p.writing_mode && !h.app.st.p.show_nav, "the Focus button hides every bar, the notebook pane too");
+        assert!(h.app.st.canvas.sheet.left() < page.left() && h.app.st.canvas.sheet.top() < page.top(), "the page took the room: {page:?} to {:?}", h.app.st.canvas.sheet);
+        h.run(vec![key(egui::Key::Escape)]);
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(!h.app.st.p.writing_mode && h.app.st.p.show_nav, "Esc ends it and the notebooks are back");
+        assert_eq!(h.app.st.canvas.sheet, page, "exactly as it was");
+        h.run(vec![key(egui::Key::F11)]);
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(h.app.st.p.writing_mode, "F11 starts it");
+        h.run(vec![key(egui::Key::F11)]);
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(!h.app.st.p.writing_mode, "and ends it");
+        // asking for a pane (here what Ctrl+F or the notebook shortcut do) is a way out too, never a hidden request
+        writing(&mut h);
+        h.app.st.p.show_nav = true;
+        h.run(vec![]);
+        assert!(!h.app.st.p.writing_mode && h.app.st.p.show_nav, "something that wants the notebook pane ends writing mode");
+    }
+
+    #[test]
+    fn the_tablet_title_bar_has_a_writing_mode_button() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in [DEVICES[0], DEVICES[1]] {
+            let mut h = device(w, hgt, ppp);
+            let b = h.controls.values().find(|c| c.1 == "⛶").unwrap_or_else(|| panic!("{name}: no ⛶ button")).2;
+            assert!(b.width() >= 44.0 && b.height() >= 44.0, "{name}: a finger target: {b:?}");
+            h.click("⛶");
+            assert!(h.app.st.p.writing_mode, "{name}: it starts writing mode");
+        }
+        // the phone has it in the ⋯ menu
+        let mut h = device(411.0, 891.0, 2.625);
+        h.click("⋯");
+        h.click("⛶  Writing mode");
+        assert!(h.app.st.p.writing_mode, "phone: the ⋯ menu starts it");
+    }
+
+    #[test]
+    fn a_recording_shows_as_a_red_pill_that_can_mark_and_stop() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let (pid, id) = (h.app.page().id, crate::new_id());
+            h.app.st.audio.recorder = Some((crate::audio::Recorder::silent(&std::env::temp_dir().join(format!("{id}.wav"))), pid, id, crate::now_f() - 65.0));
+            for _ in 0..4 { h.run(vec![]); }
+            assert!(control(&h, "Stop recording").is_none(), "{name}: with the bars up, the title bar shows the recording, not a pill");
+            writing(&mut h);
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
+            let (stop, mark) = (control(&h, "Stop recording").unwrap_or_else(|| panic!("{name}: no stop button")).2, control(&h, "Mark this moment").unwrap().2);
+            assert!(h.app.st.canvas.sheet.contains_rect(stop) && screen.contains_rect(mark), "{name}: the pill floats over the page: {stop:?}");
+            assert!(stop.width() >= 44.0 && stop.height() >= 44.0 && mark.width() >= 44.0 && mark.height() >= 44.0, "{name}: both are finger targets");
+            assert!(h.nodes.values().any(|(l, _)| l == "Recording 01:05"), "{name}: the running time is on it");
+            assert!((h.app.st.audio.pill_lift - 20.0 - 32.0).abs() < 0.5, "{name}: the pill is 32 dp tall, lift {}", h.app.st.audio.pill_lift);
+            let blocks = h.app.page().blocks.len();
+            h.click("Mark this moment");
+            assert_eq!(h.app.page().blocks.len(), blocks + 1, "{name}: ⚑ drops a marked note");
+            h.click("Stop recording");
+            for _ in 0..3 { h.run(vec![]); }
+            assert!(h.app.st.audio.recorder.is_none() && h.app.page().recordings.len() == 1, "{name}: ■ stops it and keeps the recording");
+            assert!(control(&h, "Stop recording").is_none(), "{name}: and the pill is gone");
+            assert!(control(&h, "Play").is_some(), "{name}: the finished recording is the playback pill");
+        }
+    }
+
+    #[test]
+    fn the_playback_pill_makes_room_for_the_recording_pill() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            lecture(&mut h, false);
+            writing(&mut h);
+            let play = control(&h, "Play").unwrap_or_else(|| panic!("{name}: playback pill in writing mode")).2;
+            assert!(h.app.st.canvas.sheet.contains_rect(play), "{name}: playback stays a pill in writing mode, as on the touch layout");
+            let (pid, id) = (h.app.page().id, crate::new_id());
+            h.app.st.audio.recorder = Some((crate::audio::Recorder::silent(&std::env::temp_dir().join(format!("{id}.wav"))), pid, id, crate::now_f()));
+            for _ in 0..6 { h.run(vec![]); }
+            let (stop, play) = (control(&h, "Stop recording").unwrap().2, control(&h, "Play").unwrap().2);
+            assert!(!stop.intersects(play) && play.left() >= stop.right(), "{name}: the two pills sit side by side: {stop:?} / {play:?}");
+            assert!(h.app.st.canvas.sheet.contains_rect(play), "{name}: both on the page");
+            // opened up, the playback pill stacks above the recording pill instead of running off the screen
+            h.click("Show playback controls");
+            for _ in 0..4 { h.run(vec![]); }
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
+            let stop = control(&h, "Stop recording").unwrap().2;
+            for label in ["-10", "+10", "Speed", "⋯", "Hide playback controls"] {
+                let r = control(&h, label).unwrap_or_else(|| panic!("{name}: open pill lacks {label:?}")).2;
+                assert!(screen.contains_rect(r) && !r.intersects(stop), "{name}: {label:?} is on the screen and clear of the recording pill: {r:?} / {stop:?}");
+            }
+            h.click("Hide playback controls");
+            let _ = h.app.st.audio.recorder.take();
+        }
+    }
+
+    #[test]
+    fn desktop_writing_mode_keeps_the_lecture_audio_as_a_pill() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        for _ in 0..20 { h.run(vec![]); }
+        lecture(&mut h, false);
+        assert!(control(&h, "Play").is_none() || h.app.st.audio.pill_lift == 0.0, "the bar under the title, not a pill, with the bars up");
+        writing(&mut h);
+        let play = control(&h, "Play").expect("the pill").2;
+        assert!(h.app.st.canvas.sheet.contains_rect(play), "writing mode shows the audio as a pill over the page");
+        assert!(!h.nodes.values().any(|(l, _)| l.starts_with("Recording ") && l.contains('·')), "and no bar under the title");
+    }
+
+    #[test]
+    fn only_warnings_float_over_the_page_in_writing_mode() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(1280.0, 800.0, 2.0);
+        h.app.st.say("Saved a thing.");
+        assert!(h.app.status_toast(), "with the bars up every message shows");
+        writing(&mut h);
+        h.app.st.say("Saved a thing.");
+        assert!(!h.app.status_toast(), "chatter stays out of the way in writing mode");
+        h.app.st.say("⚠ The microphone stopped.");
+        assert!(h.app.status_toast(), "a warning still gets through");
+        // and the toast row is drawn without the bars: the undo chip of a two-finger tap
+        h.app.st.canvas.tap_undone = Some((crate::now_f(), false));
+        for _ in 0..8 { h.run(vec![]); }
+        assert!(h.nodes.values().any(|(l, _)| l == "↷ Redo"), "toasts still float over the page");
+    }
+
+    /// One more frame at `at` seconds after the start, with the sign of writing (a key typed) or without.
+    fn tick(h: &mut Harness, at: f64, typed: bool) {
+        h.t = at;
+        h.app.st.canvas.typed = typed;
+        h.run(vec![]);
+    }
+
+    #[test]
+    fn writing_mode_starts_by_itself_after_a_stretch_of_writing() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(1280.0, 800.0, 2.0);
+        let t0 = h.t + 1.0;
+        // off by default: hours of typing change nothing
+        for k in 0..10 { tick(&mut h, t0 + k as f64 * 15.0, true); }
+        assert!(!h.app.st.p.writing_mode, "never unless asked for");
+
+        h.app.st.p.writing_auto_secs = 60;
+        let t0 = h.t + 1.0;
+        tick(&mut h, t0, true);
+        for k in 1..4 { tick(&mut h, t0 + k as f64 * 15.0, true); }
+        assert!(!h.app.st.p.writing_mode, "45 seconds of writing is not 60");
+        // a long pause starts the count again
+        tick(&mut h, t0 + 80.0, false);
+        tick(&mut h, t0 + 81.0, true);
+        tick(&mut h, t0 + 100.0, true);
+        assert!(!h.app.st.p.writing_mode, "after a pause of over 20 seconds it counts from the new start");
+        // a stroke in flight is never interrupted: the count is up at 145 s, the pen lifts a second later
+        tick(&mut h, t0 + 115.0, true);
+        tick(&mut h, t0 + 130.0, true);
+        assert!(!h.app.st.p.writing_mode, "49 seconds into the new stretch");
+        h.app.st.canvas.current = Some(a_stroke());
+        tick(&mut h, t0 + 145.0, false);
+        assert!(!h.app.st.p.writing_mode, "not in the middle of a stroke");
+        h.app.st.canvas.current = None;
+        tick(&mut h, t0 + 146.0, false);
+        assert!(h.app.st.p.writing_mode, "a minute of writing, and the bars go away when the pen lifts");
+        for _ in 0..4 { h.run(vec![]); }
+        assert!(control(&h, "Show the bars").is_some());
+
+        // leaving by hand does not bounce straight back in
+        let at = control(&h, "Show the bars").unwrap().2.center();
+        press_at(&mut h, at);
+        assert!(!h.app.st.p.writing_mode);
+        let t1 = h.t + 1.0;
+        tick(&mut h, t1, true);
+        assert!(!h.app.st.p.writing_mode, "the count starts over after leaving");
+    }
+
+    /// Pictures of writing mode on the four devices (with the bars up for comparison): `LEAFNOTES_SHOTS=dir cargo test --release writing_shots -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn writing_shots() {
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            let before = h.app.st.canvas.sheet;
+            h.shot(&dir.join(format!("{name}-bars.png")));
+            lecture(&mut h, true);
+            writing(&mut h);
+            for _ in 0..8 { h.run(vec![]); }
+            h.shot(&dir.join(format!("{name}-writing-playback.png")));
+            let (pid, id) = (h.app.page().id, crate::new_id());
+            h.app.st.audio.recorder = Some((crate::audio::Recorder::silent(&std::env::temp_dir().join(format!("{id}.wav"))), pid, id, crate::now_f() - 754.0));
+            for _ in 0..8 { h.run(vec![]); }
+            h.shot(&dir.join(format!("{name}-writing-recording.png")));
+            let _ = h.app.st.audio.recorder.take();
+            let page = h.app.st.canvas.sheet;
+            eprintln!("WRITING {name}: page {:.1}% of the height (was {:.1}%), {:.1}% of the width", page.height() / hgt * 100.0, before.height() / hgt * 100.0, page.width() / w * 100.0);
+        }
+    }
 }
