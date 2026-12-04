@@ -7,6 +7,16 @@ fn main() -> eframe::Result {
     // files to open ("Open with Leaf Notes" in a file manager, or on the command line): onto the page at start
     let files: Vec<std::path::PathBuf> = args.iter().skip(1).filter(|a| !a.starts_with("--") && shot.as_ref().is_none_or(|s| s.as_os_str() != a.as_str())).map(std::path::PathBuf::from).filter(|p| p.is_file()).collect();
     let _ = leafnotes::OPEN_AT_START.set(files);
+    let opts = match leafnotes::headless::ShotOpts::parse(&args) {
+        Ok(o) => o,
+        Err(e) => { eprintln!("{e}"); std::process::exit(2); }
+    };
+    if let (Some(path), true) = (&shot, opts.headless) {
+        // an exact size / scale / touch layout was asked for: draw it without a window, on any machine
+        let r = std::panic::catch_unwind(|| leafnotes::headless::screenshot(path, 120, &opts)).unwrap_or_else(|_| Err("drawing without a window crashed".into()));
+        if let Err(e) = &r { eprintln!("screenshot failed: {e}"); }
+        std::process::exit(if r.is_ok() { 0 } else { 1 });
+    }
     if let Some(path) = &shot {
         // The window normally draws and saves the picture within a few seconds. A locked or hidden
         // screen gives it no frames at all: then draw the same app without a window instead.
@@ -20,7 +30,7 @@ fn main() -> eframe::Result {
             }
             eprintln!("screenshot: the window got no frames (locked or hidden screen?), drawing it without a window");
             // whatever happens, this thread ends the run: a crash here must not leave it hanging
-            let r = std::panic::catch_unwind(|| leafnotes::headless::screenshot(&path, 120, eframe::egui::vec2(1280.0, 800.0), 1.5))
+            let r = std::panic::catch_unwind(|| leafnotes::headless::screenshot(&path, 120, &opts))
                 .unwrap_or_else(|_| Err("drawing without a window crashed".into()));
             if let Err(e) = &r { eprintln!("screenshot failed: {e}"); }
             std::process::exit(if r.is_ok() { 0 } else { 1 });
