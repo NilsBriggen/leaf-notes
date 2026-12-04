@@ -9,6 +9,10 @@ impl eframe::App for NotesApp {
             if let Some(t) = self.st.canvas.tool_before_erase.take() { self.st.canvas.tool = t; }
         }
         let mut tap = 0;
+        // palm rejection: the winit patch reads these on every touch (Android only; the undo tap below also checks)
+        #[cfg(target_os = "android")]
+        winit::platform::android::set_palm_guard(self.st.p.palm_grace_ms, self.st.canvas.tool != Tool::Type || self.st.p.pen_detect);
+        let grace = self.st.p.palm_grace_ms as f64 / 1000.0;
         ctx.input(|i| {
             let touched = i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. }));
             for e in &i.events {
@@ -25,7 +29,8 @@ impl eframe::App for NotesApp {
                             egui::TouchPhase::End | egui::TouchPhase::Cancel => {
                                 if *phase == egui::TouchPhase::Cancel { cs.gesture.2 = true; }
                                 cs.gesture.3 = cs.gesture.3.min(now);
-                                if cs.fingers.remove(&id.0).is_some() && cs.fingers.is_empty() && !cs.gesture.2 && now - cs.gesture.0 < 0.35 && now - cs.gesture.3 < 0.08 {
+                                // a tap that follows the pen closely is the hand resting, not an undo
+                                if cs.fingers.remove(&id.0).is_some() && cs.fingers.is_empty() && !cs.gesture.2 && now - cs.gesture.0 < 0.35 && now - cs.gesture.3 < 0.08 && now - cs.last_pen_at > grace {
                                     tap = cs.gesture.1;
                                 }
                             }

@@ -2,6 +2,13 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## Unreleased
+
+**Pen & palm rejection (Android)**
+- Your resting hand no longer draws, pans, zooms or undoes: while the S Pen hovers over the screen, touches it, or did so in the last 500 ms, finger and palm touches are ignored, and fingers already down are cancelled. Contacts the system flags as palms, or that are far wider than a fingertip, are ignored too, and a new finger-down waits 40 ms while a pen tool is armed.
+- New setting `Settings ▸ Pen & input ▸ Palm rejection time` (0–1500 ms, default 500; 0 = only while the pen touches).
+- A two-finger tap right after the pen no longer counts as Undo.
+
 ## 0.4.1 — 2026-11-27
 
 A comprehensive UI, drawing, responsiveness, dark-mode, and localization polish pass resolving 33 visual and interaction quirks across desktop and mobile.

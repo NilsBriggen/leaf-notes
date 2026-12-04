@@ -23,6 +23,11 @@ mod safety;
 pub mod headless;
 pub mod i18n;
 mod i18n_table;
+/// The Android palm guard is plain logic; the desktop test build runs its unit tests from here.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../vendor/winit/src/platform_impl/android/palm.rs"]
+mod palm_guard;
 pub(crate) mod state;
 pub(crate) use i18n::tr;
 use state::*;
@@ -154,6 +159,8 @@ pub(crate) struct Prefs {
     pub recent: Vec<u64>,
     pub mic_ok: bool,
     pub pen_detect: bool,
+    /// Palm rejection: milliseconds after the stylus last hovered or touched during which fingers are ignored (0 = only while it touches).
+    pub palm_grace_ms: u32,
     pub lang: String,
     pub seen_version: String,
     pub high_contrast: bool,
@@ -171,7 +178,7 @@ impl Default for Prefs {
             follow_system: false, accent: [15, 118, 110], note_size: 15.0, line: 1.55, serif: true, new_paper: Paper::Plain,
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
-            pen_detect: false, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
+            pen_detect: false, palm_grace_ms: 500, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
         }
     }
 }
