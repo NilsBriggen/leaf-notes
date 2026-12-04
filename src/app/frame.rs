@@ -189,6 +189,8 @@ impl eframe::App for NotesApp {
             // the bars are drawn by us now: dark icons on a light page, light ones on a dark page
             let light = !ui.visuals().dark_mode;
             if self.bars_light != Some(light) { self.bars_light = Some(light); droid::bars_light(light); }
+            // writing mode: the system bars go too (a swipe from the edge shows them for a moment)
+            if self.immersive != Some(self.st.p.writing_mode) { self.immersive = Some(self.st.p.writing_mode); droid::immersive(self.st.p.writing_mode); }
         }
         let [top, bottom, left, right] = self.st.bars;
         let blank = egui::Frame::new().fill(ui.visuals().panel_fill);
@@ -200,8 +202,13 @@ impl eframe::App for NotesApp {
         let narrow = ctx.content_rect().width() < 1000.0;
         if narrow != self.st.nav.narrow {
             self.st.nav.narrow = narrow;
-            self.st.p.show_nav = !narrow;
-            if narrow { self.st.p.show_ai = false; }
+            if self.st.p.writing_mode {
+                // the panels stay hidden; what comes back when writing mode ends follows the new width
+                if self.st.nav.wm_saved.is_some() { self.st.nav.wm_saved = Some((!narrow, false)); }
+            } else {
+                self.st.p.show_nav = !narrow;
+                if narrow { self.st.p.show_ai = false; }
+            }
         }
         let short = ctx.content_rect().height() < 520.0;
         if short != self.st.nav.short {
@@ -238,11 +245,18 @@ impl eframe::App for NotesApp {
         self.take_incoming();
         #[cfg(target_os = "android")]
         { self.st.canvas.typing_kb = self.st.canvas.editing.is_some() && self.st.kb > 0.0; }
-        self.title_bar(ui);
-        self.ribbon(ui);
-        self.status_bar(ui);
-        if self.st.p.show_nav { self.nav(ui); }
-        if self.st.p.show_ai { self.ai_pane(ui); }
+        self.writing_step();
+        self.writing_auto(&ctx);
+        if self.st.p.writing_mode {
+            // no bars; only the messages that need you float over the page
+            self.toasts(ui);
+        } else {
+            self.title_bar(ui);
+            self.ribbon(ui);
+            self.status_bar(ui);
+        }
+        if self.st.p.show_nav && !self.st.p.writing_mode { self.nav(ui); }
+        if self.st.p.show_ai && !self.st.p.writing_mode { self.ai_pane(ui); }
         self.clamp();
         let (nb, sec, pg) = (self.nb, self.sec, self.pg);
         let crumb = format!("{}  ·  {}", self.store.notebooks[nb].name, self.store.notebooks[nb].sections[sec].name);
@@ -311,15 +325,21 @@ impl eframe::App for NotesApp {
             page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
         });
         if !phone_covered { self.ribbon_handle(&ctx, page_area); }
-        // touch layout: the lecture audio is a small pill over the page (the desktop layout has its bar under the title)
-        if self.st.nav.compact && !phone_covered {
+        // touch layout and writing mode: the lecture audio is a small pill over the page (the desktop layout has its bar under the title)
+        let pills = (self.st.nav.compact || self.st.p.writing_mode) && !phone_covered;
+        if pills {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             if let Some(id) = canvas::audio_pill(&ctx, page_area, page, &mut self.st) {
                 if let Some((a, b, c)) = self.locate(id) { self.go_to(a, b, c); }
             }
+            // writing mode hides the title bar's recording timer, so a running recording is a red pill instead
+            let rec = canvas::recording_pill(&ctx, page_area, &mut self.st);
+            if rec.mark { self.mark_moment(); }
+            if rec.stop { self.st.audio.rec_toggle = true; }
         } else {
             self.st.audio.pill_lift = 0.0;
         }
+        self.writing_handle(&ctx, page_area);
         if let Some(t) = self.st.canvas.open_link.take() { self.open_title(&t); }
         self.ribbon_autohide(&ctx);
         if let Some((f, b)) = self.st.canvas.make_card.take() { self.add_card(f, b); }

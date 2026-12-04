@@ -203,6 +203,11 @@ pub fn insets_pull() {
     }
 }
 
+/// Writing mode: hide the system bars too (a swipe from the screen's edge shows them for a moment), or bring them back.
+pub fn immersive(on: bool) {
+    let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("immersive"), jni::jni_sig!("(Z)V"), &[on.into()])?; Ok(()) });
+}
+
 /// The system bars are drawn by the app now (edge to edge): light icons for a dark page, dark ones for a light page.
 pub fn bars_light(light: bool) {
     let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("barsLight"), jni::jni_sig!("(Z)V"), &[light.into()])?; Ok(()) });

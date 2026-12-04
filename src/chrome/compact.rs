@@ -74,6 +74,7 @@ impl NotesApp {
         let acc = accent(ui);
         if icon_btn(ui, "⚙", 17.0, v.weak_text_color()).tip("Settings").clicked() { self.st.modals.toggle_settings(0); }
         if icon_btn(ui, "?", 17.0, v.weak_text_color()).tip("Help").clicked() { self.st.modals.toggle(ActiveModal::Help); }
+        if icon_btn(ui, "⛶", 17.0, v.weak_text_color()).tip("Writing mode: hide every bar and write on the full screen (Esc or the handle at the top brings them back)").clicked() { self.set_writing_mode(true); }
         let ai_on = self.st.p.show_ai;
         let b = egui::Button::new(RichText::new(tr("✦")).size(16.0).color(if ai_on { Color32::WHITE } else { acc }))
             .fill(if ai_on { accent_base() } else { v.extreme_bg_color })
@@ -274,6 +275,7 @@ impl NotesApp {
                 ui.menu_button(tr("⋯  Page actions"), |ui| picked = page_menu(ui, page, &mut self.st, &links));
                 if picked.is_some() { self.st.nav.page_action = picked; ui.close(); }
                 ui.separator();
+                if ui.button(tr("⛶  Writing mode")).tip("Hide every bar and write on the full screen (Esc or the handle at the top brings them back)").clicked() { self.set_writing_mode(true); ui.close(); }
                 if self.st.focus.is_some() {
                     if ui.button(tr("⏱  Stop the timer")).clicked() { self.st.focus = None; ui.close(); }
                 } else if ui.button(tr("⏱  Focus timer: 25 min")).clicked() {
@@ -293,10 +295,15 @@ impl NotesApp {
         });
     }
 
+    /// Whether the status message shows as a toast: always, except that writing mode lets only warnings through.
+    pub(crate) fn status_toast(&self) -> bool {
+        !self.st.status.is_empty() && self.st.status_age < 10.0 && (!self.st.p.writing_mode || self.st.status.starts_with('⚠'))
+    }
+
     /// Messages and running jobs as a pill floating over the bottom of the page (there is no status bar to put them in).
     pub(crate) fn toasts(&mut self, ui: &mut egui::Ui) {
         let now = now_f();
-        let msg = !self.st.status.is_empty() && self.st.status_age < 10.0;
+        let msg = self.status_toast();
         let tap = self.st.canvas.tap_undone.is_some_and(|(at, _)| now - at < 10.0);
         let del = self.st.nav.undo_delete.is_some_and(|t| now - t < 10.0) && !self.store.trash.is_empty();
         let busy = self.st.jobs.ai_busy() || self.st.jobs.transcribe.is_some() || self.st.jobs.bg_busy();

@@ -46,13 +46,15 @@ impl NotesApp {
 
     /// Whether the handle is drawn: not while a stroke is under way and not under a dialog.
     pub(crate) fn ribbon_handle_shown(&self) -> bool {
-        self.ribbon_folded() && self.st.canvas.current.is_none() && self.st.modals.is_empty()
+        self.ribbon_folded() && !self.st.p.writing_mode && self.st.canvas.current.is_none() && self.st.modals.is_empty()
     }
 
     /// Room kept above the page for the handle where the page has its own title row (tablet): the handle hangs in
     /// that gap, so it never covers the title or takes its taps. A phone's title lives in the title bar instead.
     /// Kept whether or not the handle is drawn at that moment, so the page doesn't slide under a stroke or a dialog.
+    /// (Writing mode has the same gap for its own handle.)
     pub(crate) fn ribbon_handle_gap(&self) -> f32 {
+        if self.st.p.writing_mode { return self.writing_gap(); }
         if self.ribbon_folded() && !self.st.nav.phone { HANDLE_GAP } else { 0.0 }
     }
 

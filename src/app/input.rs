@@ -15,6 +15,7 @@ impl NotesApp {
             if self.st.canvas.current.take().is_some() { self.st.canvas.anchor = None; return; }
             if self.st.canvas.editing.take().is_some() { return; }
             if !self.st.canvas.selected.is_empty() { self.st.clear_selection(); return; }
+            if self.st.p.writing_mode { self.set_writing_mode(false); return; }
             if !self.st.nav.search.is_empty() || self.st.nav.tag_filter.is_some() || self.st.nav.search_open {
                 self.st.nav.search.clear();
                 self.st.nav.tag_filter = None;
@@ -76,8 +77,9 @@ impl NotesApp {
         if mf || (!typing && ctx.input_mut(|i| i.consume_key(Modifiers::ALT, Key::ArrowRight))) { self.go_back(false); }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F2)) { self.st.nav.focus_id = Some(egui::Id::unique("page-title")); }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) { self.st.modals.push(ActiveModal::Shortcuts); }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F11)) { self.set_writing_mode(!self.st.p.writing_mode); }
         if !typing && cmd(Key::D) { self.duplicate_page(nb, sec, pg); }
-        if !typing && cmd(Key::B) { self.st.p.show_nav ^= true; self.st.dirty = true; }
+        if !typing && cmd(Key::B) { if self.st.p.writing_mode { self.set_writing_mode(false); } else { self.st.p.show_nav ^= true; } self.st.dirty = true; }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::T)) { self.st.nav.tasks ^= true; if self.st.nav.tasks { self.st.p.show_nav = true; } }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::R)) { self.start_review(); }
         if cmd(Key::Comma) { self.st.modals.open_settings(0); }
@@ -103,6 +105,7 @@ impl NotesApp {
         else if self.st.canvas.capture.is_some() { self.cancel_capture("PDF export cancelled."); }
         else if self.st.modals.handle_escape(lock_busy) || self.st.nav.rename.take().is_some() || self.st.canvas.editing.take().is_some() {}
         else if !self.st.canvas.selected.is_empty() { self.st.clear_selection(); }
+        else if self.st.p.writing_mode { self.set_writing_mode(false); }
         else if self.st.nav.narrow && self.st.p.show_ai { self.st.p.show_ai = false; }
         else if !self.st.nav.search.is_empty() || self.st.nav.tag_filter.is_some() || self.st.nav.search_open {
             self.st.nav.search.clear();

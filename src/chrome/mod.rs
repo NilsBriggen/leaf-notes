@@ -9,6 +9,7 @@ mod ribbon_compact;
 mod search_tasks;
 mod status_bar;
 mod title_bar;
+mod writing;
 
 use crate::*;
 use eframe::egui::{Align, Align2, FontId, Layout, Rect, RichText, Sense};

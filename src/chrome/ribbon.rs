@@ -605,11 +605,9 @@ impl NotesApp {
                 apply_theme(ui.ctx(), self.st.p.dark);
                 self.st.dirty = true;
             }
-            let focus = !self.st.p.show_nav && !self.st.p.show_ai;
-            if rbtn(ui, "⛶", "Focus", focus).tip("Hide the side panels to concentrate on the page").clicked() {
-                self.st.p.show_nav = focus;
-                self.st.p.show_ai = focus;
-                self.st.dirty = true;
+            let writing = self.st.p.writing_mode;
+            if rbtn(ui, "⛶", "Focus", writing).tip("Writing mode: hide every bar and write on the full screen (Esc, F11 or the handle at the top brings them back)").clicked() {
+                self.set_writing_mode(!writing);
             }
             let full_w = ui.ctx().content_rect().width();
             if rbtn(ui, "☰", "Notebooks", self.st.p.show_nav).clicked() {

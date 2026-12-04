@@ -116,6 +116,11 @@ impl NotesApp {
                                 row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
                             }
                             row(ui, "Compact layout on touch screens", "One slim title row and no status bar, so the page gets the room. Off: the full layout with the tab row and the status bar.", |ui| { toggle(ui, &mut p.compact_chrome); });
+                            row_below(ui, "Writing mode by itself", "Hides every bar after you have been writing for a while, so the page fills the screen. The handle at the top of the page (or Esc) brings them back. The ⛶ button starts it any time.", |ui| {
+                                for (secs, name) in [(0u32, "Never"), (30, "After 30 seconds"), (60, "After 1 minute"), (120, "After 2 minutes"), (300, "After 5 minutes")] {
+                                    ui.selectable_value(&mut p.writing_auto_secs, secs, tr(name));
+                                }
+                            });
                         }
                         1 => {
                             heading(ui, "Pen & input");

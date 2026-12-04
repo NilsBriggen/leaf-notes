@@ -8,7 +8,7 @@ mod ink;
 mod popup;
 
 pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
-pub(crate) use audio_pill::audio_pill;
+pub(crate) use audio_pill::{audio_pill, recording_pill};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
 pub(crate) use ink::{
@@ -163,7 +163,7 @@ pub(crate) fn page_view(
             let head_top = ui.cursor().top();
             // Phone layout: the title lives in the title bar (and the page actions in its menu), so no header here.
             let head = !(st.canvas.typing_kb && page.kind == PageKind::Notes) && !st.nav.phone;
-            if head && !(st.nav.compact && page.kind != PageKind::Locked) {
+            if head && !((st.nav.compact || st.p.writing_mode) && page.kind != PageKind::Locked) {
                 ui.horizontal_wrapped(|ui| {
                     if !touch {
                         if !st.nav.nav_back.is_empty()
@@ -265,7 +265,7 @@ pub(crate) fn page_view(
                             action = Some(PageAction::ToggleFav);
                         }
                         egui::Popup::menu(&m).show(|ui| {
-                            let more: &[(String, (usize, usize, usize))] = if st.nav.compact { backlinks } else { &[] };
+                            let more: &[(String, (usize, usize, usize))] = if st.nav.compact || st.p.writing_mode { backlinks } else { &[] };
                             if let Some(a) = page_menu(ui, page, st, more) { action = Some(a); }
                         });
                     });
@@ -279,7 +279,7 @@ pub(crate) fn page_view(
                 return;
             }
             audio_bar(ui, page, st);
-            ui.add_space(if st.nav.compact { 2.0 } else { 6.0 });
+            ui.add_space(if st.nav.compact || st.p.writing_mode { 2.0 } else { 6.0 });
             let (y, full) = (ui.cursor().top(), ui.max_rect());
             ui.painter().hline((full.left() - ml as f32)..=(full.right() + 12.0), y, EStroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
             ui.add_space(1.0);

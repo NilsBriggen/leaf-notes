@@ -185,6 +185,10 @@ pub(crate) struct Prefs {
     pub compact_chrome: bool,
     /// Compact chrome: the toolbar folds away after the first stroke or keystroke (the handle or the tab chip brings it back).
     pub ribbon_autohide: bool,
+    /// Writing mode: every bar is hidden and the page fills the screen (a handle at the top brings them back).
+    pub writing_mode: bool,
+    /// Writing mode starts by itself after this many seconds of writing (0 = never).
+    pub writing_auto_secs: u32,
 }
 
 impl Default for Prefs {
@@ -199,6 +203,7 @@ impl Default for Prefs {
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
             pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true, compact_chrome: true, ribbon_autohide: true,
+            writing_mode: false, writing_auto_secs: 0,
         }
     }
 }
@@ -237,6 +242,9 @@ pub struct NotesApp {
     /// Android: the system bars were last drawn for a light (true) or dark app theme.
     #[cfg(target_os = "android")]
     bars_light: Option<bool>,
+    /// Android: the system bars were last hidden (true) or shown (writing mode).
+    #[cfg(target_os = "android")]
+    immersive: Option<bool>,
 }
 
 /// Set by the window-less drawing (`headless`): use only the fonts built into egui, never the machine's, so a
@@ -483,6 +491,7 @@ impl NotesApp {
             #[cfg(target_os = "android")] kb: softkb::Ctl::default(),
             #[cfg(target_os = "android")] ime: ime::Bridge::default(),
             #[cfg(target_os = "android")] bars_light: None,
+            #[cfg(target_os = "android")] immersive: None,
         };
         app.clamp();
         app.st.dirty = app.st.persist;
