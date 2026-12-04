@@ -103,14 +103,17 @@ Your AI key, WebDAV password and Google sign-in are kept in the system keyring: 
 
 ```
 src/main.rs      start-up and --screenshot
-src/lib.rs       the app: state, saving, AI jobs, recording, sync glue
+src/lib.rs       the app struct and start-up
+src/app/         NotesApp behaviour by topic: pages, import, export, undo, save (+ sync glue),
+                 input, assistant (AI jobs), study, recording, frame (the eframe loop)
 src/chrome.rs    title bar, toolbar tabs, side panels, dialogs
 src/settings.rs  the Settings window
 src/canvas.rs    the page: paper, notes, ink, deck editor
 src/model.rs     notebooks, pages, notes, flashcards, saving
 src/rich.rs      text formatting      src/math.rs   LaTeX rendering
 src/hw.rs        offline handwriting recognition (models in assets/)
-src/sync.rs      sync and merging     src/ai.rs     AI providers
+src/sync/        sync: settings, url, merge, run, remote_{folder,dav,drive} behind a
+                 Remote trait, oauth (Google sign-in)     src/ai.rs     AI providers
 src/audio.rs     recording/playback   src/export.rs PDF export
 src/storage.rs   files on disk, page history     src/vault.rs, locks.rs  locked sections
 src/safety.rs    restore, import, conflict compare   src/index.rs  search in ink and PDFs
