@@ -45,7 +45,7 @@ differently from the recorded sequence: capture it (section 5).
 | P-05 | Lift the pen away from the screen, wait longer than the grace time, then pan with one finger. | Pan works again (no permanent block). Wait 3 s with the pen parked at hover height without moving: fingers must work again after 2 s even if the hover is stuck. | `palm_then_pen`, `stale_hover` | | | n.a. |
 | P-06 | Put a whole fist / flat hand on the screen with no pen anywhere. | Nothing happens (large contact is a palm). Note the `touch_major` shown or measured. Threshold: 110 dp, about 220 px at density 2.0. A normal fingertip must stay below it. | `large_contact`, `palm_tool_type` | | | |
 | P-07 | Normal fingertip taps, drags, two-finger pinch, with no pen near. | All work as before the palm guard. | `two_finger_tap` | n.a. | n.a. | |
-| P-08 | Two-finger tap (undo) and three-finger tap (redo) with no pen near. | Undo / redo fire. | `two_finger_tap` | | | |
+| P-08 | Setting "Tap to undo and redo" on, no pen near: two fingers land together on the page (undo), then three (redo). Negative: same taps over a dialog/menu, or while editing a text field. | Undo / redo fire on the page only; nothing fires over a dialog or while typing. | `two_finger_tap` | | | |
 | P-09 | Write, lift, then within 500 ms tap with two fingers. | No undo fires. | `two_finger_tap_after_pen` | | | n.a. |
 | P-10 | Pen tool armed: tap quickly with one finger on a note link / button. | The tap still works (a 40 ms hold must not swallow quick taps). Pan with one finger starts without noticeable lag. | `armed_quick_tap`, `two_finger_tap_pen_armed` | | | |
 | P-11 | Settings: drag the grace slider to 0, then repeat P-04. Put it back to 500 ms afterwards. | At 0 the hand is no longer ignored after the lift (guard off), but a hand on the glass while the pen touches is still ignored. | `grace_off` | | | n.a. |
@@ -82,9 +82,9 @@ Manual extras on the Tab S11, in addition to the script:
 |---|---|---|---|
 | I-01 | Tap a text block, type with Samsung Keyboard, then with Gboard (if installed). | Keyboard appears, text lands in the block, no doubled or dropped characters, autocorrect / suggestion strip commits correctly. | |
 | I-02 | Keyboard open: rotate, split-screen, floating keyboard. | Layout re-fits, caret stays visible, no restart. | |
-| I-03 | Copy text in another app, tap a text block in Leaf Notes, use the keyboard's clipboard chip or long-press paste. | Text is pasted. (Known failing, see Known issues.) | |
-| I-04 | Select text in Leaf Notes, copy, paste into another app. | Text arrives. (Known failing, see Known issues.) | |
-| I-05 | Hardware keyboard (Book Cover): Ctrl+Z, Ctrl+C, Ctrl+V, Ctrl+K, Shift+arrows. | Act as shortcuts. (Known failing, see Known issues.) | |
+| I-03 | Copy text in another app, tap a text block in Leaf Notes, use the keyboard's clipboard chip or long-press paste. | Text is pasted (clipboard bridge, t_ab2c2c37 / PR #7; a failure is a regression). | |
+| I-04 | Select text in Leaf Notes, copy, paste into another app. | Text arrives (clipboard bridge, t_ab2c2c37 / PR #7; a failure is a regression). | |
+| I-05 | Hardware keyboard (Book Cover): Ctrl+Z, Ctrl+C, Ctrl+V, Ctrl+K, Shift+arrows. | Act as shortcuts. (Known failing until `t_ef443f80`, see Known issues.) | |
 | I-06 | Share text and a picture from another app into Leaf Notes. | Arrives as a new note / on the page; app stays usable. | |
 | I-07 | S Pen handwriting-to-text field (Samsung "Scribble") if offered over text fields. | Note behaviour; not a pass/fail until a card covers it. | |
 
@@ -97,10 +97,14 @@ Manual extras on the Tab S11, in addition to the script:
 ## 6. Known issues found while writing this protocol
 
 * Hardware-keyboard modifiers never reach the app on Android (winit emits no `ModifiersChanged`): Kanban `t_ef443f80`.
-* No Android system clipboard bridge, paste in / copy out of text fields does not work: Kanban `t_7c6160d0`.
+* Ctrl+V and every other chord depend on that modifier bug, so they stay known-failing until `t_ef443f80` lands.
+  Script step 07 and I-05 are expected to fail until then.
 
-Both were reproduced on an API 34 emulator with the installed build 0.3.2 and confirmed in the source of main; the
-Tab S11 run should confirm them on 0.4.x.
+The modifier bug was reproduced on an API 34 emulator with the installed build 0.3.2 and confirmed in the source of
+main; the Tab S11 run should confirm it on 0.4.x.
+
+Fixed, kept as regression checks: the missing Android system clipboard bridge (`t_ab2c2c37`, PR #7, duplicate
+`t_7c6160d0`). `KEYCODE_PASTE` (script step 06), I-03 and I-04 must now pass.
 
 ## 7. Result template (paste into the Kanban card)
 

@@ -121,12 +121,12 @@ $ADB shell input tap "$TX" "$TY"; wait_ime true >/dev/null; sleep 1
 $ADB shell input keyevent KEYCODE_PASTE
 sleep 1
 shot 06-paste-key
-look "KEYCODE_PASTE put '$SEED' into the field. BUG if the field is still empty: the app has no bridge to Android's clipboard"
+look "KEYCODE_PASTE put '$SEED' into the field. BUG if the field is still empty: clipboard bridge regressed (t_ab2c2c37)"
 $ADB shell input keyevent KEYCODE_DEL
 combo KEYCODE_CTRL_LEFT KEYCODE_V
 sleep 1
 shot 07-paste-ctrl-v
-look "Ctrl+V put '$SEED' into the field. BUG if it shows a literal 'v' or nothing"
+look "Ctrl+V put '$SEED' into the field. Known failing until t_ef443f80 (modifiers never reach the app): a literal 'v' or nothing is expected for now"
 
 # ---- 5. keyboard state survives a rotation (the activity must not restart) ----------------------------
 if [ "$ROTATE" = 1 ]; then
