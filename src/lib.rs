@@ -24,6 +24,11 @@ mod clip;
 // the keyboard bridge: the JNI glue is Android-only, the translation is tested everywhere
 #[cfg(any(target_os = "android", test))]
 mod ime;
+// window insets and the soft keyboard as Android reports them, and when to show/hide it: the JNI glue is Android-only, the logic is tested everywhere
+#[cfg(any(target_os = "android", test))]
+mod insets;
+#[cfg(any(target_os = "android", test))]
+mod softkb;
 mod safety;
 pub mod headless;
 pub mod i18n;
@@ -221,16 +226,15 @@ pub struct NotesApp {
     shot_done: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(target_os = "android")]
     android: Option<android_activity::AndroidApp>,
+    /// Android: when to show and hide the soft keyboard (focus changes, see softkb.rs).
     #[cfg(target_os = "android")]
-    keyboard_shown: bool,
-    /// Android: what the soft keyboard is editing (the focused field, and whether it is a secret), and its composition state.
-    #[cfg(target_os = "android")]
-    ime_field: (Option<egui::Id>, bool),
+    kb: softkb::Ctl,
+    /// Android: the keyboard's composition state.
     #[cfg(target_os = "android")]
     ime: ime::Bridge,
-    /// Android: frames a freshly focused field has been given to say what kind of field it is.
+    /// Android: the system bars were last drawn for a light (true) or dark app theme.
     #[cfg(target_os = "android")]
-    ime_wait: u8,
+    bars_light: Option<bool>,
 }
 
 /// Set by the window-less drawing (`headless`): use only the fonts built into egui, never the machine's, so a
@@ -465,9 +469,8 @@ impl NotesApp {
             full_at: 0.0,
             instance: instance.ok().flatten(),
             bars: [0.0; 4],
-            bars_at: -10.0,
+            kb: 0.0,
             picking_since: -1e9,
-            kb_idle_since: None,
             opened_args: false,
             theme_dirty: false,
             persist: persist && store_ok,
@@ -475,10 +478,9 @@ impl NotesApp {
         let mut app = NotesApp {
             store, st, nb, sec, pg, screenshot, frames: 0, shot_requested: false, shot_done: Default::default(),
             #[cfg(target_os = "android")] android: None,
-            #[cfg(target_os = "android")] keyboard_shown: false,
-            #[cfg(target_os = "android")] ime_field: (None, false),
+            #[cfg(target_os = "android")] kb: softkb::Ctl::default(),
             #[cfg(target_os = "android")] ime: ime::Bridge::default(),
-            #[cfg(target_os = "android")] ime_wait: 0,
+            #[cfg(target_os = "android")] bars_light: None,
         };
         app.clamp();
         app.st.dirty = app.st.persist;
@@ -530,22 +532,4 @@ fn android_main(app: android_activity::AndroidApp) {
     }));
     ANDROID_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
     audio::clear_activity();
-}
-
-#[cfg(target_os = "android")]
-fn system_bars() -> Option<[i32; 4]> {
-    use jni::{objects::{JIntArray, JObject}, strings::JNIString, Env};
-    fn ask(env: &mut Env<'_>, act: &JObject<'_>) -> jni::errors::Result<Option<[i32; 4]>> {
-        let obj = env.call_method(act, JNIString::new("getSystemBarInsets"), jni::jni_sig!("()[I"), &[])?.l()?;
-        if obj.is_null() { return Ok(None); }
-        let arr = env.cast_local::<JIntArray>(obj)?;
-        let mut v = [0i32; 4];
-        arr.get_region(env, 0, &mut v)?;
-        Ok(Some(v))
-    }
-    audio::with_activity(|env, act| {
-        let r = ask(env, &act);
-        if r.is_err() { let _ = env.exception_clear(); }
-        r
-    }).ok().flatten()
 }

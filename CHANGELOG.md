@@ -9,6 +9,11 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - New setting `Settings ▸ Pen & input ▸ Palm rejection time` (0–1500 ms, default 500; 0 = only while the pen touches).
 - A two-finger tap right after the pen no longer counts as Undo.
 
+**Keyboard and window insets (Android)**
+- The app now draws edge to edge and gets the status bar, navigation bar, display cutout and keyboard sizes pushed by Android the moment they change, instead of asking every 0.3–1 s. The page re-fits in the same frame the keyboard opens; a keyboard that floats takes no room, and a short or split keyboard is recognised too (there is no 150 dp rule any more).
+- The keyboard is shown when a text field gets focus and hidden shortly after the last one loses it. Tapping from one field to the next, or into the field you are already typing in, no longer makes it flicker; tapping the field again after pressing Back brings it back.
+- Settings fields keep their focus when the layout around them changes.
+
 ## 0.4.1 — 2026-11-27
 
 A comprehensive UI, drawing, responsiveness, dark-mode, and localization polish pass resolving 33 visual and interaction quirks across desktop and mobile.

@@ -172,3 +172,38 @@ pub fn ime_take() -> String {
         string(env, o)
     }).unwrap_or_default()
 }
+
+// ---- window insets (LeafActivity listens for them and pushes every change; see insets.rs) ----
+
+/// Called by `LeafActivity` (Java, UI thread) whenever the window insets change: system bars + display cutout
+/// (top, bottom, left, right), the keyboard's height, and whether the system says a keyboard is showing.
+/// Wakes the app, so the next frame already lays out with them.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_leafnotes_app_ImeView_nativeInsets(
+    _env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void, top: i32, bottom: i32, left: i32, right: i32, ime: i32, ime_visible: u8,
+) {
+    let i = crate::insets::Insets { top, bottom, left, right, ime, ime_visible: ime_visible != 0 };
+    if crate::insets::push(i) {
+        if let Some(c) = IME_WAKE.lock().ok().and_then(|c| c.clone()) { c.request_repaint(); }
+    }
+}
+
+/// Ask once for the insets known so far: the first frame can come before the first push.
+pub fn insets_pull() {
+    let v = with_activity(|env, act| {
+        let o = env.call_method(&act, JNIString::new("getInsets"), jni::jni_sig!("()[I"), &[])?.l()?;
+        if o.is_null() { return Ok(None); }
+        let arr = env.cast_local::<jni::objects::JIntArray>(o)?;
+        let mut v = [0i32; 6];
+        arr.get_region(env, 0, &mut v)?;
+        Ok(Some(v))
+    });
+    if let Ok(Some([top, bottom, left, right, ime, vis])) = v {
+        crate::insets::push(crate::insets::Insets { top, bottom, left, right, ime, ime_visible: vis != 0 });
+    }
+}
+
+/// The system bars are drawn by the app now (edge to edge): light icons for a dark page, dark ones for a light page.
+pub fn bars_light(light: bool) {
+    let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("barsLight"), jni::jni_sig!("(Z)V"), &[light.into()])?; Ok(()) });
+}

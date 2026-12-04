@@ -87,6 +87,9 @@ Manual extras on the Tab S11, in addition to the script:
 | I-05 | Hardware keyboard (Book Cover): Ctrl+Z, Ctrl+C, Ctrl+V, Ctrl+K, Shift+arrows. | Act as shortcuts. (Known failing until `t_ef443f80`, see Known issues.) | |
 | I-06 | Share text and a picture from another app into Leaf Notes. | Arrives as a new note / on the page; app stays usable. | |
 | I-07 | S Pen handwriting-to-text field (Samsung "Scribble") if offered over text fields. | Note behaviour; not a pass/fail until a card covers it. | |
+| I-08 | Settings ▸ AI (or Sync ▸ WebDAV): tap Server address, then Model, then API key, then back to Server address, quickly. | The keyboard stays up the whole time (no hide/show flicker); each field keeps focus when the page re-fits. | |
+| I-09 | Open the keyboard in a note, press Back (keyboard goes), tap the same text again. Repeat with the keyboard floating and with a split keyboard (Samsung/Gboard settings). | Back hides it and nothing brings it back by itself; the next tap shows it once. Layout re-fits in the same frame the keyboard opens; a floating keyboard leaves the layout alone. | |
+| I-10 | Dark and light app theme, portrait and landscape, with a camera cutout / 3-button navigation if available. | Status and navigation bar icons are readable on both themes, nothing is hidden under a bar or the cutout, content draws edge to edge. | |
 
 ## 5. Capturing a real sequence for a new fixture
 

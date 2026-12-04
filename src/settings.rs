@@ -179,14 +179,14 @@ impl NotesApp {
                                         ui.radio_value(&mut a.provider, ai::Provider::OpenAiCompatible, tr("OpenAI-compatible"));
                                     });
                                     ui.label(RichText::new(tr("Server address")).size(12.5).weak());
-                                    ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(f32::INFINITY));
+                                    ui.add(text_field("ai-url", &mut a.base_url).desired_width(f32::INFINITY));
                                     ui.label(RichText::new(tr("API key")).size(12.5).weak());
                                     key_field(ui, a, f32::INFINITY);
                                     ui.label(RichText::new(tr("Model")).size(12.5).weak());
-                                    ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(f32::INFINITY));
+                                    ui.add(text_field("ai-model", &mut a.model).desired_width(f32::INFINITY));
                                     if a.provider == ai::Provider::OpenAiCompatible {
                                         ui.label(RichText::new(tr("Speech to text")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut a.transcribe_model).desired_width(f32::INFINITY)).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)");
+                                        ui.add(text_field("ai-stt-model", &mut a.transcribe_model).desired_width(f32::INFINITY)).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)");
                                     }
                                 } else {
                                     egui::Grid::new("ai_grid").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
@@ -196,11 +196,11 @@ impl NotesApp {
                                             ui.radio_value(&mut a.provider, ai::Provider::OpenAiCompatible, tr("OpenAI-compatible"));
                                         });
                                         ui.end_row();
-                                        ui.label(tr("Server address")); ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(ui.available_width().min(300.0))); ui.end_row();
+                                        ui.label(tr("Server address")); ui.add(text_field("ai-url", &mut a.base_url).desired_width(ui.available_width().min(300.0))); ui.end_row();
                                         ui.label(tr("API key")); key_field(ui, a, ui.available_width().min(300.0)); ui.end_row();
-                                        ui.label(tr("Model")); ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(ui.available_width().min(300.0))); ui.end_row();
+                                        ui.label(tr("Model")); ui.add(text_field("ai-model", &mut a.model).desired_width(ui.available_width().min(300.0))); ui.end_row();
                                         if a.provider == ai::Provider::OpenAiCompatible {
-                                            ui.label(tr("Speech to text")); ui.add(egui::TextEdit::singleline(&mut a.transcribe_model).desired_width(ui.available_width().min(300.0))).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)"); ui.end_row();
+                                            ui.label(tr("Speech to text")); ui.add(text_field("ai-stt-model", &mut a.transcribe_model).desired_width(ui.available_width().min(300.0))).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)"); ui.end_row();
                                         }
                                     });
                                 }
@@ -214,7 +214,7 @@ impl NotesApp {
                             }
                             ui.label(RichText::new(tf!("Your key is kept in {place}.", place = crate::keys::place())).size(11.5).weak());
                             row_below(ui, "Your own prompts", "One per line; each becomes a button in the assistant (e.g. “Make 5 exam questions from this page”).", |ui| {
-                                ui.add(egui::TextEdit::multiline(&mut p.prompts).desired_rows(3).desired_width(f32::INFINITY));
+                                ui.add(egui::TextEdit::multiline(&mut p.prompts).id(field_id("ai-prompts")).desired_rows(3).desired_width(f32::INFINITY));
                             });
                             row(ui, "Use this AI for handwriting", "Off: the built-in recognizer reads handwriting offline. On: sent to your AI (better for cursive; needs a model that reads images).", |ui| { toggle(ui, &mut p.ink_ai); });
                             ui.horizontal_wrapped(|ui| {
@@ -242,7 +242,7 @@ impl NotesApp {
                             });
                             match s.via {
                                 sync::Via::Folder => row_below(ui, "Folder", "A folder that Dropbox, OneDrive, Google Drive, iCloud or Syncthing keeps in sync. Leaf Notes puts a LeafNotes folder inside it.", |ui| {
-                                    ui.add(egui::TextEdit::singleline(&mut s.folder).hint_text(tr("e.g. /home/you/Dropbox")).desired_width(ui.available_width().min(320.0)));
+                                    ui.add(text_field("sync-folder", &mut s.folder).hint_text(tr("e.g. /home/you/Dropbox")).desired_width(ui.available_width().min(320.0)));
                                     #[cfg(not(target_os = "android"))]
                                     if ui.button(tr("Choose…")).clicked() { if let Some(d) = rfd::FileDialog::new().pick_folder() { s.folder = d.display().to_string(); } }
                                 }),
@@ -250,16 +250,16 @@ impl NotesApp {
                                     ui.label(RichText::new(tr("Works with Nextcloud, ownCloud, Koofr, Box and most NAS boxes. Nextcloud: https://your-cloud/remote.php/dav/files/USERNAME/ with an app password (Settings ▸ Security).")).size(12.0).weak());
                                     if ui.available_width() < 360.0 {
                                         ui.label(RichText::new(tr("Server address")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut s.url).hint_text(tr("https://")).desired_width(f32::INFINITY));
+                                        ui.add(text_field("dav-url", &mut s.url).hint_text(tr("https://")).desired_width(f32::INFINITY));
                                         ui.label(RichText::new(tr("User name")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut s.user).desired_width(f32::INFINITY));
+                                        ui.add(text_field("dav-user", &mut s.user).desired_width(f32::INFINITY));
                                         ui.label(RichText::new(tr("Password")).size(12.5).weak());
-                                        crate::clip::field(ui, &mut s.password, true, None, f32::INFINITY);
+                                        crate::clip::field(ui, field_id("dav-password"), &mut s.password, true, None, f32::INFINITY);
                                     } else {
                                         egui::Grid::new("dav_grid").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
-                                            ui.label(tr("Server address")); ui.add(egui::TextEdit::singleline(&mut s.url).hint_text(tr("https://")).desired_width(ui.available_width().min(320.0))); ui.end_row();
-                                            ui.label(tr("User name")); ui.add(egui::TextEdit::singleline(&mut s.user).desired_width(ui.available_width().min(320.0))); ui.end_row();
-                                            ui.label(tr("Password")); crate::clip::field(ui, &mut s.password, true, None, ui.available_width().min(320.0)); ui.end_row();
+                                            ui.label(tr("Server address")); ui.add(text_field("dav-url", &mut s.url).hint_text(tr("https://")).desired_width(ui.available_width().min(320.0))); ui.end_row();
+                                            ui.label(tr("User name")); ui.add(text_field("dav-user", &mut s.user).desired_width(ui.available_width().min(320.0))); ui.end_row();
+                                            ui.label(tr("Password")); crate::clip::field(ui, field_id("dav-password"), &mut s.password, true, None, ui.available_width().min(320.0)); ui.end_row();
                                         });
                                     }
                                     if sync::is_unencrypted_lan_url(&s.url) || s.allow_lan_http {
@@ -288,7 +288,7 @@ impl NotesApp {
                                                 });
                                                 ui.label(RichText::new(tr("Browser stuck on a page that won't load after signing in? Copy its address and paste it here:")).size(12.0).weak());
                                                 ui.horizontal_wrapped(|ui| {
-                                                    let field = crate::clip::field(ui, &mut self.st.sync_st.google_paste, false, Some("http://127.0.0.1:…".to_string()), ui.available_width().min(320.0));
+                                                    let field = crate::clip::field(ui, field_id("google-paste"), &mut self.st.sync_st.google_paste, false, Some("http://127.0.0.1:…".to_string()), ui.available_width().min(320.0));
                                                     let go = ui.button(tr("Finish")).clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                                                     if go && !self.st.sync_st.google_paste.trim().is_empty() {
                                                         if self.st.sync_st.google_paste.contains("code=") {
@@ -529,10 +529,17 @@ fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32) {
             return;
         };
         let mut key = a.keys.get(&host).cloned().unwrap_or_default();
-        if crate::clip::field(ui, &mut key, true, Some(tr("paste your key").to_string()), width).changed() {
+        if crate::clip::field(ui, field_id("ai-key"), &mut key, true, Some(tr("paste your key").to_string()), width).changed() {
             a.set_key(&host, key.clone());
         }
         let note = if key.trim().is_empty() && a.local() { tr("No key needed for a server on this computer or home network.").to_string() } else { tf!("Key is sent to {host}", host = host) };
         ui.label(RichText::new(note).size(11.5).weak());
     });
 }
+
+/// The id of a settings text field is its name, not its place in the layout. egui numbers widgets by how many came before
+/// them, so a field whose neighbours change (a warning appearing above it, the phone and the wide layout switching, a
+/// section opening) would otherwise become a different widget, lose focus, and take the soft keyboard down with it.
+fn field_id(name: &str) -> egui::Id { egui::Id::unique(("settings-field", name)) }
+
+fn text_field<'a>(name: &str, text: &'a mut String) -> egui::TextEdit<'a> { egui::TextEdit::singleline(text).id(field_id(name)) }

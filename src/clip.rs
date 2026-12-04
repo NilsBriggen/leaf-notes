@@ -85,19 +85,19 @@ impl egui::Plugin for Bridge {
 
 /// A text field; on Android with a Paste button beside it, since a phone has no Ctrl+V.
 /// The pasted text is trimmed (copied keys often carry a line break). `width` is as for `TextEdit::desired_width`.
-pub(crate) fn field(ui: &mut egui::Ui, text: &mut String, password: bool, hint: Option<String>, width: f32) -> egui::Response {
-    fn edit<'t>(text: &'t mut String, password: bool, hint: &Option<String>, width: f32) -> egui::TextEdit<'t> {
-        let mut e = egui::TextEdit::singleline(text).password(password).desired_width(width);
+pub(crate) fn field(ui: &mut egui::Ui, id: egui::Id, text: &mut String, password: bool, hint: Option<String>, width: f32) -> egui::Response {
+    fn edit<'t>(id: egui::Id, text: &'t mut String, password: bool, hint: &Option<String>, width: f32) -> egui::TextEdit<'t> {
+        let mut e = egui::TextEdit::singleline(text).id(id).password(password).desired_width(width);
         if let Some(h) = hint { e = e.hint_text(h.clone()); }
         e
     }
     #[cfg(not(target_os = "android"))]
-    { ui.add(edit(text, password, &hint, width)) }
+    { ui.add(edit(id, text, password, &hint, width)) }
     #[cfg(target_os = "android")]
     {
         ui.horizontal(|ui| {
             let button_w = 76.0;
-            let mut r = ui.add(edit(text, password, &hint, (width.min(ui.available_width()) - button_w).max(80.0)));
+            let mut r = ui.add(edit(id, text, password, &hint, (width.min(ui.available_width()) - button_w).max(80.0)));
             if ui.button(crate::tr("Paste")).clicked() {
                 if let Some(t) = get_text().filter(|t| !t.trim().is_empty()) {
                     *text = t.trim().to_string();

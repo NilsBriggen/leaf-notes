@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -18,9 +19,13 @@ import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.view.DisplayCutout;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.Toast;
 
 import java.io.File;
@@ -76,6 +81,7 @@ public class LeafActivity extends NativeActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        edgeToEdge();
         // the keyboard talks to this view (see ImeView); it is invisible and only takes focus while a text field is edited
         ime = new ImeView(this);
         addContentView(ime, new ViewGroup.LayoutParams(1, 1));
@@ -233,22 +239,94 @@ public class LeafActivity extends NativeActivity {
         }
     }
 
-    /** System bar + IME + display cutout insets as [top, bottom, left, right] in pixels. */
+    // ---- edge-to-edge drawing and window insets ----
+    // The window is drawn under the system bars, the cutout and the keyboard. Every change of the insets is pushed to the
+    // Rust side (src/insets.rs), which wakes the app: the next frame lays out with it. Nothing is polled on the native side.
+
+    /** The latest insets as {top, bottom, left, right, ime, imeVisible (0/1)}; null until the system has dispatched any.
+     *  top..right: system bars + display cutout (not the keyboard); ime: how far the keyboard reaches up from the bottom edge
+     *  (0 for a floating keyboard, which takes no room). */
+    private volatile int[] lastInsets;
+    /** Android 8 to 10: the system UI flags in force (layout flags + light bars). */
+    private int sysUi;
+
     @SuppressWarnings("deprecation")
-    public int[] getSystemBarInsets() {
-        View decor = getWindow() == null ? null : getWindow().getDecorView();
-        WindowInsets wi = decor == null ? null : decor.getRootWindowInsets();
-        if (wi == null) return new int[]{0, 0, 0, 0};
-        if (Build.VERSION.SDK_INT >= 30) {
-            Insets ins = wi.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
-            return new int[]{ins.top, ins.bottom, ins.left, ins.right};
+    private void edgeToEdge() {
+        final Window w = getWindow();
+        // The keyboard is an inset, not a reason to move the window around. (Before Android 11 this is also what makes the
+        // system count the keyboard in the window insets at all: the fallback when WindowInsets.Type.ime() isn't there.)
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) { w.setStatusBarContrastEnforced(false); w.setNavigationBarContrastEnforced(false); }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
         }
-        return new int[]{
-            wi.getSystemWindowInsetTop(),
-            wi.getSystemWindowInsetBottom(),
-            wi.getSystemWindowInsetLeft(),
-            wi.getSystemWindowInsetRight()
-        };
+        View decor = w.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+        else decor.setSystemUiVisibility(sysUi = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets wi) {
+                pushInsets(wi);
+                return wi; // not consumed, and not applied as padding: the app draws under the bars itself
+            }
+        });
+        decor.requestApplyInsets();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int[] computeInsets(WindowInsets wi) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets bars = wi.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets ime = wi.getInsets(WindowInsets.Type.ime());
+            return new int[]{bars.top, bars.bottom, bars.left, bars.right, ime.bottom, wi.isVisible(WindowInsets.Type.ime()) ? 1 : 0};
+        }
+        // Android 8 to 10: with adjustResize the keyboard is part of the system window insets but not of the stable ones
+        int top = wi.getSystemWindowInsetTop(), left = wi.getSystemWindowInsetLeft(), right = wi.getSystemWindowInsetRight();
+        int bottom = wi.getStableInsetBottom(), ime = Math.max(0, wi.getSystemWindowInsetBottom() - wi.getStableInsetBottom());
+        if (Build.VERSION.SDK_INT >= 28) {
+            DisplayCutout dc = wi.getDisplayCutout();
+            if (dc != null) {
+                top = Math.max(top, dc.getSafeInsetTop()); bottom = Math.max(bottom, dc.getSafeInsetBottom());
+                left = Math.max(left, dc.getSafeInsetLeft()); right = Math.max(right, dc.getSafeInsetRight());
+            }
+        }
+        return new int[]{top, bottom, left, right, ime, ime > 0 ? 1 : 0};
+    }
+
+    private void pushInsets(WindowInsets wi) {
+        int[] v = computeInsets(wi);
+        lastInsets = v;
+        try { ImeView.nativeInsets(v[0], v[1], v[2], v[3], v[4], v[5] != 0); }
+        catch (UnsatisfiedLinkError e) { /* the Rust library isn't up yet: it asks once with getInsets() */ }
+    }
+
+    /** The latest insets (see lastInsets), or null before the system has dispatched any. */
+    public int[] getInsets() { return lastInsets; }
+
+    /** The app draws the bars' background: dark icons for a light page, light icons for a dark page. */
+    @SuppressWarnings("deprecation")
+    public void barsLight(final boolean light) {
+        runOnUiThread(new Runnable() { public void run() {
+            View decor = getWindow().getDecorView();
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController c = decor.getWindowInsetsController();
+                int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                if (c != null) c.setSystemBarsAppearance(light ? both : 0, both);
+                return;
+            }
+            int flags = (Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0) | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            sysUi = light ? (sysUi | flags) : (sysUi & ~flags);
+            decor.setSystemUiVisibility(sysUi);
+        }});
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        View decor = getWindow().getDecorView();
+        if (decor != null) decor.requestApplyInsets(); // whatever changed while the app was away is dispatched (and pushed) again
     }
 
     /** A copy of the file in Downloads/Leaf Notes, which other apps may read (null if that failed).

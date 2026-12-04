@@ -35,6 +35,8 @@ public class ImeView extends View {
      *  by itself, which doesn't register it for JNI name lookup, so ask the class loader as well (the same
      *  library, already loaded: this only registers it). */
     private static native void nativeWake();
+    /** The window insets changed (see LeafActivity.pushInsets); implemented in src/droid.rs. */
+    static native void nativeInsets(int top, int bottom, int left, int right, int ime, boolean imeVisible);
     static { System.loadLibrary("leafnotes"); }
 
     /** The mirror starts with this, so a keyboard doesn't capitalise the first letter typed into the
