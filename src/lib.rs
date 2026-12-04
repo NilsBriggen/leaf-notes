@@ -14,6 +14,7 @@ pub mod storage;
 pub mod index;
 pub mod vault;
 mod locks;
+mod pointers;
 mod welcome;
 mod transcribe;
 mod updates;

@@ -2,6 +2,11 @@
 use crate::*;
 
 impl eframe::App for NotesApp {
+    /// Fingers are hidden from egui while a stylus is down, so a second contact can't cut the stroke.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.st.canvas.pointers.filter(raw);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.st.canvas.frame_force = None;
@@ -48,8 +53,8 @@ impl eframe::App for NotesApp {
                             }
                         }
                         if *phase == egui::TouchPhase::Start {
+                            // a finger never proves a stylus exists: pen_detect comes from stylus events only
                             self.st.canvas.input = Input::Finger;
-                            if !self.st.p.pen_detect { self.st.p.pen_detect = true; self.st.dirty = true; }
                         }
                     }
                     egui::Event::Touch { force, phase, .. } => {
@@ -67,7 +72,7 @@ impl eframe::App for NotesApp {
                             self.st.canvas.restore_tool = true;
                         }
                         if *phase == egui::TouchPhase::Start {
-                            self.st.canvas.input = if force.is_some() { Input::Pen } else { Input::Finger };
+                            self.st.canvas.input = Input::Pen;
                             if !self.st.p.pen_detect { self.st.p.pen_detect = true; self.st.dirty = true; }
                         }
                     }
