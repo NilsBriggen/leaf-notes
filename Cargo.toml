@@ -98,10 +98,10 @@ categories = ["android.intent.category.LAUNCHER"]
 [profile.release]
 opt-level = 2
 
-# Development signing key (made locally). Replace with your own key before publishing to a store.
-[package.metadata.android.signing.release]
-path = "android/dev.keystore"
-keystore_password = "android"
+# Release signing: no key (and no password) lives in this repo. cargo-apk reads the keystore from the
+# environment: CARGO_APK_RELEASE_KEYSTORE (path) and CARGO_APK_RELEASE_KEYSTORE_PASSWORD. CI takes them from the
+# ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD secrets; locally `sh tools/android-build.sh` makes an untracked
+# debug key (see README, "Credentials").
 
 # The offline handwriting recognizer does real number crunching; keep it quick even in debug builds.
 [profile.dev.package.leafnotes]
