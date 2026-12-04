@@ -44,8 +44,7 @@ Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk`):
 ```sh
 rustup target add aarch64-linux-android
 export ANDROID_HOME=~/Android/Sdk ANDROID_NDK_ROOT=~/Android/Sdk/ndk/27.1.12297006
-cargo apk build --release --lib
-sh tools/android-java.sh target/release/apk/LeafNotes.apk   # adds the small Java part (file picker, sharing, key store)
+sh tools/android-build.sh   # cargo apk build + the small Java part (file picker, sharing, key store), signed with the key from the environment or a local debug key (see Credentials)
 ```
 
 ## Credentials (not in the repository)
@@ -53,17 +52,28 @@ sh tools/android-java.sh target/release/apk/LeafNotes.apk   # adds the small Jav
 | What | Locally | In GitHub Actions (repository secret) |
 |---|---|---|
 | Google Drive sign-in: the client secret of the Desktop OAuth client | `.cargo/config.toml` → `[env] LEAFNOTES_GOOGLE_SECRET = "…"` | `LEAFNOTES_GOOGLE_SECRET` |
-| Android signing key | `android/dev.keystore` (password in `Cargo.toml`) | `ANDROID_KEYSTORE_B64`: the keystore, base64-encoded |
+| Android signing key | `CARGO_APK_RELEASE_KEYSTORE` (path) and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD`; or none, then `tools/android-build.sh` makes an untracked debug key in `android/` | `ANDROID_KEYSTORE_B64` (the keystore, base64-encoded) and `ANDROID_KEYSTORE_PASSWORD` |
 | Windows code signing (optional) | — | `WINDOWS_CERT_PFX_B64` (the .pfx certificate, base64) and `WINDOWS_CERT_PASSWORD` |
 
-Without the Google secret, the app builds fine but its Google Drive option says it isn't set up. Without the keystore secret, CI signs the APK with a throwaway key, so it can't update a copy signed with your own key.
+Without the Google secret, the app builds fine but its Google Drive option says it isn't set up. Without the two keystore secrets, CI signs pull-request APKs with a throwaway key (so they can't update an installed copy) and refuses to build a tagged release.
 
 ```sh
 gh secret set LEAFNOTES_GOOGLE_SECRET            # paste the GOCSPX-… value
-base64 -w0 android/dev.keystore | gh secret set ANDROID_KEYSTORE_B64
+gh secret set ANDROID_KEYSTORE_B64 < release.keystore.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD < release.keystore.pass   # the file holds just the password, no trailing newline
 ```
 
-The Android key in `android/dev.keystore` is a development key. Before a store release, make your own (`keytool -genkeypair -keystore release.keystore -alias leafnotes -keyalg RSA -keysize 4096 -validity 10000`), keep it safe, and use it for `ANDROID_KEYSTORE_B64` (and the password in `Cargo.toml`). With a Windows code-signing certificate in the two secrets above, CI signs the program and the installer, so Windows no longer warns about an unknown publisher.
+**The Android release key is not in the repository** (neither the keystore nor its password). Make it once, keep the keystore and password in your password manager plus a backup, and never commit them (`.gitignore` covers `android/*.keystore`, `*.keystore.pass`, `*.jks`):
+
+```sh
+umask 077
+head -c 36 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' > release.keystore.pass
+keytool -genkeypair -keystore release.keystore -storetype PKCS12 -storepass:file release.keystore.pass -keypass:file release.keystore.pass \
+  -alias leafnotes -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Leaf Notes, O=Leaf Notes"
+base64 -w0 release.keystore > release.keystore.b64
+```
+
+The key must never change once users have installed an APK signed with it: Android refuses to update an app signed with a different key (the app has to be uninstalled first, so export or sync your notes). Local builds with `sh tools/android-build.sh` use a random debug key made on first run, so they can't update a CI build either; to sign locally with the release key, set `CARGO_APK_RELEASE_KEYSTORE` and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD`. To see which key an APK carries: `apksigner verify --print-certs LeafNotes.apk`. With a Windows code-signing certificate in the two Windows secrets above, CI signs the program and the installer, so Windows no longer warns about an unknown publisher.
 
 For Google Drive, the Google Cloud project also needs the **Google Drive API** turned on. While its consent screen is in "Testing", Google ends sign-ins after 7 days; publish the app (the `drive.file` scope needs no review) to avoid that.
 
