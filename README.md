@@ -69,11 +69,15 @@ gh secret set ANDROID_KEYSTORE_PASSWORD < ~/.local/share/leafnotes-signing/leafn
 umask 077
 mkdir -p ~/.local/share/leafnotes-signing && chmod 700 ~/.local/share/leafnotes-signing
 cd ~/.local/share/leafnotes-signing
-head -c 36 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' > leafnotes-release.keystore.pass
+set -C   # noclobber: every > below fails instead of overwriting an existing file
+head -c 36 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' > leafnotes-release.keystore.pass &&
 keytool -genkeypair -keystore leafnotes-release.keystore -storetype PKCS12 -storepass:file leafnotes-release.keystore.pass -keypass:file leafnotes-release.keystore.pass \
-  -alias leafnotes -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Leaf Notes, O=Leaf Notes"
+  -alias leafnotes -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Leaf Notes, O=Leaf Notes" &&
 base64 -w0 leafnotes-release.keystore > leafnotes-release.keystore.b64
+set +C; cd -
 ```
+
+**If that directory already holds a `leafnotes-release.keystore*`, stop: it is the live release key.** The snippet refuses to overwrite it (the first command fails, so the rest don't run), but don't generate a second key next to it: losing the password means losing the ability to update installed apps.
 
 The key must never change once users have installed an APK signed with it: Android refuses to update an app signed with a different key (the app has to be uninstalled first, so export or sync your notes). Local builds with `sh tools/android-build.sh` use a random debug key made on first run, so they can't update a CI build either; to sign locally with the release key, set `CARGO_APK_RELEASE_KEYSTORE` (path to `leafnotes-release.keystore`) and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD`. To see which key an APK carries: `apksigner verify --print-certs LeafNotes.apk`. With a Windows code-signing certificate in the two Windows secrets above, CI signs the program and the installer, so Windows no longer warns about an unknown publisher.
 
