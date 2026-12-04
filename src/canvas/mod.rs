@@ -1,12 +1,14 @@
 //! The page: title, paper, free-placed notes, ink layer, deck editor, and audio bar.
 
 mod audio_bar;
+mod audio_pill;
 mod blocks;
 mod deck;
 mod ink;
 mod popup;
 
 pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
+pub(crate) use audio_pill::audio_pill;
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
 pub(crate) use ink::{

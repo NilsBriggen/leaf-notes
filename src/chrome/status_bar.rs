@@ -57,7 +57,7 @@ impl NotesApp {
     }
 
     pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
-        self.mini_player_bar(ui);
+        if !self.st.nav.compact { self.mini_player_bar(ui); }
         if self.st.nav.compact {
             self.toasts(ui);
             return;

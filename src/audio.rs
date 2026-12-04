@@ -605,6 +605,17 @@ impl Player {
         (f64::from_bits(self.pos.load(Ordering::Relaxed)) / self.rate as f64) as f32
     }
 
+    /// A player with no speaker behind it, for tests: it keeps its position and obeys play, pause and seek, and makes no sound.
+    #[cfg(test)]
+    pub(crate) fn silent(id: u64, len: f32) -> Player {
+        let rate = 8000;
+        Player {
+            stream: None, reader: None, stop: Arc::new(AtomicBool::new(false)), pos: Arc::new(AtomicU64::new(0f64.to_bits())),
+            seek_gen: Arc::new(AtomicU64::new(0)), seek_target: Arc::new(AtomicU64::new(0)), playing: Arc::new(AtomicBool::new(false)),
+            speed: Arc::new(AtomicU64::new(1f64.to_bits())), rate, total_samples: (len * rate as f32) as usize, len, id,
+        }
+    }
+
     pub fn seek(&self, secs: f32) {
         let clamped = secs.clamp(0.0, self.len) as f64;
         let sample = ((clamped * self.rate as f64) as usize).min(self.total_samples);

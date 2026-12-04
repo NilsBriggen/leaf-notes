@@ -1126,4 +1126,6 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("{n} cards", "{n} Karten", "{n} cartes"),
     ("{cards} · {ready} ready to study", "{cards} · {ready} bereit zum Lernen", "{cards} · {ready} prêtes à réviser"),
     ("Ctrl + `", "Strg + `", "Ctrl + `"),
+    ("Fewer controls", "Weniger Bedienelemente", "Moins de commandes"),
+    ("More controls: scrubber, skip, speed", "Mehr: Zeitleiste, Springen, Tempo", "Plus : barre de lecture, saut, vitesse"),
 ];

@@ -9,7 +9,7 @@ pub(crate) fn mmss(s: f32) -> String {
 }
 
 /// Which recording on this page is "current": the one playing, else the newest.
-fn current_recording(page: &Page, st: &St) -> Option<usize> {
+pub(super) fn current_recording(page: &Page, st: &St) -> Option<usize> {
     let playing = st.audio.player.as_ref().and_then(|pl| page.recordings.iter().position(|r| r.id == pl.id));
     playing.or(page.recordings.len().checked_sub(1))
 }
@@ -68,10 +68,54 @@ pub(crate) fn playback_moment(page: &Page, st: &mut St) -> Option<impl Fn(f64) -
     Some(move |t: f64| t > now && t >= a && t <= z)
 }
 
-/// Under the title: recording controls, or playback with a scrubber.
+/// The playback speeds, as menu items.
+pub(super) fn speed_items(ui: &mut egui::Ui, st: &mut St) {
+    for x in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
+        if ui.selectable_label(st.audio.speed == x, format!("{x}×")).clicked() {
+            st.audio.speed = x;
+            st.p.speed = x;
+            st.dirty = true;
+            if let Some(p) = &st.audio.player {
+                p.set_speed(x);
+            }
+            ui.close();
+        }
+    }
+}
+
+/// Menu items for recording `i` of the page: turn it into text, remove it.
+pub(super) fn recording_actions(ui: &mut egui::Ui, page: &mut Page, st: &mut St, i: usize) {
+    let can = st.ai.provider == crate::ai::Provider::OpenAiCompatible;
+    let tip = if can {
+        "Turn this recording into text with your AI key; each paragraph is linked to its moment"
+    } else {
+        "Needs an OpenAI-compatible service (OpenAI, Groq or a local Whisper server) in Settings ▸ AI"
+    };
+    if ui.add_enabled(can, egui::Button::new(tr("✍  Turn into text"))).tip(tip).clicked() {
+        st.modals.push(ActiveModal::TranscribeAsk { rec_id: page.recordings[i].id });
+        ui.close();
+    }
+    if ui
+        .button(RichText::new(tr("🗑  Remove recording")).color(crate::chrome::danger_color(ui)))
+        .tip("Remove this recording from the page (Undo brings it back)")
+        .clicked()
+    {
+        st.snap(page);
+        let id = page.recordings[i].id;
+        page.recordings.retain(|r| r.id != id);
+        if st.audio.player.as_ref().is_some_and(|p| p.id == id) {
+            st.audio.player = None;
+            st.audio.player_page = None;
+        }
+        ui.close();
+    }
+}
+
+/// Under the title: recording controls, or playback with a scrubber. (The touch layout has the floating pill instead.)
 pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
+    if st.nav.compact { return; }
     let Some(mut i) = current_recording(page, st) else { return };
-    ui.add_space(if st.nav.compact { 0.0 } else { 4.0 });
+    ui.add_space(4.0);
     egui::Frame::new()
         .fill(ui.visuals().faint_bg_color)
         .corner_radius(12)
@@ -133,62 +177,17 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                             ui.separator();
                         }
                         if phone {
-                            for x in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
-                                if ui.selectable_label(st.audio.speed == x, format!("{x}×")).clicked() {
-                                    st.audio.speed = x;
-                                    st.p.speed = x;
-                                    st.dirty = true;
-                                    if let Some(p) = &st.audio.player {
-                                        p.set_speed(x);
-                                    }
-                                    ui.close();
-                                }
-                            }
+                            speed_items(ui, st);
                             ui.separator();
                         }
-                        let can = st.ai.provider == crate::ai::Provider::OpenAiCompatible;
-                        let tip = if can {
-                            "Turn this recording into text with your AI key; each paragraph is linked to its moment"
-                        } else {
-                            "Needs an OpenAI-compatible service (OpenAI, Groq or a local Whisper server) in Settings ▸ AI"
-                        };
-                        if ui.add_enabled(can, egui::Button::new(tr("✍  Turn into text"))).tip(tip).clicked() {
-                            st.modals.push(ActiveModal::TranscribeAsk { rec_id: page.recordings[i].id });
-                            ui.close();
-                        }
-                        if ui
-                            .button(RichText::new(tr("🗑  Remove recording")).color(crate::chrome::danger_color(ui)))
-                            .tip("Remove this recording from the page (Undo brings it back)")
-                            .clicked()
-                        {
-                            st.snap(page);
-                            let id = page.recordings[i].id;
-                            page.recordings.retain(|r| r.id != id);
-                            if st.audio.player.as_ref().is_some_and(|p| p.id == id) {
-                                st.audio.player = None;
-                                st.audio.player_page = None;
-                            }
-                            ui.close();
-                        }
+                        recording_actions(ui, page, st, i);
                     });
                     if page.recordings.len() <= i {
                         return;
                     }
                     if !phone {
                         let sp = ui.add(egui::Button::new(RichText::new(format!("{}× ▾", st.audio.speed)).size(12.0)).frame_when_inactive(false)).tip("Playback speed");
-                        egui::Popup::menu(&sp).show(|ui| {
-                            for x in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
-                                if ui.selectable_label(st.audio.speed == x, format!("{x}×")).clicked() {
-                                    st.audio.speed = x;
-                                    st.p.speed = x;
-                                    st.dirty = true;
-                                    if let Some(p) = &st.audio.player {
-                                        p.set_speed(x);
-                                    }
-                                    ui.close();
-                                }
-                            }
-                        });
+                        egui::Popup::menu(&sp).show(|ui| speed_items(ui, st));
                     }
                     let tip = "On: clicking a note or ink plays what was said while you wrote it";
                     let jump = if narrow { "👆".to_string() } else { tr("👆 Tap notes to jump").to_string() };

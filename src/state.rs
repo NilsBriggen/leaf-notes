@@ -465,6 +465,10 @@ pub(crate) struct AudioState {
     pub jump: Option<f64>,
     pub recordings_span: Option<(f64, f64)>,
     pub fade_after: Option<(f64, f64, f64)>,
+    /// Touch layout: the audio pill is opened up (scrubber, skip, speed, more).
+    pub pill_open: bool,
+    /// Touch layout: how far up from the bottom of the page the audio pill reaches, in dp (messages float above it).
+    pub pill_lift: f32,
 }
 
 impl Default for AudioState {
@@ -480,6 +484,8 @@ impl Default for AudioState {
             jump: None,
             recordings_span: None,
             fade_after: None,
+            pill_open: false,
+            pill_lift: 0.0,
         }
     }
 }
