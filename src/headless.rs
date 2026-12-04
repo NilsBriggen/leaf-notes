@@ -11,7 +11,7 @@ type Tex = (usize, usize, Vec<Color32>);
 
 /// How `--screenshot` draws: `--size WxH` (points, i.e. dp), `--ppp N` (pixels per point) and `--touch`
 /// (the finger/stylus layout of a phone or tablet). Giving any of them skips the window and draws headless,
-/// so the picture is the same on every machine.
+/// so the picture is the same on every machine: it uses only egui's built-in fonts, not the system's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShotOpts { pub size: egui::Vec2, pub ppp: f32, pub touch: bool, pub headless: bool }
 
@@ -49,6 +49,7 @@ impl ShotOpts {
 pub fn screenshot(path: &Path, frames: usize, opts: &ShotOpts) -> Result<(), String> {
     use eframe::App;
     let (size, ppp) = (opts.size, opts.ppp);
+    crate::BUNDLED_FONTS_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut app = crate::NotesApp::new(&cc, Some(path.to_path_buf()));
@@ -161,6 +162,8 @@ mod clickthrough {
         fn new() -> Harness { Harness::sized(egui::vec2(1280.0, 800.0), None, false) }
         fn sized(size: egui::Vec2, ppp: Option<f32>, touch: bool) -> Harness {
             crate::i18n::set("en");
+            // layout numbers must not depend on which fonts the machine has
+            crate::BUNDLED_FONTS_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let app = crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), Some(std::env::temp_dir().join("ln-click.png")));
@@ -636,7 +639,10 @@ mod clickthrough {
             let h = device(w, hgt, ppp);
             let sheet = h.app.st.canvas.sheet;
             eprintln!("== {name}: touch_ui {} sheet {:?} = {:.0}% of the height; {} controls", h.app.st.nav.touch_ui, sheet, sheet.height() / hgt * 100.0, h.controls.len());
-            for s in too_small(&h, MIN_TARGET) { eprintln!("   {s}"); }
+            let small = too_small(&h, MIN_TARGET);
+            // one line per device, to compare the CI jobs of different systems at a glance
+            eprintln!("LAYOUT {name}: canvas {:.1}% of the height, {} controls under {MIN_TARGET} dp", sheet.height() / hgt * 100.0, small.len());
+            for s in small { eprintln!("   {s}"); }
         }
     }
 
@@ -649,7 +655,7 @@ mod clickthrough {
     /// fix things (never the other way round); a regression fails the test.
     ///   (device, least canvas share, most small controls)
     const LAYOUT_FLOOR: [(&str, f32, usize); 4] = [
-        ("tab-land", 0.62, 57), ("tab-port", 0.70, 49), ("phone-port", 0.58, 24), ("phone-land", 0.49, 34),
+        ("tab-land", 0.64, 57), ("tab-port", 0.73, 49), ("phone-port", 0.61, 25), ("phone-land", 0.52, 34),
     ];
 
     #[test]
