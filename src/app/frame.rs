@@ -2,18 +2,24 @@
 use crate::*;
 
 impl eframe::App for NotesApp {
-    /// Android: what the soft keyboard did (typed, composed, deleted, pasted) joins the events of this frame.
-    #[cfg(target_os = "android")]
+    /// Fingers are hidden from egui while a stylus is down, so a second contact can't cut the stroke.
+    /// Android: what the soft keyboard did (typed, composed, deleted, pasted) then joins the events of this frame.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        droid::ime_attach(ctx);
-        if self.keyboard_shown && raw_input.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
-            // a tap moves the cursor: the word the keyboard was composing stays as it is, the next one starts afresh
-            raw_input.events.extend(self.ime.finish_composition());
-            droid::ime_moved();
-        }
-        if droid::ime_pending() {
-            let msgs = ime::parse(&droid::ime_take());
-            raw_input.events.extend(self.ime.events(msgs));
+        self.st.canvas.pointers.filter(raw_input);
+        #[cfg(not(target_os = "android"))]
+        let _ = ctx;
+        #[cfg(target_os = "android")]
+        {
+            droid::ime_attach(ctx);
+            if self.keyboard_shown && raw_input.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
+                // a tap moves the cursor: the word the keyboard was composing stays as it is, the next one starts afresh
+                raw_input.events.extend(self.ime.finish_composition());
+                droid::ime_moved();
+            }
+            if droid::ime_pending() {
+                let msgs = ime::parse(&droid::ime_take());
+                raw_input.events.extend(self.ime.events(msgs));
+            }
         }
     }
 
@@ -63,8 +69,8 @@ impl eframe::App for NotesApp {
                             }
                         }
                         if *phase == egui::TouchPhase::Start {
+                            // a finger never proves a stylus exists: pen_detect comes from stylus events only
                             self.st.canvas.input = Input::Finger;
-                            if !self.st.p.pen_detect { self.st.p.pen_detect = true; self.st.dirty = true; }
                         }
                     }
                     egui::Event::Touch { force, phase, .. } => {
@@ -82,7 +88,7 @@ impl eframe::App for NotesApp {
                             self.st.canvas.restore_tool = true;
                         }
                         if *phase == egui::TouchPhase::Start {
-                            self.st.canvas.input = if force.is_some() { Input::Pen } else { Input::Finger };
+                            self.st.canvas.input = Input::Pen;
                             if !self.st.p.pen_detect { self.st.p.pen_detect = true; self.st.dirty = true; }
                         }
                     }

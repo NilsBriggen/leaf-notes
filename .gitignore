@@ -4,7 +4,8 @@
 __pycache__/
 *.tmp
 /.cargo
-/android/*.keystore
-/android/*.keystore.pass
-/android/*.jks
+*.keystore
+*.keystore.pass
+*.keystore.b64
+*.jks
 /tools/.crates*
