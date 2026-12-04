@@ -1020,12 +1020,10 @@ impl Window {
 
     pub fn set_ime_cursor_area(&self, _position: Position, _size: Size) {}
 
-    pub fn set_ime_allowed(&self, allowed: bool) {
-        if allowed {
-            self.app.show_soft_input(true);
-        } else {
-            self.app.hide_soft_input(true);
-        }
+    pub fn set_ime_allowed(&self, _allowed: bool) {
+        // Leaf Notes: the soft keyboard is driven by LeafActivity's ImeView (a real InputConnection), not by
+        // the native content view, which has none. Showing it from here would make the system serve the
+        // wrong view and ask for the keyboard twice; the app shows and hides it itself (src/droid.rs).
     }
 
     pub fn set_ime_purpose(&self, _purpose: ImePurpose) {}
