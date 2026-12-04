@@ -846,6 +846,8 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Exported {n} PDF page(s) to {out}", "{n} PDF-Seite(n) exportiert nach {out}", "{n} page(s) PDF exportée(s) vers {out}"),
     ("Find a page (Ctrl+K)", "Seite finden (Strg+K)", "Trouver une page (Ctrl+K)"),
     ("Scribble to erase", "Zum Löschen kritzeln", "Gribouiller pour effacer"),
+    ("Palm rejection time", "Handballen-Sperrzeit", "Délai de rejet de la paume"),
+    ("How long after the pen was last near the screen touches by your hand are ignored. Longer = safer for a resting palm; 0 = only while the pen touches.", "Wie lange nach der letzten Nähe des Stifts zum Bildschirm Berührungen deiner Hand ignoriert werden. Länger = sicherer für eine aufliegende Handfläche; 0 = nur solange der Stift berührt.", "Combien de temps après la dernière proximité du stylet les contacts de votre main sont ignorés. Plus long = plus sûr pour une paume posée ; 0 = seulement quand le stylet touche l’écran."),
     ("Scribbling back and forth over ink erases it (Undo brings it back).", "Hin und her über Tinte kritzeln löscht sie (Rückgängig holt sie zurück).", "Gribouiller en va-et-vient sur l'encre l'efface (Annuler la récupère)."),
     ("Scribbled out {n} stroke(s). Undo brings them back.", "{n} Strich(e) weggekritzelt. Rückgängig holt sie zurück.", "{n} trait(s) effacé(s) au gribouillage. Annuler les récupère."),
     ("Undone (two-finger tap). Tap with three fingers to redo.", "Rückgängig gemacht (Tippen mit zwei Fingern). Mit drei Fingern tippen zum Wiederherstellen.", "Annulé (toucher à deux doigts). Touchez avec trois doigts pour rétablir."),
