@@ -334,6 +334,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Paper for new pages", "Papier für neue Seiten", "Papier des nouvelles pages"),
     ("Partial", "Teilweise", "Partielle"),
     ("Password", "Passwort", "Mot de passe"),
+    ("Paste", "Einfügen", "Coller"),
     ("Pasted the picture onto the page.", "Bild auf die Seite eingefügt.", "Image collée sur la page."),
     ("Pause", "Pause", "Pause"),
     ("Pen & input", "Stift & Eingabe", "Stylo et saisie"),
