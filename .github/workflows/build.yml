@@ -117,17 +117,26 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "platforms;android-34" "build-tools;34.0.0" > /dev/null
       - run: cargo install cargo-apk --locked
       - name: Signing key
+        # The release key and its password are repository secrets (README, "Credentials"); nothing is in the repo.
+        # Only builds without the secrets (pull requests from forks) get a throwaway key, never a tag build.
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          mkdir -p android
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/dev.keystore
+          KS="$RUNNER_TEMP/release.keystore"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KS"
           else
-            keytool -genkeypair -keystore android/dev.keystore -storepass android -keypass android -alias androiddebugkey \
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "::error::ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD are missing: not publishing a release signed with a throwaway key"; exit 1; fi
+            KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+            echo "::add-mask::$KEYSTORE_PASSWORD"
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" -alias leafnotes-ci \
               -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Leaf Notes CI"
-            echo "::warning::No ANDROID_KEYSTORE_B64 secret: this APK is signed with a throwaway key, so it can't update an installed copy."
+            echo "::warning::No signing secrets here: this APK is signed with a throwaway key, so it can't update an installed copy."
           fi
+          # cargo-apk and tools/android-java.sh read the key from these variables
+          echo "CARGO_APK_RELEASE_KEYSTORE=$KS" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
       - name: Build APK
         run: |
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.1.12297006"
@@ -135,6 +144,10 @@ jobs:
           # the Java part (file picker, sharing, key store); the app can't start without it
           sh tools/android-java.sh target/release/apk/LeafNotes.apk
           cp target/release/apk/LeafNotes.apk "LeafNotes-${{ env.VERSION }}-arm64.apk"
+      - name: Signature check
+        # the certificate fingerprint is public; compare it with the one of the release key
+        run: |
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "LeafNotes-${{ env.VERSION }}-arm64.apk" | grep -E "^(Verifies|Signer #1 certificate (DN|SHA-256))"
       - uses: actions/upload-artifact@v4
         with:
           name: LeafNotes-android
