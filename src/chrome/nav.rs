@@ -19,14 +19,14 @@ impl NotesApp {
                 self.notebook_switcher(ui);
                 ui.add_space(6.0);
                 let jump = ui.add(
-                    egui::Button::new(RichText::new(tr("↗  Jump to a page…")).size(13.0).color(ui.visuals().weak_text_color()))
+                    crate::touch::button(RichText::new(tr("↗  Jump to a page…")).size(13.0).color(ui.visuals().weak_text_color()))
                         .truncate()
                         .frame_when_inactive(false)
-                        .min_size(Vec2::new(ui.available_width(), 30.0)),
+                        .min_tap(Vec2::new(ui.available_width(), 30.0)),
                 ).tip("Quick switcher (Ctrl+K)");
                 if jump.clicked() { self.st.modals.push(ActiveModal::Switcher { query: String::new(), sel: 0 }); }
                 let open_tasks = self.st.cache.open_tasks_n;
-                let (t_rect, t) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+                let (t_rect, t) = ui.allocate_exact_size(Vec2::new(ui.available_width(), crate::touch::tap(30.0)), Sense::click());
                 let tv = ui.visuals();
                 if self.st.nav.tasks {
                     ui.painter().rect_filled(t_rect, 8.0, tv.selection.bg_fill);
@@ -75,10 +75,10 @@ impl NotesApp {
                     .collect();
                 if let Some(&(a, b, c)) = conflicts.first() {
                     if ui.add(
-                        egui::Button::new(RichText::new(tf!("⚠  Sync conflicts · {n}", n = conflicts.len())).size(13.0).color(warn_color(ui)))
+                        crate::touch::button(RichText::new(tf!("⚠  Sync conflicts · {n}", n = conflicts.len())).size(13.0).color(warn_color(ui)))
                             .truncate()
                             .frame_when_inactive(false)
-                            .min_size(Vec2::new(ui.available_width(), 30.0)),
+                            .min_tap(Vec2::new(ui.available_width(), 30.0)),
                     ).tip("Pages changed on two devices at once: open one to compare and keep a version").clicked() {
                         self.go_to(a, b, c);
                     }
@@ -99,7 +99,7 @@ impl NotesApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("SECTIONS")).size(10.5).weak());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("+").size(15.0).color(accent(ui))).frame_when_inactive(false)).tip("New section").clicked() { self.add_section(); }
+                        if ui.add(crate::touch::button(RichText::new("+").size(15.0).color(accent(ui))).frame_when_inactive(false)).tip("New section").clicked() { self.add_section(); }
                     });
                 });
                 let nb_count = self.store.notebooks.len();
@@ -123,12 +123,12 @@ impl NotesApp {
                         }
                         r.context_menu(|ui| {
                             if ui.button(tr("Rename")).clicked() { self.st.nav.rename = Some((0, s.id, s.name.clone())); ui.close(); }
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 for c in PALETTE {
-                                    let (rect, cr) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
-                                    ui.painter().rect_filled(rect.shrink(1.0), 4.0, c3(c));
+                                    let (rect, cr) = ui.allocate_exact_size(Vec2::splat(crate::touch::tap(18.0)), Sense::click());
+                                    ui.painter().rect_filled(rect.shrink((rect.width() - 16.0) / 2.0), 4.0, c3(c));
                                     if s.color == c {
-                                        ui.painter().rect_stroke(rect, 5.0, EStroke::new(2.0, ui.visuals().strong_text_color()), egui::StrokeKind::Outside);
+                                        ui.painter().rect_stroke(rect.shrink((rect.width() - 18.0) / 2.0), 5.0, EStroke::new(2.0, ui.visuals().strong_text_color()), egui::StrokeKind::Outside);
                                     }
                                     if cr.clicked() { recolor = Some((i, c)); ui.close(); }
                                 }
@@ -247,7 +247,7 @@ impl NotesApp {
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
                     ui.painter().circle_filled(dot.center(), 5.0, sec_color);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let t = ui.add(egui::Button::new("▾").frame_when_inactive(false)).tip("New page on a background, or a flashcard deck");
+                        let t = ui.add(crate::touch::button("▾").frame_when_inactive(false)).tip("New page on a background, or a flashcard deck");
                         egui::Popup::menu(&t).show(|ui| {
                             for (p, icon, name) in PAPERS {
                                 if ui.button(tf!("{icon}  {name}", icon = icon, name = tr(name))).clicked() { self.new_page(Some(p)); ui.close(); }
@@ -259,7 +259,7 @@ impl NotesApp {
                             ui.separator();
                             if ui.button(tr("▤  Flashcard deck")).clicked() { self.new_deck("New deck", vec![]); ui.close(); }
                         });
-                        if ui.add(egui::Button::new(RichText::new(tr("+ Page")).color(accent(ui))).frame_when_inactive(false)).tip("New page (Ctrl+N)").clicked() {
+                        if ui.add(crate::touch::button(RichText::new(tr("+ Page")).color(accent(ui))).frame_when_inactive(false)).tip("New page (Ctrl+N)").clicked() {
                             self.new_page(None);
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -290,7 +290,7 @@ impl NotesApp {
             nav_item(ui, &mut self.st, 0, id, &name, None, true, 0, None);
             return;
         }
-        let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), crate::touch::tap(40.0)), Sense::click());
         let v = ui.visuals();
         ui.painter().rect_filled(rect, 8.0, if r.hovered() { v.widgets.hovered.weak_bg_fill } else { v.extreme_bg_color });
         ui.painter().rect_stroke(rect, 8.0, v.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
@@ -323,12 +323,12 @@ impl NotesApp {
             if ui.button(tr("+  New notebook")).clicked() { action = 1; ui.close(); }
             if ui.button(tr("✎  Rename this notebook")).clicked() { action = 2; ui.close(); }
             if ui.button(tr("🗑  Recently deleted")).clicked() { action = 3; ui.close(); }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for c in PALETTE {
-                    let (rect, cr) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
-                    ui.painter().rect_filled(rect.shrink(1.0), 4.0, c3(c));
+                    let (rect, cr) = ui.allocate_exact_size(Vec2::splat(crate::touch::tap(18.0)), Sense::click());
+                    ui.painter().rect_filled(rect.shrink((rect.width() - 16.0) / 2.0), 4.0, c3(c));
                     if cur_color == c {
-                        ui.painter().rect_stroke(rect, 5.0, EStroke::new(2.0, ui.visuals().strong_text_color()), egui::StrokeKind::Outside);
+                        ui.painter().rect_stroke(rect.shrink((rect.width() - 18.0) / 2.0), 5.0, EStroke::new(2.0, ui.visuals().strong_text_color()), egui::StrokeKind::Outside);
                     }
                     if cr.clicked() { action = 10 + PALETTE.iter().position(|x| *x == c).unwrap_or(0); ui.close(); }
                 }

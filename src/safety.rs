@@ -24,7 +24,7 @@ impl NotesApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Page history")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                     });
                 });
                 ui.add_space(6.0);
@@ -273,7 +273,7 @@ impl NotesApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Two versions of this page")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                     });
                 });
                 ui.add_space(6.0);

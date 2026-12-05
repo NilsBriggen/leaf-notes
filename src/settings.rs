@@ -31,7 +31,7 @@ impl NotesApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Settings")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
+                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
                     });
                 });
                 ui.add_space(10.0);
@@ -45,10 +45,10 @@ impl NotesApp {
                     ui.vertical(|ui| {
                         ui.set_width(side_w);
                         ui.set_max_width(side_w);
-                        if tight && ui.add_sized([if narrow { side_w - 2.0 } else { side_w - 4.0 }, chrome::sheet::PHONE_ACTION], egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
+                        if tight && ui.add_sized([if narrow { side_w - 2.0 } else { side_w - 4.0 }, chrome::sheet::PHONE_ACTION], crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
                         for (i, (icon, name)) in [("🎨", "Appearance"), ("✏", "Pen & input"), ("¶", "Notes & pages"), ("✦", "AI"), ("💾", "Your data"), ("🔄", "Sync")].iter().enumerate() {
                             let sel = *settings_tab == i as u8;
-                            let (rect, r) = ui.allocate_exact_size(Vec2::new(if narrow { side_w - 2.0 } else { side_w - 4.0 }, if fit.phone { chrome::sheet::PHONE_ACTION } else if narrow { 40.0 } else { 34.0 }), Sense::click());
+                            let (rect, r) = ui.allocate_exact_size(Vec2::new(if narrow { side_w - 2.0 } else { side_w - 4.0 }, if fit.phone { chrome::sheet::PHONE_ACTION } else if narrow { crate::touch::tap(40.0) } else { crate::touch::tap(34.0) }), Sense::click());
                             if sel || r.hovered() {
                                 ui.painter().rect_filled(rect, 8.0, if sel { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.hovered.weak_bg_fill });
                             }
@@ -93,7 +93,7 @@ impl NotesApp {
                             });
                             row_below(ui, "Accent colour", "Used for the toolbar, selections and highlights.", |ui| {
                                 for (name, c) in crate::ACCENTS {
-                                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(crate::touch::tap(26.0)), Sense::click());
                                     ui.painter().circle_filled(r.center(), 11.0, c3(c));
                                     if p.accent == c { ui.painter().circle_stroke(r.center(), 13.0, EStroke::new(2.0, ui.visuals().strong_text_color())); }
                                     if resp.tip(name).clicked() { p.accent = c; }
@@ -180,11 +180,11 @@ impl NotesApp {
                             });
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new(tr("Get a key:")).size(12.0).weak());
-                                ui.hyperlink_to(RichText::new("Anthropic").size(12.0), "https://console.anthropic.com/settings/keys");
-                                ui.hyperlink_to(RichText::new("OpenAI").size(12.0), "https://platform.openai.com/api-keys");
-                                ui.hyperlink_to(RichText::new("Groq").size(12.0), "https://console.groq.com/keys");
+                                crate::touch::link_to(ui, RichText::new("Anthropic").size(12.0), "https://console.anthropic.com/settings/keys");
+                                crate::touch::link_to(ui, RichText::new("OpenAI").size(12.0), "https://platform.openai.com/api-keys");
+                                crate::touch::link_to(ui, RichText::new("Groq").size(12.0), "https://console.groq.com/keys");
                                 ui.label(RichText::new(tr("· or run one free on this computer with")).size(12.0).weak());
-                                ui.hyperlink_to(RichText::new("Ollama").size(12.0), "https://ollama.com");
+                                crate::touch::link_to(ui, RichText::new("Ollama").size(12.0), "https://ollama.com");
                             });
                             egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -299,7 +299,7 @@ impl NotesApp {
                                                 });
                                                 ui.horizontal_wrapped(|ui| {
                                                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                                                    ui.hyperlink_to(tr("Open the page again"), url);
+                                                    crate::touch::link_to(ui, tr("Open the page again"), url);
                                                     if ui.button(tr("Cancel")).clicked() { g_cancel = true; }
                                                 });
                                                 ui.label(RichText::new(tr("Browser stuck on a page that won't load after signing in? Copy its address and paste it here:")).size(12.0).weak());
@@ -317,8 +317,8 @@ impl NotesApp {
                                             }
                                             None => {
                                                 ui.horizontal_wrapped(|ui| {
-                                                    if ui.add(egui::Button::new(RichText::new(tr("Sign in with Google")).color(Color32::WHITE)).fill(accent_base()).corner_radius(8)).clicked() { g_start = true; }
-                                                    ui.hyperlink_to(RichText::new(tr("Privacy policy")).size(12.0), "https://leafnotes.briggen.dev/privacy");
+                                                    if ui.add(crate::touch::button(RichText::new(tr("Sign in with Google")).color(Color32::WHITE)).fill(accent_base()).corner_radius(8)).clicked() { g_start = true; }
+                                                    crate::touch::link_to(ui, RichText::new(tr("Privacy policy")).size(12.0), "https://leafnotes.briggen.dev/privacy");
                                                 });
                                             }
                                         }
@@ -340,7 +340,7 @@ impl NotesApp {
                                 ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
                                     let first = self.st.sync_st.ok == 0;
-                                    let b = if first { egui::Button::new(RichText::new(tr("Connect")).color(Color32::WHITE)).fill(accent_base()) } else { egui::Button::new(tr("Sync now")) };
+                                    let b = if first { crate::touch::button(RichText::new(tr("Connect")).color(Color32::WHITE)).fill(accent_base()) } else { crate::touch::button(tr("Sync now")) };
                                     if ui.add_enabled(self.st.sync_st.rx.is_none(), b).clicked() { self.st.sync_st.now = true; }
                                     if self.st.sync_st.rx.is_some() { ui.spinner(); ui.label(tr("Syncing…")); }
                                     else if !self.st.sync_st.err.is_empty() { ui.label(RichText::new(format!("⚠ {}", self.st.sync_st.err)).color(danger_color(ui))); }
@@ -439,8 +439,8 @@ impl NotesApp {
                                 if ui.button(tr("Show")).clicked() { self.st.modals.push(ActiveModal::Shortcuts); }
                             });
                             row_below(ui, "Privacy and terms", &tf!("Notes stay on your devices; secrets are kept in {place}. Leaf Notes is free software under the GPL-3.0.", place = crate::keys::place()), |ui| {
-                                ui.hyperlink_to(tr("Terms"), "https://leafnotes.briggen.dev/terms");
-                                ui.hyperlink_to(tr("Privacy policy"), "https://leafnotes.briggen.dev/privacy");
+                                crate::touch::link_to(ui, tr("Terms"), "https://leafnotes.briggen.dev/terms");
+                                crate::touch::link_to(ui, tr("Privacy policy"), "https://leafnotes.briggen.dev/privacy");
                             });
                             row(ui, "Reset settings", "Appearance, pen, writing and view settings go back to how they started. Your notes, pens, favourites, AI and sync settings stay.", |ui| {
                                 let sure_id = egui::Id::unique("reset-sure");
@@ -488,13 +488,13 @@ impl NotesApp {
             ui.add_space(6.0);
             ui.label(tf!("The sync location already has notes ({pages} pages), and this device has its own. How should this device join?", pages = pages));
             ui.add_space(12.0);
-            if ui.add(egui::Button::new(RichText::new(tr("Combine both")).size(14.0).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::Merge)); }
+            if ui.add(crate::touch::button(RichText::new(tr("Combine both")).size(14.0).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::Merge)); }
             ui.label(RichText::new(tr("Every notebook from both sides, on every device")).size(11.5).weak());
             ui.add_space(6.0);
-            if ui.add(egui::Button::new(RichText::new(tr("Use only the synced notes")).size(14.0)).min_size(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::UseShared)); }
+            if ui.add(crate::touch::button(RichText::new(tr("Use only the synced notes")).size(14.0)).min_tap(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::UseShared)); }
             ui.label(RichText::new(tr("This device's current notes are saved to a backup file first")).size(11.5).weak());
             ui.add_space(6.0);
-            if ui.add(egui::Button::new(tr("Not now — turn sync off")).frame_when_inactive(false)).clicked() { choice = Some(None); }
+            if ui.add(crate::touch::button(tr("Not now — turn sync off")).frame_when_inactive(false)).clicked() { choice = Some(None); }
         });
         let Some(c) = choice else { return true };
         match c {

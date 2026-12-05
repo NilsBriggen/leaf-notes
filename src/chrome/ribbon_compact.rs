@@ -137,7 +137,7 @@ impl NotesApp {
                         let more = strip_btn(ui, cell, "⋯", "More", self.st.nav.ribbon_sheet).tip("Every tab of the toolbar: pens, colours, shapes, text, AI, study, view");
                         if more.clicked() { self.st.nav.ribbon_sheet = true; }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let fold = ui.add(egui::Button::new(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false).min_size(Vec2::new(fold_w, BTN)));
+                            let fold = ui.add(crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false).min_tap(Vec2::new(fold_w, BTN)));
                             if fold.tip("Fold the toolbar away").clicked() { self.st.p.ribbon_open = false; }
                         });
                     });
@@ -195,7 +195,7 @@ impl NotesApp {
                 // six chips on one line on a phone; they wrap rather than run off the screen in a longer language
                 ui.spacing_mut().interact_size.y = BTN;
                 ui.spacing_mut().button_padding.x = 7.0;
-                ui.spacing_mut().item_spacing.x = 3.0;
+                ui.spacing_mut().item_spacing.x = crate::touch::gap(3.0);
                 let names = self.tab_names();
                 for (t, name) in TABS.iter().zip(&names) {
                     if ui.selectable_label(*t == self.st.tab, name).clicked() {
@@ -214,7 +214,7 @@ impl NotesApp {
                 .show(ui, |ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.spacing_mut().item_spacing.x = crate::touch::gap(2.0);
                         self.ribbon_tab(ui);
                     });
                 });

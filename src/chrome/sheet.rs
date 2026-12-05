@@ -144,7 +144,7 @@ fn overflow_id(id: Id) -> Id { Id::unique(("sheet-overflow", id)) }
 
 /// A small action button (a row's Restore / Delete): the 48 dp one on a phone.
 pub(crate) fn action(ui: &mut egui::Ui, fit: &Fit, label: impl Into<egui::WidgetText>) -> Response {
-    if fit.phone { ui.button(label) } else { ui.small_button(label) }
+    ui.add(if fit.phone { crate::touch::button(label) } else { crate::touch::small_button(label) })
 }
 
 /// Scroll a text field into the middle of the scroll area it sits in when it gains focus, or when the room

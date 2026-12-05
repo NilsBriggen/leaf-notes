@@ -173,7 +173,7 @@ impl NotesApp {
                                 text(ui, "There's a sample notebook to look around in. Keep it, or start with an empty one.");
                                 ui.add_space(6.0);
                                 ui.horizontal_wrapped(|ui| {
-                                    if ui.add(egui::Button::new(RichText::new(tr("Keep the sample notes")).color(Color32::WHITE)).fill(accent_base()).corner_radius(10)).clicked() { close = true; }
+                                    if ui.add(crate::touch::button(RichText::new(tr("Keep the sample notes")).color(Color32::WHITE)).fill(accent_base()).corner_radius(10)).clicked() { close = true; }
                                     if ui.button(tr("Start with an empty notebook")).clicked() { empty_start = true; close = true; }
                                 });
                             }
@@ -192,10 +192,10 @@ impl NotesApp {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if step + 1 < STEPS && ui.add(egui::Button::new(RichText::new(tr("Next")).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(90.0, 30.0))).clicked() { step += 1; }
-                    if step + 1 == STEPS && !fresh && ui.add(egui::Button::new(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(90.0, 30.0))).clicked() { close = true; }
+                    if step + 1 < STEPS && ui.add(crate::touch::button(RichText::new(tr("Next")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0))).clicked() { step += 1; }
+                    if step + 1 == STEPS && !fresh && ui.add(crate::touch::button(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0))).clicked() { close = true; }
                     if step > 0 && ui.button(tr("Back")).clicked() { step -= 1; }
-                    if step + 1 < STEPS && ui.add(egui::Button::new(tr("Skip")).frame_when_inactive(false)).clicked() { close = true; }
+                    if step + 1 < STEPS && ui.add(crate::touch::button(tr("Skip")).frame_when_inactive(false)).clicked() { close = true; }
                 });
             });
         });
@@ -226,7 +226,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION)).font(rich::serif(20.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);
@@ -269,7 +269,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Help")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);
@@ -384,7 +384,7 @@ impl NotesApp {
                 });
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add(egui::Button::new(RichText::new(tr("Send report…")).color(Color32::WHITE)).fill(accent_base())).clicked() { send = true; }
+                    if ui.add(crate::touch::button(RichText::new(tr("Send report…")).color(Color32::WHITE)).fill(accent_base())).clicked() { send = true; }
                     if ui.button(tr("Delete it")).clicked() { delete = true; }
                     if ui.button(tr("Not now")).clicked() { later = true; }
                 });

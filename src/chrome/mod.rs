@@ -80,7 +80,7 @@ pub(crate) fn focus_ring(ui: &egui::Ui, r: &egui::Response, rect: Rect, radius: 
 /// A two-or-more-way switch drawn as one pill (like the tabs): returns the option clicked.
 pub(crate) fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], selected: usize) -> Option<usize> {
     let font = FontId::proportional(13.0);
-    let w = options.iter().map(|(l, _)| ui.painter().layout_no_wrap(tr(l).to_string(), font.clone(), Color32::WHITE).size().x).fold(0.0, f32::max) + 22.0;
+    let w = crate::touch::tap(options.iter().map(|(l, _)| ui.painter().layout_no_wrap(tr(l).to_string(), font.clone(), Color32::WHITE).size().x).fold(0.0, f32::max) + 22.0);
     let h = ui.spacing().interact_size.y.max(26.0);
     let (track, _) = ui.allocate_exact_size(Vec2::new(w * options.len() as f32 + 6.0, h), Sense::hover());
     let v = ui.visuals().clone();
@@ -88,7 +88,9 @@ pub(crate) fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], selected: u
     let mut picked = None;
     for (i, (label, tip)) in options.iter().enumerate() {
         let r = Rect::from_min_size(track.min + Vec2::new(3.0 + i as f32 * w, 3.0), Vec2::new(w, h - 6.0));
-        let resp = ui.interact(r, ui.scope_id().with(("seg", label)), Sense::click());
+        // the pill is drawn inside the track; the finger target is the track's full height
+        let hit = if crate::touch::on() { Rect::from_min_size(Pos2::new(r.left(), track.top()), Vec2::new(r.width(), h)) } else { r };
+        let resp = ui.interact(hit, ui.scope_id().with(("seg", label)), Sense::click());
         focus_ring(ui, &resp, r, (h - 6.0) / 2.0);
         let label = tr(label).to_string();
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == selected, &label));
@@ -112,7 +114,8 @@ pub(crate) const PEN_COLORS: [[u8; 4]; 8] = [
 
 /// A small round colour button (outlined in dark mode so dark swatches stay visible).
 pub(crate) fn swatch(ui: &mut egui::Ui, c: [u8; 4], selected: bool) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+    // drawn 18 dp; on a finger layout the hit rect around the dot is 44 dp
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(crate::touch::tap(18.0)), Sense::click());
     ui.painter().circle_filled(r.center(), 7.0, c4([c[0], c[1], c[2], 255]));
     let lum = 0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32;
     if ui.visuals().dark_mode && lum < 95.0 {
@@ -137,14 +140,14 @@ pub(crate) fn labelled_slider(ui: &mut egui::Ui, caption: &str, width: f32, valu
     ui.horizontal(|ui| {
         let start = ui.cursor().left();
         let label = ui.label(RichText::new(tr(caption)).size(11.5).weak());
-        ui.spacing_mut().slider_width = (width - (ui.cursor().left() - start)).max(40.0);
+        ui.spacing_mut().slider_width = (width - (ui.cursor().left() - start)).max(crate::touch::tap(40.0));
         ui.add(egui::Slider::new(value, range).show_value(false)).labelled_by(label.id).tip(tip);
     });
 }
 
 /// Small square ribbon button used for text formatting.
 pub(crate) fn sbtn(ui: &mut egui::Ui, text: RichText, tip: &str, selected: bool) -> egui::Response {
-    let b = egui::Button::new(text).min_size(Vec2::new(28.0, 22.0)).selected(selected).frame_when_inactive(false);
+    let b = crate::touch::button(text).min_tap(Vec2::new(28.0, 22.0)).selected(selected).frame_when_inactive(false);
     ui.add(b).tip(tip)
 }
 
@@ -349,7 +352,9 @@ pub(crate) fn row_below(ui: &mut egui::Ui, title: &str, desc: &str, control: imp
 
 /// An on/off switch in the accent colour.
 pub(crate) fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    let (rect, mut r) = ui.allocate_exact_size(Vec2::new(42.0, 24.0), Sense::click());
+    // the switch is drawn 42x24; on a finger layout its hit rect grows around it to 44 dp
+    let (hit, mut r) = ui.allocate_exact_size(crate::touch::tap_size(Vec2::new(42.0, 24.0)), Sense::click());
+    let rect = Rect::from_center_size(hit.center(), Vec2::new(42.0, 24.0));
     if r.clicked() { *on = !*on; r.mark_changed(); }
     let t = ui.ctx().animate_bool_responsive(r.id, *on);
     let v = ui.visuals();
@@ -392,7 +397,7 @@ pub(crate) fn nav_item(
             return r;
         }
     }
-    let h = if sub.is_some() { 52.0 } else { 38.0 };
+    let h = crate::touch::tap(if sub.is_some() { 52.0 } else { 38.0 });
     let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
     let v = ui.visuals();
     let raised = color.is_some();
@@ -430,7 +435,7 @@ pub(crate) fn nav_item(
 
 /// A pen in the case: pulled up a little when it's the one in hand (None = highlighter).
 pub(crate) fn pen_icon(ui: &mut egui::Ui, col: Color32, selected: bool, kind: Option<PenKind>) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(Vec2::new(30.0, 54.0), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(crate::touch::tap_size(Vec2::new(30.0, 54.0)), Sense::click());
     if selected || r.hovered() {
         ui.painter().rect_filled(rect, 8.0, if selected { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.hovered.weak_bg_fill });
     }

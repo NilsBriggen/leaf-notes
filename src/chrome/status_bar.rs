@@ -17,11 +17,11 @@ impl NotesApp {
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(ui.visuals().faint_bg_color).stroke(ui.visuals().widgets.noninteractive.bg_stroke).inner_margin(egui::Margin::symmetric(14, 4)))
             .show(ui, |ui| {
-                ui.spacing_mut().interact_size.y = 24.0;
+                ui.spacing_mut().interact_size.y = crate::touch::tap(24.0);
                 ui.horizontal(|ui| {
                     let Some(pl) = &self.st.audio.player else { return };
                     let playing = pl.playing();
-                    if ui.add(egui::Button::new(if playing { "⏸" } else { "▶" }).frame_when_inactive(false)).tip(if playing { "Pause" } else { "Play" }).clicked() {
+                    if ui.add(crate::touch::button(if playing { "⏸" } else { "▶" }).frame_when_inactive(false)).tip(if playing { "Pause" } else { "Play" }).clicked() {
                         pl.set_playing(!playing);
                     }
                     let mut t = pl.time();
@@ -36,11 +36,11 @@ impl NotesApp {
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Close").clicked() {
+                        if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Close").clicked() {
                             stop_close = true;
                         }
                         let label = if title.trim().is_empty() { tr("Untitled page").to_string() } else { title.clone() };
-                        if ui.add(egui::Button::new(RichText::new(format!("🔊  {label}")).size(12.0).color(accent(ui))).truncate().frame_when_inactive(false)).tip("Open this page").clicked() {
+                        if ui.add(crate::touch::button(RichText::new(format!("🔊  {label}")).size(12.0).color(accent(ui))).truncate().frame_when_inactive(false)).tip("Open this page").clicked() {
                             jump_back = true;
                         }
                     });
@@ -66,7 +66,7 @@ impl NotesApp {
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin { left: 18, right: 18, top: 0, bottom: 3 }))
             .show(ui, |ui| {
-                ui.spacing_mut().interact_size.y = 18.0;
+                ui.spacing_mut().interact_size.y = crate::touch::tap(18.0);
                 ui.spacing_mut().button_padding = Vec2::new(6.0, 1.0);
                 let full_w = ui.available_width();
                 let msg = !self.st.status.is_empty() && self.st.status_age < 10.0;
@@ -96,7 +96,7 @@ impl NotesApp {
                         if !phone_toast {
                             if let Some((v, url, notes)) = self.st.jobs.update.clone() {
                                 let tip = if notes.is_empty() { tr("Download it").to_string() } else { format!("{notes}\n\n{}", tr("Click to download it. Right-click: not this version.")) };
-                                let b = ui.add(egui::Button::new(RichText::new(tf!("⬆ Leaf Notes {v} is available", v = v.trim_start_matches('v'))).size(11.5).color(accent(ui))).frame_when_inactive(false)).tip(tip);
+                                let b = ui.add(crate::touch::button(RichText::new(tf!("⬆ Leaf Notes {v} is available", v = v.trim_start_matches('v'))).size(11.5).color(accent(ui))).frame_when_inactive(false)).tip(tip);
                                 if b.clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(url)); }
                                 b.context_menu(|ui| {
                                     if ui.button(tr("Don't tell me about this version again")).clicked() {
@@ -123,7 +123,7 @@ impl NotesApp {
                                 (tr("🔄 Sync").to_string(), tr("Click to sync now").to_string())
                             };
                             let col = if err { danger_color(ui) } else { ui.visuals().weak_text_color() };
-                            if ui.add(egui::Button::new(RichText::new(t).size(11.5).color(col)).frame_when_inactive(false)).tip(tip).clicked() {
+                            if ui.add(crate::touch::button(RichText::new(t).size(11.5).color(col)).frame_when_inactive(false)).tip(tip).clicked() {
                                 if err { self.st.modals.open_settings(5); } else { self.st.sync_st.now = true; }
                             }
                         }
@@ -132,7 +132,7 @@ impl NotesApp {
                         }
                         self.undo_chips(ui);
                         if !phone_toast && !is_deck && (self.st.canvas.zoom_now - 1.0).abs() > 0.02
-                            && ui.add(egui::Button::new(RichText::new(format!("{:.0}%", self.st.canvas.zoom_now * 100.0)).size(11.5)).frame_when_inactive(false)).tip("Page zoom — click for actual size").clicked()
+                            && ui.add(crate::touch::button(RichText::new(format!("{:.0}%", self.st.canvas.zoom_now * 100.0)).size(11.5)).frame_when_inactive(false)).tip("Page zoom — click for actual size").clicked()
                         {
                             self.st.canvas.zoom_req = Some(ZoomReq::To(1.0));
                         }
@@ -176,7 +176,7 @@ impl NotesApp {
     pub(crate) fn undo_chips(&mut self, ui: &mut egui::Ui) {
         if let Some((at, redone)) = self.st.canvas.tap_undone {
             if now_f() - at < 10.0 {
-                if ui.add(egui::Button::new(RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" })).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+                if ui.add(crate::touch::button(RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" })).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
                     self.st.canvas.tap_undone = None;
                     self.undo(!redone);
                 }
@@ -186,7 +186,7 @@ impl NotesApp {
             }
         }
         if self.st.nav.undo_delete.is_some_and(|t| now_f() - t < 10.0) && !self.store.trash.is_empty() {
-            if ui.add(egui::Button::new(RichText::new(tr("↶ Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+            if ui.add(crate::touch::button(RichText::new(tr("↶ Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
                 self.st.nav.undo_delete = None;
                 let i = self.store.trash.len() - 1;
                 self.restore(i);
@@ -202,7 +202,7 @@ impl NotesApp {
             ui.spinner();
         } else if let Some((_, _, cancel, _)) = &self.st.jobs.transcribe {
             let cancel = cancel.clone();
-            if ui.small_button(tr("Cancel")).clicked() {
+            if ui.add(crate::touch::small_button(tr("Cancel"))).clicked() {
                 cancel.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let label = match self.st.jobs.transcribe_progress {
@@ -232,11 +232,11 @@ impl NotesApp {
             }
             let left = (end - now) as u64;
             let label = format!("{}  {:02}:{:02}  ■", tr(if brk { "☕ Break" } else { "⏱ Focus" }), left / 60, left % 60);
-            if ui.add(egui::Button::new(RichText::new(label).size(11.5).color(accent(ui))).frame_when_inactive(false)).tip("Stop the timer").clicked() {
+            if ui.add(crate::touch::button(RichText::new(label).size(11.5).color(accent(ui))).frame_when_inactive(false)).tip("Stop the timer").clicked() {
                 self.st.focus = None;
             }
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-        } else if ui.add(egui::Button::new(RichText::new(tr("⏱ 25 min")).size(11.5)).frame_when_inactive(false)).tip("25 minutes of focused study, then a 5-minute break").clicked() {
+        } else if ui.add(crate::touch::button(RichText::new(tr("⏱ 25 min")).size(11.5)).frame_when_inactive(false)).tip("25 minutes of focused study, then a 5-minute break").clicked() {
             self.st.focus = Some((now + 25.0 * 60.0, false));
             self.st.say("Focus time: 25 minutes. You've got this.");
         }

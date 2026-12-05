@@ -58,7 +58,7 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
     let (tag0, kind0) = (b.tag, std::mem::discriminant(&b.kind));
     let h = st.canvas.heights.get(&b.id).copied().unwrap_or(40.0);
     let outer = Rect::from_min_size(o + Vec2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, h));
-    let (bw, bh) = if st.nav.touch_ui { (44.0, 36.0) } else { (30.0, 26.0) };
+    let (bw, bh) = if st.nav.touch_ui { (44.0, 48.0) } else { (30.0, 26.0) }; // finger: 44 dp slots (the bar is 2 dp taller than a slot at each edge)
     let bar_w = 4.0 * bw + 6.0;
     let above = Rect::from_min_size(Pos2::new(outer.right() - bar_w, outer.top() - bh - 6.0), Vec2::new(bar_w, bh));
     let below = Rect::from_min_size(Pos2::new(outer.right() - bar_w, outer.bottom() + 6.0), Vec2::new(bar_w, bh));
@@ -85,6 +85,7 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
     }
     let typing = st.canvas.tool == Tool::Type || st.canvas.ink_pass;
     let body = ui.interact(outer, ui.scope_id().with(("blockbg", b.id)), if typing { Sense::click() } else { Sense::hover() });
+    ui.ctx().accesskit_node_builder(body.id, |node| node.set_label(super::PAGE_BLOCK));
     let active = typing && st.canvas.editing == Some(b.id);
     let popup_here = st.canvas.popup.as_ref().is_some_and(|pp| pp.block == b.id);
     let hovered = typing && st.canvas.capture.is_none() && ui.rect_contains_pointer(outer.union(bar).expand(8.0));
@@ -184,6 +185,7 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
     let inner_rect = Rect::from_min_size(outer.min, Vec2::new(b.width, f32::INFINITY));
     let faded = st.audio.fade_after.is_some_and(|(now, a, z)| b.t > now && b.t >= a && b.t <= z);
     let res = ui.scope_builder(egui::UiBuilder::new().max_rect(inner_rect).id_salt(("block", b.id)), |ui| {
+        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| node.set_label(super::PAGE_BLOCK));
         let sp = ui.spacing_mut();
         sp.interact_size.y = 26.0;
         sp.button_padding = Vec2::new(10.0, 5.0);
@@ -560,9 +562,9 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                             changed |= r.changed();
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+                                ui.spacing_mut().item_spacing = Vec2::splat(crate::touch::gap(3.0));
                                 for (label, snip) in MATH_PALETTE {
-                                    if ui.add(egui::Button::new(RichText::new(*label).size(13.0)).min_size(Vec2::new(28.0, 24.0))).tip(*snip).clicked() {
+                                    if ui.add(crate::touch::button(RichText::new(*label).size(13.0)).min_tap(Vec2::new(28.0, 24.0))).tip(*snip).clicked() {
                                         rich::edit_at_cursor(&ctx, id, src, |t, a, b| insert_snippet(t, a, b, snip));
                                         st.nav.focus_id = Some(id);
                                         changed = true;
@@ -570,7 +572,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                                 }
                             });
                             ui.add_space(4.0);
-                            if ui.add(egui::Button::new(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base())).clicked() {
+                            if ui.add(crate::touch::button(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base())).clicked() {
                                 st.canvas.editing = None;
                             }
                             });
@@ -615,7 +617,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                     if r.has_focus() && was_empty && n > 1 && ui.input(|i| i.key_pressed(Key::Backspace)) {
                         remove = Some(i);
                     }
-                    if active && n > 1 && ui.add(egui::Button::new(RichText::new("×").weak()).frame_when_inactive(false)).tip("Remove this item").clicked() {
+                    if active && n > 1 && ui.add(crate::touch::button(RichText::new("×").weak()).frame_when_inactive(false)).tip("Remove this item").clicked() {
                         remove = Some(i);
                         st.canvas.snap_press = true;
                     }
@@ -939,7 +941,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                     changed |= r2.changed();
                     ui.end_row();
                 });
-                if ui.add(egui::Button::new(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base())).clicked() {
+                if ui.add(crate::touch::button(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base())).clicked() {
                     st.canvas.editing = None;
                 }
             } else {
