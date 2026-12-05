@@ -175,6 +175,8 @@ mod clickthrough {
     struct Harness {
         ctx: egui::Context, app: crate::NotesApp, frame: eframe::Frame, t: f64, nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>, controls: HashMap<accesskit::NodeId, (accesskit::Role, String, egui::Rect)>,
         size: egui::Vec2, touch: bool, pixels: Option<(HashMap<egui::TextureId, super::Tex>, Vec<egui::epaint::ClippedPrimitive>, f32)>,
+        /// What the plain text labels on screen say (egui keeps their text in the node's value, not its label).
+        texts: HashMap<accesskit::NodeId, String>,
     }
 
     impl Harness {
@@ -186,7 +188,7 @@ mod clickthrough {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let app = crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), Some(std::env::temp_dir().join("ln-click.png")));
-            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), controls: HashMap::new(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)) };
+            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), controls: HashMap::new(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)), texts: HashMap::new() };
             if touch { h.app.st.canvas.input = crate::Input::Finger; }
             h.run(vec![]);
             h.run(vec![]);
@@ -209,7 +211,9 @@ mod clickthrough {
             if let Some(u) = out.platform_output.accesskit_update {
                 // egui sends the whole tree every frame: what is not in it is gone
                 self.controls.clear();
+                self.texts.clear();
                 for (id, node) in u.nodes {
+                    if node.role() == accesskit::Role::Label { if let Some(v) = node.value() { self.texts.insert(id, v.to_string()); } }
                     if let Some(b) = node.bounds() {
                         let r = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
                         if !node.is_hidden() { self.controls.insert(id, (node.role(), node.label().unwrap_or_default().to_string(), r)); }
@@ -1907,6 +1911,192 @@ mod clickthrough {
             let _ = h.app.st.audio.recorder.take();
             let page = h.app.st.canvas.sheet;
             eprintln!("WRITING {name}: page {:.1}% of the height (was {:.1}%), {:.1}% of the width", page.height() / hgt * 100.0, before.height() / hgt * 100.0, page.width() / w * 100.0);
+        }
+    }
+
+    // ---- key, password and address fields (fields.rs) ----
+
+    const KEY: &str = "sk-ant-api03-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-0123456789abcdefghijklxyz";
+
+    /// Settings ▸ AI (Anthropic, no key yet) with the keyboard `kb` dp tall covering the bottom of the screen.
+    fn ai_settings(w: f32, hgt: f32, ppp: f32, kb: f32) -> Harness {
+        let mut h = device(w, hgt, ppp);
+        h.app.st.bars = [0.0, kb, 0.0, 0.0];
+        h.app.st.ai.base_url = "https://api.anthropic.com".into();
+        h.app.st.modals.open_settings(3);
+        for _ in 0..20 { h.run(vec![]); }
+        h
+    }
+
+    fn key_in(h: &Harness) -> String { h.app.st.ai.keys.get("api.anthropic.com").cloned().unwrap_or_default() }
+
+    fn is_input(role: accesskit::Role) -> bool { matches!(role, accesskit::Role::TextInput | accesskit::Role::PasswordInput) }
+
+    /// The key box, found through its Show / Hide button (the only one on the page): the box right above it.
+    /// (The address box above that has its own Paste and Clear.)
+    fn key_box(h: &Harness) -> Option<egui::Rect> {
+        let show = h.controls.values().find(|(_, l, _)| l == "👁 Show" || l == "👁 Hide").map(|c| c.2)?;
+        h.controls.values().filter(|(role, _, r)| is_input(*role) && r.bottom() <= show.top() + 1.0 && (r.left() - show.left()).abs() < 400.0).map(|c| c.2).max_by(|a, b| a.bottom().partial_cmp(&b.bottom()).unwrap())
+    }
+
+    /// The button called `label` that belongs to the key box.
+    fn key_button(h: &Harness, label: &str) -> Option<egui::Rect> {
+        let key = key_box(h)?;
+        h.controls.values().filter(|(_, l, r)| l == label && r.top() >= key.bottom() - 1.0).map(|c| c.2).min_by(|a, b| a.top().partial_cmp(&b.top()).unwrap())
+    }
+
+    /// The address box (above the key box).
+    fn address_box(h: &Harness) -> Option<egui::Rect> {
+        let key = key_box(h)?;
+        h.controls.values().filter(|(role, _, r)| is_input(*role) && r.bottom() <= key.top() && (r.left() - key.left()).abs() < 1.0).map(|c| c.2).max_by(|a, b| a.bottom().partial_cmp(&b.bottom()).unwrap())
+    }
+
+    /// Scroll Settings (with the wheel over it) until the key box and its buttons are inside the scrolling area.
+    fn reach_the_key(h: &mut Harness) {
+        for _ in 0..40 {
+            let area = h.controls.values().filter(|(role, _, r)| *role == accesskit::Role::ScrollBar && r.width() <= 6.0 && r.height() > 100.0).map(|c| c.2).max_by(|a, b| a.left().partial_cmp(&b.left()).unwrap()); // the page's bar is the right-most (the tab list has one too)
+            let (Some(area), Some(key)) = (area, key_box(h)) else { return };
+            let buttons = key_button(h, "📋 Paste").map_or(key, |b| b.union(key));
+            let dy = if buttons.bottom() > area.bottom() { -50.0 } else if buttons.top() < area.top() { 50.0 } else { return };
+            let p = egui::pos2(key.center().x.min(area.left() - 10.0), area.center().y);
+            h.run(vec![egui::Event::PointerMoved(p)]);
+            h.run(vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, dy), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
+            h.run(vec![]);
+        }
+    }
+
+    fn finger_tap(h: &mut Harness, p: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let touch = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: p, force: None };
+        h.run(vec![egui::Event::PointerMoved(p)]);
+        h.run(vec![touch(egui::TouchPhase::Start), button(true)]);
+        h.run(vec![touch(egui::TouchPhase::End), button(false)]);
+        for _ in 0..3 { h.run(vec![]); }
+    }
+
+    fn tap_key_button(h: &mut Harness, label: &str) {
+        reach_the_key(h);
+        let r = key_button(h, label).unwrap_or_else(|| panic!("no {label} button for the key\n  {}", dump(h)));
+        finger_tap(h, r.center());
+    }
+
+    /// Where the box, its buttons and its check line are, for a failure message.
+    fn dump(h: &Harness) -> String {
+        let mut v: Vec<String> = h.controls.values().map(|(role, l, r)| format!("{role:?} {l:?} {:.0}x{:.0} at {:.0},{:.0}", r.width(), r.height(), r.left(), r.top())).collect();
+        v.sort();
+        v.extend(h.texts.values().map(|t| format!("text {t:?}")));
+        v.join("\n  ")
+    }
+
+    /// Pictures of the key box (pasted, shown, and with the keyboard up) on the four devices:
+    /// `LEAFNOTES_SHOTS=dir cargo test --release fields_shots -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn fields_shots() {
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir).unwrap();
+        for ((name, w, hgt, ppp), kb) in DEVICES.into_iter().zip([330.0, 420.0, 300.0, 190.0]) {
+            let mut h = ai_settings(w, hgt, ppp, kb);
+            crate::clip::TEST_CLIPBOARD.with(|c| *c.borrow_mut() = Some(format!("Bearer {KEY}\n")));
+            tap_key_button(&mut h, "📋 Paste");
+            h.shot(&dir.join(format!("{name}-pasted.png")));
+            tap_key_button(&mut h, "👁 Show");
+            let key = key_box(&h).expect("a key box");
+            finger_tap(&mut h, key.center());
+            for _ in 0..30 { h.run(vec![]); }
+            h.shot(&dir.join(format!("{name}-shown-keyboard.png")));
+        }
+    }
+
+    #[test]
+    fn a_key_is_one_tap_after_copying_on_every_device() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = ai_settings(w, hgt, ppp, 0.0);
+            assert!(key_in(&h).is_empty());
+            // copied in a browser: with the line break and "Bearer" that came along
+            crate::clip::TEST_CLIPBOARD.with(|c| *c.borrow_mut() = Some(format!("Bearer {KEY}\n")));
+            assert!(key_button(&h, "📋 Paste").is_some(), "{name}: no Paste button\n  {}", dump(&h));
+            tap_key_button(&mut h, "📋 Paste");
+            assert_eq!(key_in(&h), KEY, "{name}: one tap puts the clean key in\n  {}", dump(&h));
+            let want = format!("✓ {} chars · sk-ant-…xyz", KEY.len());
+            let shown = h.texts.values().any(|l| *l == want);
+            assert!(shown, "{name}: the check line says what arrived\n  {}", dump(&h));
+            // the buttons are finger targets, the box too
+            for label in ["📋 Paste", "✕ Clear", "👁 Show"] {
+                let r = key_button(&h, label).unwrap_or_else(|| panic!("{name}: no {label} button\n  {}", dump(&h)));
+                assert!(r.width() >= 44.0 && r.height() >= 44.0, "{name}: {label} is {:.0}x{:.0}", r.width(), r.height());
+            }
+            let (key, address) = (key_box(&h), address_box(&h));
+            for (what, r) in [("key", key), ("address", address)] {
+                let r = r.unwrap_or_else(|| panic!("{name}: no {what} box\n  {}", dump(&h)));
+                assert!(r.height() >= 44.0, "{name}: the {what} box is {:.0} dp tall", r.height());
+            }
+            // Show / Hide
+            tap_key_button(&mut h, "👁 Show");
+            assert!(key_button(&h, "👁 Hide").is_some() && key_button(&h, "👁 Show").is_none(), "{name}: the button turns into Hide");
+            assert_eq!(key_in(&h), KEY, "{name}: showing changes nothing");
+            tap_key_button(&mut h, "👁 Hide");
+            assert!(key_button(&h, "👁 Show").is_some(), "{name}: and back");
+            // Clear
+            tap_key_button(&mut h, "✕ Clear");
+            assert!(key_in(&h).is_empty(), "{name}: clear empties the key");
+        }
+    }
+
+    #[test]
+    fn an_empty_or_unreadable_clipboard_says_so_and_keeps_the_key() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = ai_settings(800.0, 1280.0, 2.0, 0.0);
+        h.app.st.ai.set_key("api.anthropic.com", "sk-ant-keep".into());
+        h.run(vec![]);
+        for (clip, says) in [(Some("  \n".to_string()), "Nothing to paste: copy the text first"), (None, "Couldn't read the clipboard")] {
+            crate::clip::TEST_CLIPBOARD.with(|c| *c.borrow_mut() = clip);
+            tap_key_button(&mut h, "📋 Paste");
+            assert_eq!(key_in(&h), "sk-ant-keep", "a failed paste never wipes the key");
+            assert!(h.texts.values().any(|l| l == says), "{says:?} not shown\n  {}", dump(&h));
+        }
+    }
+
+    #[test]
+    fn a_wrong_key_is_flagged_and_still_kept() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = ai_settings(800.0, 1280.0, 2.0, 0.0);
+        crate::clip::TEST_CLIPBOARD.with(|c| *c.borrow_mut() = Some("sk-proj-0123456789abcdefghijklmnopqrstuvwxyz".into()));
+        tap_key_button(&mut h, "📋 Paste");
+        assert!(h.texts.values().any(|l| l.starts_with("⚠") && l.contains("sk-ant-")), "the Anthropic prefix is named\n  {}", dump(&h));
+        assert_eq!(key_in(&h), "sk-proj-0123456789abcdefghijklmnopqrstuvwxyz", "it warns, it doesn't decide");
+    }
+
+    #[test]
+    fn typing_in_the_box_is_cleaned_too() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = ai_settings(800.0, 1280.0, 2.0, 0.0);
+        let key_box = key_box(&h).expect("a key box");
+        finger_tap(&mut h, key_box.center());
+        // what Ctrl+V and the keyboard's paste chip deliver
+        h.run(vec![egui::Event::Paste(format!("Bearer {KEY}\r\n"))]);
+        h.run(vec![]);
+        assert_eq!(key_in(&h), KEY);
+    }
+
+    #[test]
+    fn the_buttons_stay_in_view_with_the_keyboard_open() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // (device, keyboard height in dp): the Tab S11 has a ~420 dp keyboard in portrait, a phone ~300 in portrait, ~190 in landscape
+        for ((name, w, hgt, ppp), kb) in DEVICES.into_iter().zip([330.0, 420.0, 300.0, 190.0]) {
+            let mut h = ai_settings(w, hgt, ppp, kb);
+            let visible = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(w, hgt - kb));
+            // scroll to the key box and tap into it
+            reach_the_key(&mut h);
+            let before = key_box(&h).unwrap_or_else(|| panic!("{name}: no key box\n  {}", dump(&h)));
+            finger_tap(&mut h, before.center());
+            for _ in 0..30 { h.run(vec![]); }
+            let after = key_box(&h).unwrap_or_else(|| panic!("{name}: key box gone\n  {}", dump(&h)));
+            assert!(visible.contains_rect(after), "{name}: the key box {after:?} is hidden by the keyboard (visible {visible:?})\n  {}", dump(&h));
+            let paste = key_button(&h, "📋 Paste");
+            assert!(paste.is_some_and(|r| visible.contains_rect(r)), "{name}: Paste {paste:?} is hidden by the keyboard (visible {visible:?})\n  {}", dump(&h));
         }
     }
 }

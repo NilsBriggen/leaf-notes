@@ -16,6 +16,8 @@ impl NotesApp {
         let mut pdfs: Vec<std::path::PathBuf> = vec![];
         let before = self.st.p.clone();
         let narrow = ctx.content_rect().width() < 640.0;
+        // keys, passwords and addresses get finger-sized boxes and buttons on a touch screen
+        let touch = self.st.nav.touch_ui;
         let fit = chrome::sheet::Fit::of(ctx, &self.st);
         let spec = chrome::sheet::Spec::new(if narrow { f32::MAX } else { (fit.room.width() - 80.0).clamp(560.0, 800.0) }).margin(if narrow { 12 } else { 22 }).no_scroll();
         let modal = chrome::sheet::modal(ctx, fit, egui::Id::unique("settings"), spec, |ui, max_h| {
@@ -193,9 +195,9 @@ impl NotesApp {
                                         ui.radio_value(&mut a.provider, ai::Provider::OpenAiCompatible, tr("OpenAI-compatible"));
                                     });
                                     ui.label(RichText::new(tr("Server address")).size(12.5).weak());
-                                    add_edit(ui, text_field("ai-url", &mut a.base_url).desired_width(f32::INFINITY));
+                                    fields::secret_field(ui, &mut a.base_url, &fields::Field::new("ai-url", fields::Kind::Url, f32::INFINITY, touch));
                                     ui.label(RichText::new(tr("API key")).size(12.5).weak());
-                                    key_field(ui, a, f32::INFINITY);
+                                    key_field(ui, a, f32::INFINITY, touch);
                                     ui.label(RichText::new(tr("Model")).size(12.5).weak());
                                     add_edit(ui, text_field("ai-model", &mut a.model).desired_width(f32::INFINITY));
                                     if a.provider == ai::Provider::OpenAiCompatible {
@@ -210,8 +212,8 @@ impl NotesApp {
                                             ui.radio_value(&mut a.provider, ai::Provider::OpenAiCompatible, tr("OpenAI-compatible"));
                                         });
                                         ui.end_row();
-                                        ui.label(tr("Server address")); add_edit(ui, text_field("ai-url", &mut a.base_url).desired_width(ui.available_width().min(300.0))); ui.end_row();
-                                        ui.label(tr("API key")); key_field(ui, a, ui.available_width().min(300.0)); ui.end_row();
+                                        ui.label(tr("Server address")); fields::secret_field(ui, &mut a.base_url, &fields::Field::new("ai-url", fields::Kind::Url, ui.available_width().min(300.0), touch)); ui.end_row();
+                                        ui.label(tr("API key")); key_field(ui, a, ui.available_width().min(300.0), touch); ui.end_row();
                                         ui.label(tr("Model")); add_edit(ui, text_field("ai-model", &mut a.model).desired_width(ui.available_width().min(300.0))); ui.end_row();
                                         if a.provider == ai::Provider::OpenAiCompatible {
                                             ui.label(tr("Speech to text")); add_edit(ui, text_field("ai-stt-model", &mut a.transcribe_model).desired_width(ui.available_width().min(300.0))).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)"); ui.end_row();
@@ -264,16 +266,16 @@ impl NotesApp {
                                     ui.label(RichText::new(tr("Works with Nextcloud, ownCloud, Koofr, Box and most NAS boxes. Nextcloud: https://your-cloud/remote.php/dav/files/USERNAME/ with an app password (Settings ▸ Security).")).size(12.0).weak());
                                     if ui.available_width() < 360.0 {
                                         ui.label(RichText::new(tr("Server address")).size(12.5).weak());
-                                        add_edit(ui, text_field("dav-url", &mut s.url).hint_text(tr("https://")).desired_width(f32::INFINITY));
+                                        fields::secret_field(ui, &mut s.url, &fields::Field::new("dav-url", fields::Kind::Url, f32::INFINITY, touch).hint(tr("https://")));
                                         ui.label(RichText::new(tr("User name")).size(12.5).weak());
                                         add_edit(ui, text_field("dav-user", &mut s.user).desired_width(f32::INFINITY));
                                         ui.label(RichText::new(tr("Password")).size(12.5).weak());
-                                        crate::clip::field(ui, field_id("dav-password"), &mut s.password, true, None, f32::INFINITY);
+                                        fields::secret_field(ui, &mut s.password, &fields::Field::new("dav-password", fields::Kind::Password, f32::INFINITY, touch));
                                     } else {
                                         egui::Grid::new("dav_grid").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
-                                            ui.label(tr("Server address")); add_edit(ui, text_field("dav-url", &mut s.url).hint_text(tr("https://")).desired_width(ui.available_width().min(320.0))); ui.end_row();
+                                            ui.label(tr("Server address")); fields::secret_field(ui, &mut s.url, &fields::Field::new("dav-url", fields::Kind::Url, ui.available_width().min(320.0), touch).hint(tr("https://"))); ui.end_row();
                                             ui.label(tr("User name")); add_edit(ui, text_field("dav-user", &mut s.user).desired_width(ui.available_width().min(320.0))); ui.end_row();
-                                            ui.label(tr("Password")); crate::clip::field(ui, field_id("dav-password"), &mut s.password, true, None, ui.available_width().min(320.0)); ui.end_row();
+                                            ui.label(tr("Password")); fields::secret_field(ui, &mut s.password, &fields::Field::new("dav-password", fields::Kind::Password, ui.available_width().min(320.0), touch)); ui.end_row();
                                         });
                                     }
                                     if sync::is_unencrypted_lan_url(&s.url) || s.allow_lan_http {
@@ -301,9 +303,9 @@ impl NotesApp {
                                                     if ui.button(tr("Cancel")).clicked() { g_cancel = true; }
                                                 });
                                                 ui.label(RichText::new(tr("Browser stuck on a page that won't load after signing in? Copy its address and paste it here:")).size(12.0).weak());
-                                                ui.horizontal_wrapped(|ui| {
-                                                    let field = crate::clip::field(ui, field_id("google-paste"), &mut self.st.sync_st.google_paste, false, Some("http://127.0.0.1:…".to_string()), ui.available_width().min(320.0));
-                                                    let go = ui.button(tr("Finish")).clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                                                ui.vertical(|ui| {
+                                                    let field = fields::secret_field(ui, &mut self.st.sync_st.google_paste, &fields::Field::new("google-paste", fields::Kind::Url, ui.available_width().min(320.0), touch).hint("http://127.0.0.1:…"));
+                                                    let go = ui.add(egui::Button::new(tr("Finish")).min_size(Vec2::new(0.0, if touch { 44.0 } else { 0.0 }))).clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                                                     if go && !self.st.sync_st.google_paste.trim().is_empty() {
                                                         if self.st.sync_st.google_paste.contains("code=") {
                                                             let _ = paste.send(std::mem::take(&mut self.st.sync_st.google_paste));
@@ -535,14 +537,15 @@ fn storage_summary(dir: &std::path::Path) -> String {
 
 /// The key box. A key belongs to the server named in the address, so it follows the address: pick
 /// another service and this box shows (and edits) that service's key, never the previous one's.
-fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32) {
+fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32, touch: bool) {
     ui.vertical(|ui| {
         let Some(host) = ai::key_host(&a.base_url) else {
             ui.add_enabled(false, egui::TextEdit::singleline(&mut String::new()).hint_text(tr("enter the server address first")).desired_width(width));
             return;
         };
         let mut key = a.keys.get(&host).cloned().unwrap_or_default();
-        if crate::clip::field(ui, field_id("ai-key"), &mut key, true, Some(tr("paste your key").to_string()), width).changed() {
+        let field = fields::Field::new("ai-key", fields::Kind::Key, width, touch).hint(tr("paste your key")).prefix(fields::key_prefix(&host));
+        if fields::secret_field(ui, &mut key, &field).changed() {
             a.set_key(&host, key.clone());
         }
         let note = if key.trim().is_empty() && a.local() { tr("No key needed for a server on this computer or home network.").to_string() } else { tf!("Key is sent to {host}", host = host) };

@@ -467,12 +467,14 @@ impl eframe::App for NotesApp {
             let wants = ctx.egui_wants_keyboard_input();
             let now = ctx.input(|i| i.time);
             // the keyboard follows focus changes (softkb.rs); whether it is up is what the system says, not a guess
+            let focus = ctx.memory(|m| m.focused());
             let out = self.kb.step(softkb::Frame {
                 now,
                 wants,
-                focus: ctx.memory(|m| m.focused()),
-                // what the keyboard edits: an API key or password, or not. egui only reports that while the field is on screen
-                purpose: ctx.output(|o| o.ime.as_ref().map(|i| i.purpose == egui::IMEPurpose::Password)),
+                focus,
+                // what the keyboard edits: an API key or password, or not. egui only reports that while the field is on screen.
+                // A key or password box that is showing its text (the Show button) is still a secret to the keyboard.
+                purpose: if focus.is_some_and(|f| fields::is_secret(&ctx, f)) { Some(true) } else { ctx.output(|o| o.ime.as_ref().map(|i| i.purpose == egui::IMEPurpose::Password)) },
                 tapped: ctx.input(|i| i.pointer.primary_released()),
                 visible: insets::current().is_some_and(|i| i.ime_visible),
             });
