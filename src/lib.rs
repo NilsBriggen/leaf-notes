@@ -8,6 +8,7 @@ mod audio;
 pub(crate) mod canvas;
 mod chrome;
 mod settings;
+mod fields;
 pub mod sync;
 mod app;
 pub mod storage;

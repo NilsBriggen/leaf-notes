@@ -10,10 +10,11 @@
 //! * egui-winit only makes a `Paste` event when its internal clipboard is not empty, so the bridge puts a
 //!   placeholder in there (`PRIMER`) that is swapped for the real text on its way in.
 //!
-//! The paste button next to key and password fields (`field`) reads the clipboard directly.
+//! The Paste button of `fields::secret_field` (next to API keys, passwords and addresses) reads the clipboard directly.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))] // the bridge itself is Android-only; its logic is tested everywhere
-use crate::chrome::sheet::Reveal;
-use eframe::egui::{self, Event, OutputCommand};
+use eframe::egui::{Event, OutputCommand};
+#[cfg(target_os = "android")]
+use eframe::egui;
 
 /// Sits in egui-winit's internal clipboard so that Ctrl+V always produces a `Paste` event; never reaches a text field.
 pub(crate) const PRIMER: &str = "\u{200b}";
@@ -84,31 +85,19 @@ impl egui::Plugin for Bridge {
     }
 }
 
-/// A text field; on Android with a Paste button beside it, since a phone has no Ctrl+V.
-/// The pasted text is trimmed (copied keys often carry a line break). `width` is as for `TextEdit::desired_width`.
-pub(crate) fn field(ui: &mut egui::Ui, id: egui::Id, text: &mut String, password: bool, hint: Option<String>, width: f32) -> egui::Response {
-    fn edit<'t>(id: egui::Id, text: &'t mut String, password: bool, hint: &Option<String>, width: f32) -> egui::TextEdit<'t> {
-        let mut e = egui::TextEdit::singleline(text).id(id).password(password).desired_width(width);
-        if let Some(h) = hint { e = e.hint_text(h.clone()); }
-        e
-    }
-    #[cfg(not(target_os = "android"))]
-    { ui.add(edit(id, text, password, &hint, width)).reveal() }
-    #[cfg(target_os = "android")]
-    {
-        ui.horizontal(|ui| {
-            let button_w = 76.0;
-            let mut r = ui.add(edit(id, text, password, &hint, (width.min(ui.available_width()) - button_w).max(80.0))).reveal();
-            if ui.button(crate::tr("Paste")).clicked() {
-                if let Some(t) = get_text().filter(|t| !t.trim().is_empty()) {
-                    *text = t.trim().to_string();
-                    r.mark_changed();
-                }
-            }
-            r
-        }).inner
-    }
-}
+/// Whether the Paste button of `fields::secret_field` can read the system clipboard (Android; tests have a stand-in).
+/// On the desktop Ctrl+V pastes into the focused box.
+pub(crate) const fn can_read() -> bool { cfg!(any(target_os = "android", test)) }
+
+// The text the tests pretend is on the system clipboard (`None`: can't be read).
+#[cfg(all(test, not(target_os = "android")))]
+thread_local! { pub(crate) static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) }; }
+
+#[cfg(all(test, not(target_os = "android")))]
+pub(crate) fn get_text() -> Option<String> { TEST_CLIPBOARD.with(|c| c.borrow().clone()) }
+
+#[cfg(not(any(test, target_os = "android")))]
+pub(crate) fn get_text() -> Option<String> { None }
 
 #[cfg(test)]
 mod tests {
