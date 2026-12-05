@@ -28,10 +28,9 @@ impl NotesApp {
                 card(ui)
                     .inner_margin(egui::Margin { left: 10, right: 10, top: if touch { 3 } else { 6 }, bottom: if touch { 1 } else { 4 } })
                     .show(ui, |ui| {
-                        // Touch screens: slightly smaller rows and uniform button padding across every tab
-                        // so toolbar height never jumps between tabs or tools.
+                        // Touch screens: uniform button padding across every tab so the toolbar height never
+                        // jumps between tabs or tools (the rows keep the 44 dp finger height).
                         if touch {
-                            ui.spacing_mut().interact_size.y = 30.0;
                             ui.spacing_mut().button_padding.y = 5.0;
                         }
                         ui.set_width(ui.available_width());
@@ -57,8 +56,8 @@ impl NotesApp {
                             let mut nudge_to: Option<f32> = None;
                             // Allocate dedicated scroll chevron buttons OUTSIDE the ScrollArea so they never obscure tools or swatches.
                             if chevron_left {
-                                let (r, resp) = ui.allocate_exact_size(Vec2::new(22.0, groups), Sense::click());
-                                let pill = Rect::from_center_size(r.center(), Vec2::new(22.0, 28.0));
+                                let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
+                                let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
                                 let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
                                 ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
                                 ui.painter().text(pill.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(17.0), ui.visuals().strong_text_color());
@@ -77,7 +76,7 @@ impl NotesApp {
                             let out = sa.show(ui, |ui| {
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                 ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    ui.spacing_mut().item_spacing.x = crate::touch::gap(2.0);
                                     self.ribbon_tab(ui);
                                 });
                             });
@@ -92,8 +91,8 @@ impl NotesApp {
                                 if can_right { paint_edge_fade(painter, out.inner_rect, false, bg); }
                             }
                             if chevron_right {
-                                let (r, resp) = ui.allocate_exact_size(Vec2::new(22.0, groups), Sense::click());
-                                let pill = Rect::from_center_size(r.center(), Vec2::new(22.0, 28.0));
+                                let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
+                                let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
                                 let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
                                 ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
                                 ui.painter().text(pill.center(), Align2::CENTER_CENTER, "›", FontId::proportional(17.0), ui.visuals().strong_text_color());
@@ -109,7 +108,7 @@ impl NotesApp {
                             if (can_left, can_right) != (had_left, had_right) {
                                 ui.ctx().request_repaint();
                             }
-                            if ui.add(egui::Button::new(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false)).tip("Hide the toolbar (click a tab to show it again)").clicked() {
+                            if ui.add(crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false)).tip("Hide the toolbar (click a tab to show it again)").clicked() {
                                 self.st.p.ribbon_open = false;
                                 self.st.dirty = true;
                             }
@@ -166,7 +165,7 @@ impl NotesApp {
         group(ui, "Text", true, |ui| {
             ui.add_enabled_ui(is_text, |ui| {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(2.0, 3.0);
+                    ui.spacing_mut().item_spacing = Vec2::new(crate::touch::gap(2.0), crate::touch::gap(3.0));
                     ui.horizontal(|ui| {
                         let hl = Color32::from_rgb(255, 236, 140);
                         for (t, tip, f) in [
@@ -293,7 +292,7 @@ impl NotesApp {
                 if self.st.p.pen >= i && self.st.p.pen > 0 { self.st.p.pen -= 1; }
                 self.st.dirty = true;
             }
-            if ui.add(egui::Button::new(RichText::new("+").size(18.0)).min_size(Vec2::new(26.0, 50.0)).frame_when_inactive(false))
+            if ui.add(crate::touch::button(RichText::new("+").size(18.0)).min_tap(Vec2::new(26.0, 50.0)).frame_when_inactive(false))
                 .tip("Add a pen (starts as a copy of the chosen one)")
                 .clicked()
             {
@@ -318,7 +317,7 @@ impl NotesApp {
         if self.st.canvas.tool == Tool::Eraser {
             group(ui, "Eraser settings", true, |ui| {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = crate::touch::gap(4.0);
                     let start = ui.cursor().left();
                     let opts = [("Part of a stroke", "Erases only where you rub, like a real eraser"), ("Whole stroke", "Erases every stroke it touches, in one go")];
                     if let Some(i) = segmented(ui, &opts, usize::from(!self.st.p.erase_partial)) { self.st.p.erase_partial = i == 0; }
@@ -333,10 +332,10 @@ impl NotesApp {
         } else if self.st.canvas.tool == Tool::Highlighter {
             group(ui, "Highlighter settings", true, |ui| {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = crate::touch::gap(4.0);
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr("Colour")).size(11.5).weak());
-                        ui.spacing_mut().interact_size = Vec2::new(32.0, 24.0);
+                        ui.spacing_mut().interact_size = crate::touch::tap_size(Vec2::new(32.0, 24.0));
                         let mut c = self.st.p.hl_color;
                         if ui.color_edit_button_srgba_unmultiplied(&mut c).tip("Any colour for the highlighter").changed() {
                             self.st.p.hl_color = [c[0], c[1], c[2], c[3].min(160)];
@@ -359,7 +358,7 @@ impl NotesApp {
             group(ui, "Pen settings", true, |ui| {
                 let before = *self.st.pen();
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = crate::touch::gap(4.0);
                     ui.spacing_mut().button_padding.y = ui.spacing().button_padding.y.min(5.0);
                     ui.horizontal(|ui| {
                         let kind = self.st.pen().kind;
@@ -369,20 +368,20 @@ impl NotesApp {
                                 if ui.selectable_label(kind == k, tr(k.name())).clicked() { self.st.pen().kind = k; }
                             }
                         }).response.tip("What the chosen pen writes like");
-                        ui.spacing_mut().interact_size = Vec2::new(32.0, 24.0);
+                        ui.spacing_mut().interact_size = crate::touch::tap_size(Vec2::new(32.0, 24.0));
                         let pen = self.st.pen();
                         let mut c = pen.color;
                         if ui.color_edit_button_srgba_unmultiplied(&mut c).tip("Colour and see-through-ness").changed() {
                             pen.color = c;
                             remember_color(&mut self.st.p.recent_colors, c);
                         }
-                        ui.spacing_mut().item_spacing.x = 3.0;
+                        ui.spacing_mut().item_spacing.x = crate::touch::gap(3.0);
                         let recent = self.st.p.recent_colors.clone();
                         for c in PEN_COLORS.iter().copied().chain(recent) {
                             let cur = self.st.pen().color;
                             if swatch(ui, c, cur == c).clicked() { self.st.pen().color = c; }
                         }
-                        if self.st.p.pens.len() > 1 && ui.add(egui::Button::new("🗑").frame_when_inactive(false)).tip("Remove this pen from My pens").clicked() {
+                        if self.st.p.pens.len() > 1 && ui.add(crate::touch::button("🗑").frame_when_inactive(false)).tip("Remove this pen from My pens").clicked() {
                             let i = self.st.p.pen;
                             self.st.p.pens.remove(i);
                             self.st.p.pen = i.min(self.st.p.pens.len() - 1);
@@ -480,7 +479,7 @@ impl NotesApp {
                     if rbtn(ui, "🗑", "Delete", false).clicked() { self.delete_selected_ink(); }
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 3.0;
+                            ui.spacing_mut().item_spacing.x = crate::touch::gap(3.0);
                             for c in PEN_COLORS {
                                 if swatch(ui, c, false).clicked() {
                                     let sel = self.st.canvas.selected.clone();
@@ -521,7 +520,7 @@ impl NotesApp {
         });
         group(ui, "Equation from words", true, |ui| {
             ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().item_spacing.y = crate::touch::gap(4.0);
                 let r = ui.add(egui::TextEdit::singleline(&mut self.st.jobs.eq_prompt).hint_text(tr("e.g. area of a circle")).desired_width(170.0));
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 if ui.button(tr("∑ Insert equation")).clicked() || enter { self.equation_from_words(); }

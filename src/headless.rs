@@ -174,6 +174,7 @@ mod clickthrough {
 
     struct Harness {
         ctx: egui::Context, app: crate::NotesApp, frame: eframe::Frame, t: f64, nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>, controls: HashMap<accesskit::NodeId, (accesskit::Role, String, egui::Rect)>,
+        parent: HashMap<accesskit::NodeId, accesskit::NodeId>, all: HashMap<accesskit::NodeId, (accesskit::Role, String)>, clickable: std::collections::HashSet<accesskit::NodeId>,
         size: egui::Vec2, touch: bool, pixels: Option<(HashMap<egui::TextureId, super::Tex>, Vec<egui::epaint::ClippedPrimitive>, f32)>,
         /// What the plain text labels on screen say (egui keeps their text in the node's value, not its label).
         texts: HashMap<accesskit::NodeId, String>,
@@ -188,7 +189,7 @@ mod clickthrough {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let app = crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), Some(std::env::temp_dir().join("ln-click.png")));
-            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), controls: HashMap::new(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)), texts: HashMap::new() };
+            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), controls: HashMap::new(), parent: HashMap::new(), all: HashMap::new(), clickable: Default::default(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)), texts: HashMap::new() };
             if touch { h.app.st.canvas.input = crate::Input::Finger; }
             h.run(vec![]);
             h.run(vec![]);
@@ -214,6 +215,9 @@ mod clickthrough {
                 self.texts.clear();
                 for (id, node) in u.nodes {
                     if node.role() == accesskit::Role::Label { if let Some(v) = node.value() { self.texts.insert(id, v.to_string()); } }
+                    for c in node.children() { self.parent.insert(*c, id); }
+                    if node.supports_action(accesskit::Action::Click) { self.clickable.insert(id); } else { self.clickable.remove(&id); }
+                    self.all.insert(id, (node.role(), node.label().unwrap_or_default().to_string()));
                     if let Some(b) = node.bounds() {
                         let r = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
                         if !node.is_hidden() { self.controls.insert(id, (node.role(), node.label().unwrap_or_default().to_string(), r)); }
@@ -616,17 +620,12 @@ mod clickthrough {
         for _ in 0..step { h.try_click("Next"); }
     }
 
-    /// Draws the main screens at laptop, narrow and phone sizes, light and dark, English and German, to
-    /// look the layout over (not a check).
-    #[test]
-    #[ignore]
-    fn render_gallery() {
-        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
-        let only = std::env::var("LEAFNOTES_SHOTS_ONLY").unwrap_or_default();
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::fs::create_dir_all(&dir).unwrap();
-        type Scene = (&'static str, fn(&mut Harness));
-        let scenes: Vec<Scene> = vec![
+    type Scene = (&'static str, fn(&mut Harness));
+
+    /// The screens and dialogs the app has, each as a step that brings it up. The gallery draws them and the
+    /// finger-target check walks them.
+    fn scenes() -> Vec<Scene> {
+        vec![
             ("home", |_| {}),
             ("nav", |h| { h.app.st.p.show_nav = true; }),
             ("tab-insert", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; }),
@@ -688,7 +687,31 @@ mod clickthrough {
             ("sync-ask", |h| { h.app.st.modals.push(ActiveModal::SyncAsk { pages: 14 }); }),
             ("news", |h| { h.app.st.modals.push(ActiveModal::News); }),
             ("crash", |h| { h.app.st.modals.push(ActiveModal::Crash { path: std::path::PathBuf::from("crash.txt"), text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION) }); }),
-        ];
+            // menus and popups that open from a control
+            ("overflow", |h| { h.try_click("⋯"); }),
+            ("tab-chip", |h| { h.try_click("Home ▾"); }),
+            ("paper-menu", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; h.run(vec![]); h.try_click("Paper ▾"); }),
+            ("tab-eraser", |h| { h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Eraser; h.app.st.p.ribbon_open = true; }),
+            ("tab-highlighter", |h| { h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Highlighter; h.app.st.p.ribbon_open = true; }),
+            ("tab-selection", |h| {
+                h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Lasso; h.app.st.p.ribbon_open = true;
+                h.app.st.canvas.selected = h.app.page().strokes.iter().map(|s| s.id).take(1).collect();
+            }),
+            ("tasks", |h| { h.app.st.p.show_nav = true; h.app.st.nav.tasks = true; }),
+            ("tag-filter", |h| { h.app.st.p.show_nav = true; h.app.st.nav.tag_filter = Some(crate::Tag::None); }),
+        ]
+    }
+
+    /// Draws the main screens at laptop, narrow and phone sizes, light and dark, English and German, to
+    /// look the layout over (not a check).
+    #[test]
+    #[ignore]
+    fn render_gallery() {
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let only = std::env::var("LEAFNOTES_SHOTS_ONLY").unwrap_or_default();
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir).unwrap();
+        let scenes = scenes();
         let configs = [
             ("lap", 1280.0, 800.0, 1.5, false, false, false, "en"),
             ("lapd", 1280.0, 800.0, 1.5, true, false, false, "en"),
@@ -737,24 +760,78 @@ mod clickthrough {
         h
     }
 
+    /// What may answer a tap without being a control of its own: selectable text, rendered equations (content, not
+    /// controls), and the scroll bars and panel
+    /// edges that a finger moves by dragging anywhere (egui widens a panel edge's grab zone on a finger layout).
+    fn is_exempt(role: accesskit::Role) -> bool {
+        use accesskit::Role::*;
+        matches!(role, Label | ScrollBar | Splitter | Image)
+    }
+
     fn is_interactive(role: accesskit::Role) -> bool {
         use accesskit::Role::*;
         matches!(role, Button | CheckBox | RadioButton | Switch | Link | Tab | Slider | SpinButton | ComboBox | TextInput | MultilineTextInput | SearchInput | MenuItem | DisclosureTriangle)
     }
 
+    /// The finger targets of the chrome on screen: the controls egui names (buttons, tabs, fields...) and anything
+    /// else that answers a tap, except a part of a control (the text run inside a text field) and what
+    /// `is_exempt` lists. What sits on the page itself (the blocks) is not chrome: it is drawn at the page's zoom
+    /// and its rects are in page units.
+    fn targets(h: &Harness) -> Vec<(String, egui::Rect)> {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
+        let part_of_a_control = |id: &accesskit::NodeId, r: &egui::Rect| h.controls.iter().any(|(o, (orole, _, or))| o != id && is_interactive(*orole) && or.contains_rect(*r));
+        let mut v: Vec<(String, egui::Rect)> = h.controls.iter()
+            .filter(|(id, (role, _, r))| {
+                (is_interactive(*role) || (h.clickable.contains(*id) && !is_exempt(*role) && !part_of_a_control(id, r)))
+                    && r.is_positive() && screen.contains_rect(*r) && !on_the_page(h, **id)
+            })
+            .map(|(_, (role, label, r))| (format!("{role:?} {label:?}"), *r))
+            .collect();
+        v.sort_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x).then(a.1.min.y.total_cmp(&b.1.min.y)).then(a.0.cmp(&b.0)));
+        v
+    }
+
     /// Controls on screen that are smaller than `min` dp on a side, as "role label WxH @x,y".
     fn too_small(h: &Harness, min: f32) -> Vec<String> {
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
-        let mut v: Vec<String> = h.controls.values()
-            .filter(|(role, _, r)| is_interactive(*role) && r.is_positive() && screen.contains_rect(*r))
-            .filter(|(_, _, r)| r.width() < min - 0.01 || r.height() < min - 0.01)
-            .map(|(role, label, r)| format!("{role:?} {label:?} {:.0}x{:.0} at {:.0},{:.0}", r.width(), r.height(), r.left(), r.top()))
+        let mut v: Vec<String> = targets(h).into_iter()
+            .filter(|(_, r)| r.width() < min - 0.01 || r.height() < min - 0.01)
+            .map(|(what, r)| format!("{what} {:.0}x{:.0} at {:.0},{:.0}", r.width(), r.height(), r.left(), r.top()))
             .collect();
         v.sort();
         v
     }
 
-    /// Prints what the checks below see at every size: `cargo test --release layout_report -- --ignored --nocapture`.
+    /// Pairs of neighbouring finger targets with less than `gap` dp of air between them (a finger lands between
+    /// two targets, not on one), as "a | b: Ndp". Targets that touch or overlap are one control to the eye (the
+    /// pill of a tab row, a button and its menu) and are not counted.
+    fn crowded(h: &Harness, gap: f32) -> Vec<String> {
+        let t = targets(h);
+        let mut v = vec![];
+        for (i, (a, ra)) in t.iter().enumerate() {
+            for (b, rb) in &t[i + 1..] {
+                let (dx, dy) = ((rb.left() - ra.right()).max(ra.left() - rb.right()), (rb.top() - ra.bottom()).max(ra.top() - rb.bottom()));
+                // side by side (they share some height) or stacked (they share some width), and close
+                let (beside, stacked) = (dy < 0.0 && dx > 0.01 && dx < gap - 0.01, dx < 0.0 && dy > 0.01 && dy < gap - 0.01);
+                if beside || stacked { v.push(format!("{a} | {b}: {:.1} dp", if beside { dx } else { dy })); }
+            }
+        }
+        v
+    }
+
+
+    /// Whether the control sits inside a block of the page (the canvas labels them `crate::canvas::PAGE_BLOCK`).
+    fn on_the_page(h: &Harness, id: accesskit::NodeId) -> bool {
+        let mut c = id;
+        if h.all.get(&c).is_some_and(|(_, l)| l == crate::canvas::PAGE_BLOCK) { return true; }
+        while let Some(p) = h.parent.get(&c) {
+            if h.all.get(p).is_some_and(|(_, l)| l == crate::canvas::PAGE_BLOCK) { return true; }
+            c = *p;
+        }
+        false
+    }
+
+    /// Prints what the checks below see at every size and in every scene:
+    /// `cargo test --release layout_report -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn layout_report() {
@@ -768,43 +845,75 @@ mod clickthrough {
             eprintln!("LAYOUT {name}: canvas {:.1}% of the height, {} controls under {MIN_TARGET} dp", sheet.height() / hgt * 100.0, small.len());
             for s in small { eprintln!("   {s}"); }
         }
+        let only = std::env::var("LEAFNOTES_SCENES").unwrap_or_default();
+        for (name, w, hgt, ppp) in DEVICES {
+            for (scene, step) in scenes() {
+                if !only.is_empty() && !only.split(',').any(|o| o == scene) { continue; }
+                let h = in_scene(w, hgt, ppp, step);
+                let small = too_small(&h, MIN_TARGET);
+                eprintln!("SCENE {name}/{scene}: {} controls under {MIN_TARGET} dp", small.len());
+                for s in small { eprintln!("   {s}"); }
+                for s in crowded(&h, MIN_GAP) { eprintln!("   CROWDED {s}"); }
+            }
+        }
     }
 
     /// The smallest a finger target may be, in dp (and the card's "44 dp" rule).
     const MIN_TARGET: f32 = 44.0;
+    /// The least air between two neighbouring finger targets, in dp.
+    const MIN_GAP: f32 = crate::touch::TOUCH_GAP;
 
-    /// What a phone or tablet must keep: the writing area's share of the screen height, and the most controls
-    /// that may still be smaller than [`MIN_TARGET`]. The share is the goal (70%, every device, keyboard closed);
-    /// the control count is today's measured state, the goal being 0. Mobile layout cards lower the count as they
-    /// fix things (never the other way round); a regression fails the test.
-    ///   (device, least canvas share, most small controls)
-    const LAYOUT_FLOOR: [(&str, f32, usize); 4] = [
-        ("tab-land", 0.70, 35), ("tab-port", 0.70, 20), ("phone-port", 0.70, 5), ("phone-land", 0.70, 15),
+    /// A device with one scene brought up and settled.
+    fn in_scene(w: f32, hgt: f32, ppp: f32, step: fn(&mut Harness)) -> Harness {
+        let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), true);
+        for _ in 0..30 { h.run(vec![]); }
+        step(&mut h);
+        // 16 frames (~0.27 s): egui's 0.2 s fade-in of dialogs and menus is over
+        for _ in 0..16 { h.run(vec![]); }
+        h
+    }
+
+    /// What a phone or tablet must keep: the writing area's share of the screen height (70%, every device,
+    /// keyboard closed).
+    ///   (device, least canvas share)
+    const LAYOUT_FLOOR: [(&str, f32); 4] = [
+        ("tab-land", 0.70), ("tab-port", 0.70), ("phone-port", 0.70), ("phone-land", 0.70),
     ];
 
     #[test]
     fn the_canvas_keeps_its_share_of_the_screen() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for ((name, w, hgt, ppp), (floor_name, least, _)) in DEVICES.into_iter().zip(LAYOUT_FLOOR) {
+        for ((name, w, hgt, ppp), (floor_name, least)) in DEVICES.into_iter().zip(LAYOUT_FLOOR) {
             assert_eq!(name, floor_name);
             let h = device(w, hgt, ppp);
             let share = h.app.st.canvas.sheet.height() / hgt;
             assert!(h.app.st.canvas.sheet.is_positive(), "{name}: no writing area was drawn");
             assert!(share >= least, "{name}: the writing area is {:.0}% of the screen height, down from the {:.0}% it must keep", share * 100.0, least * 100.0);
             if hgt > w { eprintln!("{name}: canvas {:.0}% of the height (goal for portrait: 70%)", share * 100.0); }
+            // the toolbar open (it is closed by default on a phone) must not push the page under the floor either
+            let mut h = device(w, hgt, ppp);
+            h.app.st.p.ribbon_open = true;
+            for _ in 0..8 { h.run(vec![]); }
+            let open = h.app.st.canvas.sheet.height() / hgt;
+            // a phone on its side is 411 dp tall: a 48 dp title row and a 44 dp tool strip alone take 22% of it
+            let open_least = if hgt < 500.0 { 0.65 } else { least };
+            assert!(open >= open_least, "{name}: with the toolbar open the writing area is {:.0}% of the screen height, it must keep {:.0}%", open * 100.0, open_least * 100.0);
         }
     }
 
+    /// The golden test of the card: on a finger device, every control of every screen is at least 44 dp each way.
     #[test]
-    fn finger_targets_do_not_get_smaller() {
+    fn every_finger_target_is_44_dp_on_every_screen() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for ((name, w, hgt, ppp), (_, _, most)) in DEVICES.into_iter().zip(LAYOUT_FLOOR) {
-            let h = device(w, hgt, ppp);
-            assert!(h.app.st.nav.touch_ui, "{name}: the finger layout is on");
-            let small = too_small(&h, MIN_TARGET);
-            assert!(small.len() <= most, "{name}: {} controls under {MIN_TARGET} dp, at most {most} allowed:\n  {}", small.len(), small.join("\n  "));
-            if small.len() < most { eprintln!("{name}: only {} controls under {MIN_TARGET} dp now: lower LAYOUT_FLOOR from {most}", small.len()); }
+        let mut bad = vec![];
+        for (name, w, hgt, ppp) in DEVICES {
+            for (scene, step) in scenes() {
+                let h = in_scene(w, hgt, ppp, step);
+                assert!(h.app.st.nav.touch_ui, "{name}/{scene}: the finger layout is on");
+                for s in too_small(&h, MIN_TARGET) { bad.push(format!("{name}/{scene}: {s}")); }
+            }
         }
+        assert!(bad.is_empty(), "{} controls under {MIN_TARGET} dp:\n  {}", bad.len(), bad.join("\n  "));
     }
 
     #[test]

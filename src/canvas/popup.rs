@@ -210,11 +210,11 @@ pub(crate) fn popup_ui(
                         .show(ui, |ui| {
                             for (i, (label, icon, _)) in items.iter().enumerate() {
                                 let r = ui.add(
-                                    egui::Button::new(RichText::new(tf!("{icon}   {label}", icon = icon, label = tr(label))).size(13.5))
+                                    crate::touch::button(RichText::new(tf!("{icon}   {label}", icon = icon, label = tr(label))).size(13.5))
                                         .truncate()
                                         .selected(i == sel)
                                         .frame_when_inactive(false)
-                                        .min_size(Vec2::new(ui.available_width(), 28.0)),
+                                        .min_tap(Vec2::new(ui.available_width(), 28.0)),
                                 );
                                 if r.clicked() {
                                     picked = Some(i);

@@ -201,8 +201,8 @@ impl NotesApp {
                 ui.label(RichText::new(tr("Android will ask you to confirm next.")).weak());
                 ui.add_space(12.0);
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add(egui::Button::new(RichText::new(tr("Allow and record")).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(0.0, 34.0))).clicked() { allow = true; }
-                    if ui.add(egui::Button::new(tr("Not now")).min_size(Vec2::new(0.0, 34.0))).clicked() { no = true; }
+                    if ui.add(crate::touch::button(RichText::new(tr("Allow and record")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(0.0, 34.0))).clicked() { allow = true; }
+                    if ui.add(crate::touch::button(tr("Not now")).min_tap(Vec2::new(0.0, 34.0))).clicked() { no = true; }
                 });
             });
         });
@@ -242,8 +242,8 @@ impl NotesApp {
                     ui.label(RichText::new(tr("Study")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
                     ui.add(egui::Label::new(RichText::new(format!("·  {}", sd.title)).size(14.0).weak()).truncate());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).clicked() { close = true; }
-                        if sd.undo.is_some() && ui.add(egui::Button::new(tr("↶ Undo")).frame_when_inactive(false)).tip("Take the last rating back (Backspace)").clicked() { back = true; }
+                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).clicked() { close = true; }
+                        if sd.undo.is_some() && ui.add(crate::touch::button(tr("↶ Undo")).frame_when_inactive(false)).tip("Take the last rating back (Backspace)").clicked() { back = true; }
                     });
                 });
                 let done = sd.total - sd.queue.len();
@@ -264,13 +264,13 @@ impl NotesApp {
                             }
                             ui.add_space(14.0);
                             ui.horizontal_wrapped(|ui| {
-                                if !sd.missed.is_empty() && ui.add(egui::Button::new(RichText::new(tf!("Practise the {n} missed", n = sd.missed.len())).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(110.0, 32.0))).clicked() {
+                                if !sd.missed.is_empty() && ui.add(crate::touch::button(RichText::new(tf!("Practise the {n} missed", n = sd.missed.len())).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(110.0, 32.0))).clicked() {
                                     sd.queue = std::mem::take(&mut sd.missed);
                                     sd.total = sd.queue.len();
                                     sd.tally = [0; 3];
                                     sd.shown = false;
                                 }
-                                if ui.add(egui::Button::new(tr("Close")).min_size(Vec2::new(100.0, 32.0))).clicked() { close = true; }
+                                if ui.add(crate::touch::button(tr("Close")).min_tap(Vec2::new(100.0, 32.0))).clicked() { close = true; }
                             });
                             ui.add_space(10.0);
                         });
@@ -293,7 +293,7 @@ impl NotesApp {
                         });
                         ui.add_space(14.0);
                         let keycap_btn = |ui: &mut egui::Ui, label: &str, key_hint: Option<&str>, fill: Color32, w: f32| -> bool {
-                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, if fit.phone { sheet::PHONE_ACTION } else { 38.0 }), Sense::click());
+                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, if fit.phone { sheet::PHONE_ACTION } else { crate::touch::tap(38.0) }), Sense::click());
                             let bg = if resp.hovered() { mix(fill, Color32::WHITE, 0.12) } else { fill };
                             ui.painter().rect_filled(rect, 10.0, bg);
                             let lg = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(14.0), Color32::WHITE);
@@ -503,7 +503,7 @@ impl NotesApp {
             ui.add(egui::TextEdit::multiline(&mut r.text).desired_rows(4).desired_width(f32::INFINITY).font(if r.math { egui::TextStyle::Monospace } else { egui::TextStyle::Body })).reveal();
             if r.math && !r.text.trim().is_empty() { math::math_label(ui, &r.text, 20.0); }
             ui.horizontal_wrapped(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr("Replace the ink")).color(Color32::WHITE)).fill(accent_base())).clicked() { done = Some(Some(false)); }
+                if ui.add(crate::touch::button(RichText::new(tr("Replace the ink")).color(Color32::WHITE)).fill(accent_base())).clicked() { done = Some(Some(false)); }
                 if ui.button(tr("Add it, keep the ink")).clicked() { done = Some(Some(true)); }
                 if ui.button(tr("Cancel")).clicked() { done = Some(None); }
             });
@@ -525,7 +525,7 @@ impl NotesApp {
             ui.label(RichText::new(tr("Make a transcript?")).font(rich::serif(20.0)));
             ui.label(tf!("About {min} minutes of audio (≈{mb} MB) will be sent to {host} to be turned into text. Services charge for this by the minute.", min = format!("{:.0}", (secs / 60.0).ceil()), mb = format!("{:.0}", secs * 32_000.0 / 1e6), host = host));
             ui.horizontal_wrapped(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr("Send it")).color(Color32::WHITE)).fill(accent_base())).clicked() { go = Some(true); }
+                if ui.add(crate::touch::button(RichText::new(tr("Send it")).color(Color32::WHITE)).fill(accent_base())).clicked() { go = Some(true); }
                 if ui.button(tr("Cancel")).clicked() { go = Some(false); }
             });
         });
@@ -566,7 +566,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Recently deleted")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);
@@ -642,7 +642,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Keyboard shortcuts")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);

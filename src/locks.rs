@@ -422,7 +422,7 @@ impl NotesApp {
                         ui.spinner();
                         ui.label(tr("Encrypting…"));
                     } else {
-                        if ui.add(egui::Button::new(RichText::new(tr("🔒  Lock")).color(Color32::WHITE)).fill(accent_base())).clicked() { go = true; }
+                        if ui.add(crate::touch::button(RichText::new(tr("🔒  Lock")).color(Color32::WHITE)).fill(accent_base())).clicked() { go = true; }
                         if ui.button(tr("Cancel")).clicked() { cancel = true; }
                     }
                 });

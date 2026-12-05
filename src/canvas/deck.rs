@@ -40,14 +40,14 @@ pub(crate) fn deck_view(
         let min_w = if full_w { ui.available_width() } else { 150.0 };
         let b = ui.add_enabled(
             ready > 0,
-            egui::Button::new(
+            crate::touch::button(
                 RichText::new(tf!("▶  Study{x}", x = if due + new > 0 { format!(" ({})", due + new) } else { String::new() }))
                     .size(15.0)
                     .color(Color32::WHITE),
             )
             .fill(accent_base())
             .corner_radius(18)
-            .min_size(Vec2::new(min_w, 36.0)),
+            .min_tap(Vec2::new(min_w, 36.0)),
         );
         b.tip("Go through the cards; due and new ones come first").clicked()
     };
@@ -97,9 +97,9 @@ pub(crate) fn deck_view(
                         ui.label(RichText::new(tr(&label)).size(11.0).color(col));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().button_padding = Vec2::new(6.0, 2.0);
-                            if ui.add(egui::Button::new("🗑").frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Delete this card").clicked() { remove = Some(i); }
-                            if i + 1 < n && ui.add(egui::Button::new("↓").frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Move down").clicked() { swap = Some((i, i + 1)); }
-                            if i > 0 && ui.add(egui::Button::new("↑").frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Move up").clicked() { swap = Some((i, i - 1)); }
+                            if ui.add(crate::touch::button("🗑").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Delete this card").clicked() { remove = Some(i); }
+                            if i + 1 < n && ui.add(crate::touch::button("↓").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Move down").clicked() { swap = Some((i, i + 1)); }
+                            if i > 0 && ui.add(crate::touch::button("↑").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Move up").clicked() { swap = Some((i, i - 1)); }
                         });
                     });
                     let mut draw_side = |ui: &mut egui::Ui, k: usize, side: &str, text: &mut String, hint: &str| {
@@ -165,8 +165,8 @@ pub(crate) fn deck_view(
             ui.label(RichText::new(tr("No cards yet.")).weak());
         }
         let add = ui.add(
-            egui::Button::new(RichText::new(tr("+  Add card")).size(14.0).color(acc))
-                .min_size(Vec2::new(ui.available_width(), 40.0))
+            crate::touch::button(RichText::new(tr("+  Add card")).size(14.0).color(acc))
+                .min_tap(Vec2::new(ui.available_width(), 40.0))
                 .corner_radius(12)
                 .fill(ui.visuals().faint_bg_color)
                 .stroke(EStroke::new(1.0, acc.gamma_multiply(0.5))),
@@ -183,7 +183,7 @@ pub(crate) fn deck_view(
         match &mut bulk {
             None => {
                 if ui
-                    .add(egui::Button::new(tr("Add many from text…")).frame_when_inactive(false))
+                    .add(crate::touch::button(tr("Add many from text…")).frame_when_inactive(false))
                     .tip("One card per line: “front :: back”, front and back separated by a tab, or Q: and A: lines")
                     .clicked()
                 {

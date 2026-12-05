@@ -221,11 +221,15 @@ impl eframe::App for NotesApp {
         if touch != self.st.nav.touch_ui && self.st.canvas.current.is_none() {
             self.st.nav.touch_ui = touch;
             ctx.all_styles_mut(|s| {
-                s.spacing.interact_size.y = if touch { 36.0 } else { 26.0 };
+                s.spacing.interact_size = if touch { Vec2::splat(TOUCH_MIN) } else { Vec2::new(40.0, 26.0) };
                 s.spacing.button_padding = if touch { Vec2::new(14.0, 8.0) } else { Vec2::new(10.0, 5.0) };
                 s.spacing.item_spacing = if touch { Vec2::new(10.0, 8.0) } else { Vec2::new(8.0, 6.0) };
+                // a panel edge is a 6 dp line: a finger needs a wider grab zone around it
+                s.interaction.resize_grab_radius_side = if touch { TOUCH_MIN / 2.0 } else { 3.0 };
+                s.interaction.resize_grab_radius_corner = if touch { TOUCH_MIN / 2.0 } else { 10.0 };
             });
         }
+        crate::touch::set(self.st.nav.touch_ui);
         let (w, h) = (ctx.content_rect().width(), ctx.content_rect().height());
         self.st.nav.compact = self.st.p.compact_chrome && (self.st.nav.touch_ui || h < 520.0);
         self.st.nav.phone = self.st.nav.compact && (w < PHONE_W || h < PHONE_LAND_H);

@@ -105,7 +105,7 @@ impl NotesApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("All tasks")).font(rich::serif(18.0)).color(ui.visuals().strong_text_color()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Back to pages").clicked() { self.st.nav.tasks = false; }
+                if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Back to pages").clicked() { self.st.nav.tasks = false; }
             });
         });
         ui.label(RichText::new(tr("Open to-dos from every notebook. Tick them off here.")).size(11.5).weak());
@@ -166,7 +166,7 @@ impl NotesApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr(if self.st.nav.tag_filter.is_some() && self.st.nav.search.trim().is_empty() && !self.st.nav.search_open { "Tags" } else { "Search" })).size(15.0).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                     self.st.nav.search.clear();
                     self.st.nav.tag_filter = None;
                     self.st.nav.search_open = false;
@@ -185,7 +185,7 @@ impl NotesApp {
             ui.add_space(4.0);
         }
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+            ui.spacing_mut().item_spacing = Vec2::splat(crate::touch::gap(4.0));
             for (t, label) in [
                 (None, tr("All")),
                 (Some(Tag::None), tr("Any tag")),
@@ -193,16 +193,16 @@ impl NotesApp {
                 (Some(Tag::Important), tr("★ Important")),
                 (Some(Tag::Question), tr("? Question")),
             ] {
-                if ui.add(egui::Button::new(RichText::new(label).size(12.0)).selected(self.st.nav.tag_filter == t).corner_radius(10)).clicked() {
+                if ui.add(crate::touch::button(RichText::new(label).size(12.0)).selected(self.st.nav.tag_filter == t).corner_radius(10)).clicked() {
                     self.st.nav.tag_filter = t;
                 }
             }
         });
         // Wrapped scope chips so German / French labels never clip on narrow panels.
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+            ui.spacing_mut().item_spacing = Vec2::splat(crate::touch::gap(4.0));
             for (k, label) in [(0u8, "Everywhere"), (1, "This notebook"), (2, "This section")] {
-                if ui.add(egui::Button::new(RichText::new(tr(label)).size(11.5)).selected(self.st.nav.search_scope == k).corner_radius(10)).clicked() {
+                if ui.add(crate::touch::button(RichText::new(tr(label)).size(11.5)).selected(self.st.nav.search_scope == k).corner_radius(10)).clicked() {
                     self.st.nav.search_scope = k;
                     self.st.cache.search_cache = None;
                 }

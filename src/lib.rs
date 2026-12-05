@@ -45,6 +45,8 @@ mod palm_guard;
 mod palm_replay_tests;
 pub(crate) mod state;
 pub(crate) use i18n::tr;
+mod touch;
+pub(crate) use touch::{TapExt, TOUCH_MIN};
 use state::*;
 
 /// Frames the window has drawn in a `--screenshot` run (none means the system isn't giving it any).

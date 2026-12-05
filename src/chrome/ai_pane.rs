@@ -23,14 +23,14 @@ impl NotesApp {
                     ui.label(RichText::new("✦").size(17.0).color(acc));
                     ui.label(RichText::new(tr("Assistant")).size(16.0).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Close").clicked() {
+                        if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Close").clicked() {
                             self.st.p.show_ai = false;
                             self.st.dirty = true;
                         }
-                        if ui.add(egui::Button::new("⚙").frame_when_inactive(false)).tip("AI settings").clicked() {
+                        if ui.add(crate::touch::button("⚙").frame_when_inactive(false)).tip("AI settings").clicked() {
                             self.st.modals.open_settings(3);
                         }
-                        if !self.st.jobs.ai_log.is_empty() && ui.add(egui::Button::new("🗑").frame_when_inactive(false)).tip("Clear the conversation").clicked() {
+                        if !self.st.jobs.ai_log.is_empty() && ui.add(crate::touch::button("🗑").frame_when_inactive(false)).tip("Clear the conversation").clicked() {
                             self.st.jobs.ai_log.clear();
                         }
                     });
@@ -51,20 +51,20 @@ impl NotesApp {
                     }
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                        ui.spacing_mut().item_spacing = Vec2::splat(crate::touch::gap(4.0));
                         for (label, prompt) in [
                             ("Summarize", "Summarize this page in a few bullet points."),
                             ("Action items", "List the action items from this page as a checklist."),
                             ("Quiz me", "Write 3 short quiz questions about this page. Put the answers at the end."),
                             ("Explain", "Explain the main idea of this page simply, with one example."),
                         ] {
-                            if ui.add(egui::Button::new(RichText::new(tr(label)).size(12.0)).corner_radius(10)).clicked() {
+                            if ui.add(crate::touch::button(RichText::new(tr(label)).size(12.0)).corner_radius(10)).clicked() {
                                 *picked = Some(tr(prompt).into());
                             }
                         }
                         for p in prompts.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from) {
                             let label: String = p.chars().take(24).collect();
-                            if ui.add(egui::Button::new(RichText::new(label).size(12.0)).corner_radius(10)).tip(&p).clicked() {
+                            if ui.add(crate::touch::button(RichText::new(label).size(12.0)).corner_radius(10)).tip(&p).clicked() {
                                 *picked = Some(p);
                             }
                         }
@@ -109,7 +109,7 @@ impl NotesApp {
                                 let _ = rich::view(ui, text, 13.5, 0, &colors);
                                 if !text.starts_with('⚠') && streaming_idx != Some(i) && !text.is_empty() {
                                     ui.horizontal_wrapped(|ui| {
-                                        ui.menu_button(RichText::new(tr("↧ Insert")).small(), |ui| {
+                                        ui.menu_button({ let t = RichText::new(tr("↧ Insert")); if crate::touch::on() { t } else { t.small() } }, |ui| {
                                             if ui.button(tr("At the end of the page")).clicked() { insert = Some(i); ui.close(); }
                                             if self.st.canvas.last_text.is_some() && ui.button(tr("Below the note I was writing in")).clicked() {
                                                 insert = Some(i);
@@ -117,7 +117,7 @@ impl NotesApp {
                                                 ui.close();
                                             }
                                         });
-                                        if ui.small_button(tr("⧉ Copy")).clicked() { ui.ctx().copy_text(text.clone()); }
+                                        if ui.add(crate::touch::small_button(tr("⧉ Copy"))).clicked() { ui.ctx().copy_text(text.clone()); }
                                     });
                                 }
                             });
@@ -135,7 +135,7 @@ impl NotesApp {
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(RichText::new(tr("Thinking…")).weak());
-                            if ui.small_button(tr("Stop")).clicked() {
+                            if ui.add(crate::touch::small_button(tr("Stop"))).clicked() {
                                 self.st.jobs.cancel_ai();
                                 self.st.say("Stopped.");
                             }
@@ -155,7 +155,7 @@ impl NotesApp {
                 let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
                 ui.add(egui::TextEdit::multiline(&mut self.st.jobs.ai_prompt).id(input_id).hint_text(tr("Ask about this page…")).desired_rows(prompt_rows).desired_width(f32::INFINITY));
                 ui.horizontal_wrapped(|ui| {
-                    let send = ui.add(egui::Button::new(RichText::new(tr("Send ➤")).color(Color32::WHITE)).fill(accent_base())).clicked();
+                    let send = ui.add(crate::touch::button(RichText::new(tr("Send ➤")).color(Color32::WHITE)).fill(accent_base())).clicked();
                     if !self.st.nav.touch_ui {
                         ui.label(RichText::new(tr("Shift+Enter for a new line")).size(10.5).weak());
                     }

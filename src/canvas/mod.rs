@@ -136,6 +136,10 @@ impl Capture {
     }
 }
 
+/// What a block of the page is called in the accessibility tree: what sits inside one is page content (drawn at
+/// the page's zoom), not chrome.
+pub(crate) const PAGE_BLOCK: &str = "Page block";
+
 /// True if `file` is a rendered PDF printout page (`<stem>-page<N>.png`).
 pub(crate) fn printout_page_num(file: &str) -> Option<u32> {
     file.strip_suffix(".png")
@@ -167,12 +171,12 @@ pub(crate) fn page_view(
                 ui.horizontal_wrapped(|ui| {
                     if !touch {
                         if !st.nav.nav_back.is_empty()
-                            && ui.add(egui::Button::new(RichText::new("◂").size(12.0)).frame_when_inactive(false)).tip("Back to the page before (Alt+←)").clicked()
+                            && ui.add(crate::touch::button(RichText::new("◂").size(12.0)).frame_when_inactive(false)).tip("Back to the page before (Alt+←)").clicked()
                         {
                             action = Some(PageAction::Nav(true));
                         }
                         if !st.nav.nav_fwd.is_empty()
-                            && ui.add(egui::Button::new(RichText::new("▸").size(12.0)).frame_when_inactive(false)).tip("Forward (Alt+→)").clicked()
+                            && ui.add(crate::touch::button(RichText::new("▸").size(12.0)).frame_when_inactive(false)).tip("Forward (Alt+→)").clicked()
                         {
                             action = Some(PageAction::Nav(false));
                         }
@@ -189,7 +193,7 @@ pub(crate) fn page_view(
                         ui.label(RichText::new(tr("↩ Linked from")).size(11.0).weak());
                         for (title, at) in backlinks {
                             let t = if title.trim().is_empty() { tr("Untitled page") } else { title.as_str() };
-                            if ui.add(egui::Button::new(RichText::new(t).size(11.0).color(accent(ui))).corner_radius(9).min_size(Vec2::new(0.0, 18.0))).clicked() {
+                            if ui.add(crate::touch::button(RichText::new(t).size(11.0).color(accent(ui))).corner_radius(9).min_tap(Vec2::new(0.0, 18.0))).clicked() {
                                 action = Some(PageAction::Go(at.0, at.1, at.2));
                             }
                         }
@@ -215,7 +219,8 @@ pub(crate) fn page_view(
                             .frame(egui::Frame::NONE)
                             .hint_text(RichText::new(tr("Untitled page")).font(rich::serif(if touch { 20.0 } else { 24.0 })))
                             .desired_width(w)
-                            .margin(egui::Margin::ZERO),
+                            .margin(egui::Margin::symmetric(0, if touch { 9 } else { 0 }))
+                            .min_tap(Vec2::ZERO),
                     );
                     if st.nav.focus_id == Some(r.id) {
                         r.request_focus();
@@ -245,15 +250,15 @@ pub(crate) fn page_view(
                         page.blocks.push(b);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let m = ui.add(egui::Button::new(RichText::new("⋯").size(18.0)).frame_when_inactive(false)).tip("Page actions");
+                        let m = ui.add(crate::touch::button(RichText::new("⋯").size(18.0)).frame_when_inactive(false)).tip("Page actions");
                         let heads = outline(page);
                         if heads.len() >= 2 {
-                            let o = ui.add(egui::Button::new(RichText::new("☰").size(16.0)).frame_when_inactive(false)).tip("Outline — jump to a heading");
+                            let o = ui.add(crate::touch::button(RichText::new("☰").size(16.0)).frame_when_inactive(false)).tip("Outline — jump to a heading");
                             egui::Popup::menu(&o).show(|ui| outline_items(ui, page.id, &heads, st));
                         }
                         let star = ui
                             .add(
-                                egui::Button::new(
+                                crate::touch::button(
                                     RichText::new(if fav { "★" } else { "☆" })
                                         .size(18.0)
                                         .color(if fav { Color32::from_rgb(234, 179, 8) } else { ui.visuals().weak_text_color() }),
@@ -850,7 +855,7 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
                     !busy,
                     egui::TextEdit::singleline(&mut st.locks.unlock_pw).password(!show).hint_text(tr("Password")).desired_width(250.0),
                 ));
-                if ui.add_enabled(!busy, egui::Button::new(if show { "🙈" } else { "👁" }).frame_when_inactive(false)).tip(if show { "Hide the password" } else { "Show the password" }).clicked() {
+                if ui.add_enabled(!busy, crate::touch::button(if show { "🙈" } else { "👁" }).frame_when_inactive(false)).tip(if show { "Hide the password" } else { "Show the password" }).clicked() {
                     show ^= true;
                 }
                 r
@@ -872,7 +877,7 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
                 ui.spinner();
                 ui.label(tr("Unlocking…"));
             });
-        } else if ui.add(egui::Button::new(RichText::new(tr("Unlock")).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(140.0, 34.0))).clicked() {
+        } else if ui.add(crate::touch::button(RichText::new(tr("Unlock")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(140.0, 34.0))).clicked() {
             go = true;
         }
     });

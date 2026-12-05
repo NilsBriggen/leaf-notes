@@ -548,6 +548,7 @@ pub fn math_label_styled(ui: &mut egui::Ui, src: &str, size: f32, color: Color32
     }
     let paint_box = |ui: &mut egui::Ui, b: MBox| -> egui::Response {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(b.w.max(8.0), b.asc + b.desc), egui::Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, src));
         let origin = Pos2::new(rect.left(), rect.top() + b.asc);
         let painter = ui.painter_at(rect.expand(4.0));
         for it in b.items {
