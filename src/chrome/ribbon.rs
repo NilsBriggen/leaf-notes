@@ -6,17 +6,11 @@ use crate::*;
 use eframe::egui::{Align2, FontId, Rect, RichText, Sense};
 
 impl NotesApp {
+    /// The toolbar on a layout with room to spare (desktop, a big window): a panel under the title bar that takes its
+    /// height from the page. Touch layouts use [`NotesApp::ribbon_float`] instead, which takes nothing from it.
     pub(crate) fn ribbon(&mut self, ui: &mut egui::Ui) {
-        let kb = self.st.canvas.typing_kb;
-        let compact = self.st.nav.compact;
-        if !self.st.p.ribbon_open || kb {
+        if !self.st.p.ribbon_open || self.st.canvas.typing_kb {
             self.st.nav.ribbon_sheet = false;
-            return;
-        }
-        // A phone gets one row of the tools used most, and everything else in a sheet from the bottom.
-        if self.st.nav.phone {
-            self.tool_strip(ui);
-            if self.st.nav.ribbon_sheet { self.ribbon_sheet(ui.ctx()); }
             return;
         }
         let desk = ui.visuals().panel_fill;
@@ -24,96 +18,101 @@ impl NotesApp {
         egui::Panel::top("ribbon")
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(desk).inner_margin(egui::Margin { left: 14, right: 14, top: 0, bottom: if touch { 6 } else { 12 } }))
+            .show(ui, |ui| self.ribbon_row(ui));
+    }
+
+    /// The tabs' groups in a card, side by side; they scroll sideways when they don't fit.
+    pub(super) fn ribbon_row(&mut self, ui: &mut egui::Ui) {
+        let compact = self.st.nav.compact;
+        let touch = self.st.nav.touch_ui;
+        card(ui)
+            .inner_margin(egui::Margin { left: 10, right: 10, top: if touch { 3 } else { 6 }, bottom: if touch { 1 } else { 4 } })
             .show(ui, |ui| {
-                card(ui)
-                    .inner_margin(egui::Margin { left: 10, right: 10, top: if touch { 3 } else { 6 }, bottom: if touch { 1 } else { 4 } })
-                    .show(ui, |ui| {
-                        // Touch screens: uniform button padding across every tab so the toolbar height never
-                        // jumps between tabs or tools (the rows keep the 44 dp finger height).
-                        if touch {
-                            ui.spacing_mut().button_padding.y = 5.0;
+                // Touch screens: uniform button padding across every tab so the toolbar height never
+                // jumps between tabs or tools (the rows keep the 44 dp finger height).
+                if touch {
+                    ui.spacing_mut().button_padding.y = 5.0;
+                }
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                ui.spacing_mut().scroll.bar_width = 4.0;
+                ui.horizontal_top(|ui| {
+                    let (row, gap, bar) = (ui.spacing().interact_size.y, ui.spacing().item_spacing.y, ui.spacing().scroll);
+                    let groups = (row * 2.0 + 6.0).max(52.0) + if row < 30.0 { 13.0 + gap } else { 0.0 };
+                    // no scroll bar in compact chrome: the faded edge says "more this way" and a finger just drags
+                    let bar_h = if compact { 0.0 } else { bar.bar_width + bar.bar_inner_margin + bar.bar_outer_margin };
+                    ui.set_min_height(groups + bar_h);
+                    let fold = 16.0 + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+                    let tab_key = self.st.tab as u8;
+                    let nudge_id = egui::Id::unique(("ribbon-nudge", tab_key));
+                    let edge_id = egui::Id::unique(("ribbon-edges", tab_key));
+                    let pending_offset: Option<f32> = ui.data_mut(|d| d.remove_temp(nudge_id));
+                    let (had_left, had_right, last_off, last_max) = ui.data(|d| d.get_temp::<(bool, bool, f32, f32)>(edge_id)).unwrap_or((false, false, 0.0, 0.0));
+                    let (chevron_left, chevron_right) = (had_left && !compact, had_right && !compact);
+                    let chevron_slot = 24.0;
+                    let reserved = (if chevron_left { chevron_slot } else { 0.0 }) + (if chevron_right { chevron_slot } else { 0.0 });
+                    let w = (ui.available_width() - fold - reserved).max(80.0);
+                    let step = (w * 0.55).max(140.0);
+                    let mut nudge_to: Option<f32> = None;
+                    // Allocate dedicated scroll chevron buttons OUTSIDE the ScrollArea so they never obscure tools or swatches.
+                    if chevron_left {
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
+                        let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
+                        let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
+                        ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+                        ui.painter().text(pill.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(17.0), ui.visuals().strong_text_color());
+                        if resp.clicked() {
+                            nudge_to = Some((last_off - step).max(0.0));
                         }
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-                        ui.spacing_mut().scroll.bar_width = 4.0;
-                        ui.horizontal_top(|ui| {
-                            let (row, gap, bar) = (ui.spacing().interact_size.y, ui.spacing().item_spacing.y, ui.spacing().scroll);
-                            let groups = (row * 2.0 + 6.0).max(52.0) + if row < 30.0 { 13.0 + gap } else { 0.0 };
-                            // no scroll bar in compact chrome: the faded edge says "more this way" and a finger just drags
-                            let bar_h = if compact { 0.0 } else { bar.bar_width + bar.bar_inner_margin + bar.bar_outer_margin };
-                            ui.set_min_height(groups + bar_h);
-                            let fold = 16.0 + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
-                            let tab_key = self.st.tab as u8;
-                            let nudge_id = egui::Id::unique(("ribbon-nudge", tab_key));
-                            let edge_id = egui::Id::unique(("ribbon-edges", tab_key));
-                            let pending_offset: Option<f32> = ui.data_mut(|d| d.remove_temp(nudge_id));
-                            let (had_left, had_right, last_off, last_max) = ui.data(|d| d.get_temp::<(bool, bool, f32, f32)>(edge_id)).unwrap_or((false, false, 0.0, 0.0));
-                            let (chevron_left, chevron_right) = (had_left && !compact, had_right && !compact);
-                            let chevron_slot = 24.0;
-                            let reserved = (if chevron_left { chevron_slot } else { 0.0 }) + (if chevron_right { chevron_slot } else { 0.0 });
-                            let w = (ui.available_width() - fold - reserved).max(80.0);
-                            let step = (w * 0.55).max(140.0);
-                            let mut nudge_to: Option<f32> = None;
-                            // Allocate dedicated scroll chevron buttons OUTSIDE the ScrollArea so they never obscure tools or swatches.
-                            if chevron_left {
-                                let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
-                                let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
-                                let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
-                                ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
-                                ui.painter().text(pill.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(17.0), ui.visuals().strong_text_color());
-                                if resp.clicked() {
-                                    nudge_to = Some((last_off - step).max(0.0));
-                                }
-                            }
-                            let mut sa = egui::ScrollArea::horizontal()
-                                .id_salt(("ribbon-scroll", tab_key))
-                                .max_width(w)
-                                .auto_shrink([false, true]);
-                            if compact { sa = sa.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden); }
-                            if let Some(off) = pending_offset {
-                                sa = sa.horizontal_scroll_offset(off);
-                            }
-                            let out = sa.show(ui, |ui| {
-                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = crate::touch::gap(2.0);
-                                    self.ribbon_tab(ui);
-                                });
-                            });
-                            let max_x = (out.content_size.x - out.inner_rect.width()).max(0.0);
-                            let off = out.state.clamped_offset().x;
-                            let can_left = max_x > 4.0 && off > 2.0;
-                            let can_right = max_x > 4.0 && off < max_x - 2.0;
-                            if max_x > 4.0 {
-                                let bg = ui.visuals().extreme_bg_color;
-                                let painter = ui.painter();
-                                if can_left { paint_edge_fade(painter, out.inner_rect, true, bg); }
-                                if can_right { paint_edge_fade(painter, out.inner_rect, false, bg); }
-                            }
-                            if chevron_right {
-                                let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
-                                let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
-                                let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
-                                ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
-                                ui.painter().text(pill.center(), Align2::CENTER_CENTER, "›", FontId::proportional(17.0), ui.visuals().strong_text_color());
-                                if resp.clicked() {
-                                    nudge_to = Some((off + step).min(max_x.max(last_max)));
-                                }
-                            }
-                            if let Some(target) = nudge_to {
-                                ui.data_mut(|d| d.insert_temp(nudge_id, target));
-                                ui.ctx().request_repaint();
-                            }
-                            ui.data_mut(|d| d.insert_temp(edge_id, (can_left, can_right, off, max_x)));
-                            if (can_left, can_right) != (had_left, had_right) {
-                                ui.ctx().request_repaint();
-                            }
-                            if ui.add(crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false)).tip("Hide the toolbar (click a tab to show it again)").clicked() {
-                                self.st.p.ribbon_open = false;
-                                self.st.dirty = true;
-                            }
+                    }
+                    let mut sa = egui::ScrollArea::horizontal()
+                        .id_salt(("ribbon-scroll", tab_key))
+                        .max_width(w)
+                        .auto_shrink([false, true]);
+                    if compact { sa = sa.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden); }
+                    if let Some(off) = pending_offset {
+                        sa = sa.horizontal_scroll_offset(off);
+                    }
+                    let out = sa.show(ui, |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = crate::touch::gap(2.0);
+                            self.ribbon_tab(ui);
                         });
                     });
+                    let max_x = (out.content_size.x - out.inner_rect.width()).max(0.0);
+                    let off = out.state.clamped_offset().x;
+                    let can_left = max_x > 4.0 && off > 2.0;
+                    let can_right = max_x > 4.0 && off < max_x - 2.0;
+                    if max_x > 4.0 {
+                        let bg = ui.visuals().extreme_bg_color;
+                        let painter = ui.painter();
+                        if can_left { paint_edge_fade(painter, out.inner_rect, true, bg); }
+                        if can_right { paint_edge_fade(painter, out.inner_rect, false, bg); }
+                    }
+                    if chevron_right {
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
+                        let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
+                        let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
+                        ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+                        ui.painter().text(pill.center(), Align2::CENTER_CENTER, "›", FontId::proportional(17.0), ui.visuals().strong_text_color());
+                        if resp.clicked() {
+                            nudge_to = Some((off + step).min(max_x.max(last_max)));
+                        }
+                    }
+                    if let Some(target) = nudge_to {
+                        ui.data_mut(|d| d.insert_temp(nudge_id, target));
+                        ui.ctx().request_repaint();
+                    }
+                    ui.data_mut(|d| d.insert_temp(edge_id, (can_left, can_right, off, max_x)));
+                    if (can_left, can_right) != (had_left, had_right) {
+                        ui.ctx().request_repaint();
+                    }
+                    if ui.add(crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false)).tip("Hide the toolbar (click a tab to show it again)").clicked() {
+                        self.st.p.ribbon_open = false;
+                        self.st.dirty = true;
+                    }
+                });
             });
     }
 
