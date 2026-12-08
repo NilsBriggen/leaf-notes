@@ -2669,6 +2669,36 @@ mod clickthrough {
         assert_eq!((page_blocks(&h), h.app.st.canvas.editing.is_some()), (2, true), "an explicit \"on\" is respected on a touch screen");
     }
 
+    /// Two stylus taps on empty paper of a fresh touch page (nobody has chosen "Click empty paper to type").
+    /// Returns (notes, a note is being edited, tool) after each tap.
+    fn stylus_taps_on_a_fresh_page(draw_finger: bool) -> Vec<(usize, bool, crate::Tool)> {
+        let mut h = fresh_page();
+        h.app.st.p.draw_finger = draw_finger;
+        let mut kb = Keyboard::default();
+        let sheet = h.app.st.canvas.sheet;
+        let mut after = vec![];
+        for at in [sheet.left_top() + egui::vec2(150.0, 200.0), sheet.left_top() + egui::vec2(300.0, 700.0)] {
+            kb.run(&mut h, pen_touch(1, at.x, at.y, egui::TouchPhase::Start));
+            kb.run(&mut h, pen_touch(1, at.x, at.y, egui::TouchPhase::End));
+            kb.frames(&mut h, 20);
+            after.push((page_blocks(&h), h.app.st.canvas.editing.is_some(), h.app.st.canvas.tool));
+        }
+        after
+    }
+
+    #[test]
+    fn a_stylus_tap_on_empty_paper_starts_a_note_only_with_finger_drawing_on() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // Draw with a finger on: the pen is not picked up, and the stylus (unlike a finger) starts a note although
+        // nobody switched "Click empty paper to type" on. (The second tap, while the empty note has the cursor, only drops it.)
+        let taps = stylus_taps_on_a_fresh_page(true);
+        assert_eq!(taps[0], (1, true, crate::Tool::Type), "a stylus tap starts a note");
+        assert_eq!((taps[1].0, taps[1].1), (0, false), "the next tap drops the cursor, and the empty note with it");
+        // The defaults: a stylus tap picks up the pen (as it did before) and starts no note.
+        let taps = stylus_taps_on_a_fresh_page(false);
+        assert_eq!(taps, vec![(0, false, crate::Tool::Pen); 2], "by default a stylus tap picks up the pen and starts no note");
+    }
+
     #[test]
     fn a_click_with_the_mouse_still_starts_a_note_by_default() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
