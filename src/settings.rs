@@ -162,7 +162,11 @@ impl NotesApp {
                             row_below(ui, "Paper for new pages", "Change any page's paper in View ▸ Paper.", |ui| {
                                 for (v, _, l) in PAPERS { ui.selectable_value(&mut p.new_paper, v, tr(l)); }
                             });
-                            row(ui, "Click empty paper to type", "Off: add notes from the Insert tab only.", |ui| { toggle(ui, &mut p.click_to_type); });
+                            row(ui, "Click empty paper to type", "Off: add notes from the Insert tab only.", |ui| {
+                                // shows what a tap does now; touching it makes the choice the person's own
+                                let mut on = p.click_to_type(touch, false);
+                                if toggle(ui, &mut on).changed() { p.click_to_type_choice = Some(on); }
+                            });
                             row(ui, "Continue lists", "Enter after a list item starts the next one.", |ui| { toggle(ui, &mut p.auto_lists); });
                         }
                         3 => {

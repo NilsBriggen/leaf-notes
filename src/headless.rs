@@ -2605,12 +2605,20 @@ mod clickthrough {
         fn back(&mut self) { self.up = false; }
     }
 
-    /// A touch device on an empty first page, nothing focused.
-    fn empty_page() -> Harness {
+    /// A touch device on an empty first page, nothing focused, with the settings as they start (never touched).
+    fn fresh_page() -> Harness {
         let mut h = device(800.0, 1280.0, 2.0);
         h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.clear();
         for _ in 0..5 { h.run(vec![]); }
         assert!(h.app.st.nav.touch_ui && focused(&h).is_none());
+        assert_eq!(h.app.st.p.click_to_type_choice, None, "nobody has chosen yet");
+        h
+    }
+
+    /// The same, for someone who switched "Click empty paper to type" on (a tap on empty paper starts a note).
+    fn empty_page() -> Harness {
+        let mut h = fresh_page();
+        h.app.st.p.click_to_type_choice = Some(true);
         h
     }
 
@@ -2631,6 +2639,84 @@ mod clickthrough {
         }
         assert_eq!(focused(h), Some(id), "the note has the cursor");
         id
+    }
+
+    #[test]
+    fn a_finger_tap_on_empty_paper_starts_nothing_until_the_person_turns_it_on() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = fresh_page();
+        let mut kb = Keyboard::default();
+        let sheet = h.app.st.canvas.sheet;
+        let (spot, elsewhere) = (sheet.left_top() + egui::vec2(150.0, 200.0), sheet.left_top() + egui::vec2(300.0, 700.0));
+        // taps on empty paper: no note, no cursor, no keyboard
+        kb.tap(&mut h, spot);
+        kb.tap(&mut h, elsewhere);
+        assert_eq!((page_blocks(&h), h.app.st.canvas.editing, focused(&h)), (0, None, None), "a finger tap on empty paper starts no note");
+        assert_eq!((kb.shows, kb.up), (0, false), "and the keyboard stays down");
+        // the Insert tab's Text button still makes a note, with the cursor in it and the keyboard up
+        h.app.insert(crate::Kind::Text { text: String::new(), heading: 0 });
+        kb.frames(&mut h, 20);
+        assert_eq!((page_blocks(&h), h.app.st.canvas.editing.is_some(), kb.up), (1, true, true), "the Text button makes a note and opens the keyboard");
+        kb.run(&mut h, vec![egui::Event::Text("hello".into())]); // (an empty note is dropped when the cursor leaves it)
+        // a tap on empty paper only drops the cursor, as before
+        kb.tap(&mut h, elsewhere);
+        assert_eq!((page_blocks(&h), focused(&h), kb.up), (1, None, false));
+        kb.tap(&mut h, spot);
+        assert_eq!((page_blocks(&h), kb.shows), (1, 1), "and tapping again starts nothing");
+        // switched on in Settings: the paper starts a note again
+        h.app.st.p.click_to_type_choice = Some(true);
+        kb.tap(&mut h, elsewhere);
+        assert_eq!((page_blocks(&h), h.app.st.canvas.editing.is_some()), (2, true), "an explicit \"on\" is respected on a touch screen");
+    }
+
+    #[test]
+    fn a_click_with_the_mouse_still_starts_a_note_by_default() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.clear();
+        for _ in 0..5 { h.run(vec![]); }
+        assert!(!h.app.st.nav.touch_ui && h.app.st.p.click_to_type_choice.is_none());
+        let p = h.app.st.canvas.sheet.left_top() + egui::vec2(150.0, 200.0);
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.run(vec![egui::Event::PointerMoved(p)]);
+        h.run(vec![button(true)]);
+        h.run(vec![button(false)]);
+        h.run(vec![]);
+        assert_eq!((page_blocks(&h), h.app.st.canvas.editing.is_some()), (1, true), "a click on empty paper starts a note, as it always did");
+    }
+
+    #[test]
+    fn click_to_type_follows_the_device_until_it_is_chosen_and_old_settings_migrate() {
+        use crate::Prefs;
+        let from = |json: &str| serde_json::from_str::<Prefs>(json).unwrap().migrate();
+        // (touch layout, stylus): the device decides while nothing is chosen
+        let default = Prefs::default();
+        assert_eq!(default.click_to_type_choice, None);
+        assert!(default.click_to_type(false, false), "a mouse clicks to type");
+        assert!(!default.click_to_type(true, false), "a finger does not");
+        assert!(default.click_to_type(true, true), "a stylus tap still does");
+        // a settings file from before the choice existed: `true` was the default, so it shows no choice; `false` can only be a choice
+        for json in ["{\"dark\":true}", "{\"click_to_type\":true}"] {
+            let p = from(json);
+            assert_eq!(p.click_to_type_choice, None, "{json}: never chosen, the device decides");
+            assert!(p.click_to_type(false, false) && !p.click_to_type(true, false), "{json}");
+        }
+        let off = from("{\"click_to_type\":false}");
+        assert_eq!(off.click_to_type_choice, Some(false), "an old explicit off is kept");
+        assert!(!off.click_to_type(false, false) && !off.click_to_type(true, true), "off stays off on every device");
+        // a new explicit choice wins over a stale old key and survives a save and a load
+        assert_eq!(from("{\"click_to_type\":false,\"click_to_type_choice\":true}").click_to_type_choice, Some(true));
+        for want in [true, false] {
+            let p = Prefs { click_to_type_choice: Some(want), ..Prefs::default() };
+            let json = serde_json::to_string(&p).unwrap();
+            assert!(!json.contains("\"click_to_type\""), "the old key is not written any more");
+            let back = from(&json);
+            assert_eq!(back.click_to_type_choice, Some(want), "a chosen value is saved");
+            assert_eq!((back.click_to_type(true, false), back.click_to_type(false, false)), (want, want), "and wins on touch and mouse");
+        }
+        // loading what was saved again changes nothing
+        let again = from(&serde_json::to_string(&off).unwrap());
+        assert_eq!(again.click_to_type_choice, Some(false));
     }
 
     #[test]

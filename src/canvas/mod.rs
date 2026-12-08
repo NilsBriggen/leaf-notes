@@ -624,7 +624,7 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         st.canvas.popup = None;
         st.nav.focus_id = None;
         ui.memory_mut(|m| m.stop_text_input());
-    } else if clicked && typing && st.p.click_to_type {
+    } else if clicked && typing && st.click_to_type() {
         let near = click_pos.and_then(|p| {
             let q = p - o.to_vec2();
             page.blocks
@@ -654,7 +654,9 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         }
     }
     if page.blocks.is_empty() && page.strokes.is_empty() {
-        let hint = tr(if st.nav.touch_ui {
+        let hint = tr(if !st.click_to_type() {
+            "Add a note from the Insert tab, or pick the pen to write. Type / for tables, maths and more."
+        } else if st.nav.touch_ui {
             "Tap anywhere to type, or pick the pen to write. Type / for tables, maths and more."
         } else {
             "Click anywhere to type, or pick the pen to write. Type / for tables, maths and more."

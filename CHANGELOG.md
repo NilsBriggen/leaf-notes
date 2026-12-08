@@ -12,7 +12,8 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Test steps for the device: `docs/share-test-protocol.md`.
 
 **A tap outside a text field drops focus**
-- On a touch screen, tapping empty paper (or just beside a note) while you are typing now ends the typing: the cursor goes and the keyboard hides. It no longer starts a new note under your finger and keeps the keyboard up; the next tap on empty paper starts one, as before. With a mouse nothing changes.
+- On a touch screen, a finger tap on empty paper no longer starts a note or opens the keyboard: "Click empty paper to type" now starts **off** on touch layouts (Android, touch screens). New notes come from the Insert tab's Text button (or a stylus tap, as before). Switch it on in Settings ▸ Notes & pages if you like it; once you have chosen, your choice stays. With a mouse it stays on.
+- On a touch screen, tapping empty paper (or just beside a note) while you are typing now ends the typing: the cursor goes and the keyboard hides. It no longer starts a new note under your finger and keeps the keyboard up. With a mouse nothing changes.
 - After Back has hidden the keyboard, only a tap on the field itself brings it back. A tap anywhere else drops the cursor and the keyboard stays down.
 - Tests drive the real app and the keyboard rules together (tap outside, Back, tap into a field, Server → Key switching).
 

@@ -780,6 +780,9 @@ pub(crate) struct St {
 }
 
 impl St {
+    /// Whether a tap on empty paper starts a note right now (see `Prefs::click_to_type`).
+    pub(crate) fn click_to_type(&self) -> bool { self.p.click_to_type(self.nav.touch_ui, self.canvas.input == Input::Pen) }
+
     /// Remember the page before a change so Undo can bring it back.
     pub(crate) fn snap(&mut self, page: &Page) {
         if self.undo.iter().rev().find(|(id, _)| *id == page.id).is_some_and(|(_, p)| same_page(p, page)) {

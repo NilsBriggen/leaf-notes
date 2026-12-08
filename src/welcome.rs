@@ -121,7 +121,7 @@ impl NotesApp {
                         }
                         1 => {
                             big(ui, "Type or write");
-                            text(ui, if self.st.nav.touch_ui { "Tap anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more." } else { "Click anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more." });
+                            text(ui, if self.st.nav.touch_ui && !self.st.click_to_type() { "Add a note from the Insert tab to start typing. Type / for headings, lists, tables, equations and more." } else if self.st.nav.touch_ui { "Tap anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more." } else { "Click anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more." });
                             text(ui, "Choose a pen in the Draw tab to write by hand. A stylus always draws; handwriting can be turned into text or maths.");
                             text(ui, "Record a lecture while you write, then tap your notes to hear that moment again.");
                         }
@@ -251,7 +251,11 @@ impl NotesApp {
         let topics: [(&str, &str); 11] = [
             ("Gestures", "Pinch to zoom; two fingers scroll. Tap with two fingers to undo, three to redo. Scribble back and forth over ink to erase it. Long-press (or right-click) for more options. On Android, Back closes whatever is open."),
             ("Organising", "Notebooks hold sections, sections hold pages. Right-click a notebook, section or page to rename, move, colour or delete it; deleted things wait in Recently deleted. Right-click a page ▸ Make subpage to tuck it under the one above. Ctrl+K jumps to any page."),
-            ("Typing", "Click empty paper to type. Type / for headings, lists, checklists, tables, code, equations and more, and [[ to link to another page. **bold**, *italic*, ==highlight== and $maths$ work as you type."),
+            ("Typing", if self.st.nav.touch_ui && !self.st.click_to_type() {
+                "Add a note from the Insert tab to type. Type / for headings, lists, checklists, tables, code, equations and more, and [[ to link to another page. **bold**, *italic*, ==highlight== and $maths$ work as you type."
+            } else {
+                "Click empty paper to type. Type / for headings, lists, checklists, tables, code, equations and more, and [[ to link to another page. **bold**, *italic*, ==highlight== and $maths$ work as you type."
+            }),
             ("Pen and handwriting", "Pick a pen in the Draw tab. A stylus always draws; the mouse and fingers only if you allow it in Settings ▸ Pen & input. Select ink with the lasso to move it, or convert it to text or maths. The built-in reader knows printed letters, also ä, é, ç and the like; for joined-up handwriting switch on Settings ▸ AI ▸ Use this AI for handwriting. Search also finds words in your handwriting and in PDF printouts."),
             ("Maths", "Write LaTeX between $ signs inside text, or insert an Equation note for bigger formulas."),
             ("Flashcards", "Make a deck from the Study tab, by hand, from your notes or with AI. Study shows the cards that are due."),
