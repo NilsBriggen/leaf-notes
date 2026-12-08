@@ -18,9 +18,10 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Tests drive the real app and the keyboard rules together (tap outside, Back, tap into a field, Server → Key switching).
 
 **The toolbar no longer moves the page under the pen**
-- On touch screens the open toolbar floats over the top of the page instead of pushing it down, so when it folds after your first stroke (or the first key typed), or opens again from its handle, the page and the ink stay exactly where they were. Before, the page slid up by the height of the toolbar (about 2 cm on the Tab S11) the moment the pen lifted.
-- While it is open the toolbar covers the top of the page; scroll the page or let it fold (it does after the first stroke). The room above the page for the toolbar's handle is the same open or folded, and leaving writing mode puts the page back where it was.
+- On touch screens the open toolbar floats over the top of the page instead of pushing it down, so when it folds after a pause in your writing (or the first key typed), or opens again from its handle, the page and the ink stay exactly where they were. Before, the page slid up by the height of the toolbar (about 2 cm on the Tab S11) the moment the pen lifted.
+- While it is open the toolbar covers the top of the page; scroll the page or let it fold (it does when your writing pauses). The room above the page for the toolbar's handle is the same open or folded, and leaving writing mode puts the page back where it was.
 - New tests: a point on the page, and every pixel under the toolbar, keep their place when the toolbar folds, unfolds, or the keyboard hides it, on the Tab S11 and a phone in both orientations, at the top of the page and scrolled; and ink stays under the pen when the toolbar folds after a real stroke.
+- With `Settings ▸ Appearance ▸ Fold the toolbar while writing` on, the toolbar now waits for a pause: it folds 1.5 s after the last stroke ended or the last key was typed, not at the moment the pen lifts. A new stroke inside that time cancels the fold, and it never folds during a stroke, while a dialog or menu is open, or while the keyboard is up (the 1.5 s then count from when that is over).
 
 **Dialogs and Settings fit phones and tablets, with the keyboard open**
 - Every dialog (Settings, page jump, lock, history, bin, help, tour, study, restore, and the rest) now takes the room that is really left: the screen minus the status bar, the navigation bar and the keyboard, minus 16 dp. If its content is taller it scrolls inside the dialog instead of running off the screen.
@@ -43,7 +44,7 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 **Toolbar on phones and tablets**
 - On touch screens the toolbar starts folded away, so the page gets the whole screen. A small ▾ handle floats at the top of the page: tap it, or swipe down from it, to bring the toolbar back (the tab chip in the title bar still works too).
-- It folds away again after your first stroke (when the pen lifts, never in the middle of one) or your first keystroke. `Settings ▸ Appearance ▸ Fold the toolbar while writing` turns that off.
+- It folds away again when your writing pauses (1.5 s after the last stroke or keystroke, never in the middle of a stroke). `Settings ▸ Appearance ▸ Fold the toolbar while writing` turns that off.
 - Phones get a one-row strip of the tools you use most: type, pen, eraser, undo, insert and more. Insert lists notes, tables, pictures and equations; More slides up a sheet with every toolbar tab, and picking a tab from the title bar's chip opens that sheet too.
 - Tablets keep the full toolbar, now with a faded edge instead of sideways chevrons and a scroll bar; drag it with a finger.
 - The folded state is never saved as your desktop choice, and a keyboard opening or closing no longer opens or folds the toolbar.

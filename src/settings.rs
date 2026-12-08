@@ -118,7 +118,7 @@ impl NotesApp {
                             row(ui, "Serif headings", "Page titles and headings in a book-style typeface.", |ui| { toggle(ui, &mut p.serif); });
                             row(ui, "Show the assistant pane", "The AI pane on the right of the page.", |ui| { toggle(ui, &mut p.show_ai); });
                             if self.st.nav.compact {
-                                row(ui, "Fold the toolbar while writing", "The toolbar folds away after your first stroke or keystroke; the little handle at the top of the page (or the tab chip) brings it back.", |ui| { toggle(ui, &mut p.ribbon_autohide); });
+                                row(ui, "Fold the toolbar while writing", "The toolbar folds away when your writing pauses for a moment; the little handle at the top of the page (or the tab chip) brings it back.", |ui| { toggle(ui, &mut p.ribbon_autohide); });
                             } else {
                                 row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
                             }

@@ -3,6 +3,7 @@
 mod ai_pane;
 mod compact;
 mod dialogs;
+pub(crate) mod fold_timer;
 mod nav;
 mod ribbon;
 mod ribbon_compact;
