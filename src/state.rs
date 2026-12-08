@@ -378,6 +378,8 @@ pub(crate) struct NavState {
     pub ribbon_sheet: bool,
     /// A stroke was being drawn last frame (the toolbar folds away when it ends, never mid-stroke).
     pub was_inking: bool,
+    /// Counts the pause after the last stroke before the toolbar folds by itself.
+    pub fold: crate::chrome::fold_timer::FoldTimer,
     /// Writing mode: the side panels as they were before it hid them (restored when it ends).
     pub wm_saved: Option<(bool, bool)>,
     /// Writing mode by itself: when the current stretch of writing began, and when it last showed signs of life.
@@ -425,6 +427,7 @@ impl Default for NavState {
             desktop_ribbon: true,
             ribbon_sheet: false,
             was_inking: false,
+            fold: Default::default(),
             wm_saved: None,
             write_since: None,
             write_last: 0.0,

@@ -437,6 +437,11 @@ pub(crate) const DRAWER_COVER_W: f32 = 600.0;
 pub(crate) const PHONE_W: f32 = 600.0;
 /// ...and under this height (a phone on its side, however wide).
 pub(crate) const PHONE_LAND_H: f32 = 500.0;
+/// How long the writing has to pause (seconds, after the last stroke ended or key was typed) before "Fold the toolbar while
+/// writing" folds it. Longer than the lifts inside a line or between words (a few tenths of a second up to about a second,
+/// which would have the toolbar blink away in the middle of a sentence), short enough that someone who has stopped to read
+/// or think gets the whole page after a moment. A judgement call, not a measured value: tune it from the device run.
+pub(crate) const RIBBON_FOLD_IDLE_SECS: f64 = 1.5;
 
 impl NotesApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {

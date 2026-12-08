@@ -1131,8 +1131,14 @@ mod clickthrough {
         crate::Stroke { id: 1, points: vec![[10.0, 10.0, 0.8], [40.0, 30.0, 0.8]], color: [30, 30, 30, 255], width: 2.0, highlighter: false, pen: crate::PenKind::Ballpoint, t: 0.0 }
     }
 
+    /// Lets `secs` of the app's own time go by with nothing happening (frames come a few times a second when idle).
+    fn pause(h: &mut Harness, secs: f64) {
+        let end = h.t + secs;
+        while h.t < end { h.t += 0.1; h.run(vec![]); }
+    }
+
     #[test]
-    fn the_toolbar_folds_away_after_the_first_stroke_but_never_in_the_middle_of_one() {
+    fn the_toolbar_folds_away_after_a_pause_in_the_writing_but_never_in_the_middle_of_a_stroke() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
@@ -1143,9 +1149,23 @@ mod clickthrough {
             h.app.st.nav.was_inking = false;
             h.app.ribbon_autohide(&h.ctx.clone());
             assert!(h.app.st.p.ribbon_open && h.app.st.nav.was_inking, "{name}: a stroke in flight keeps the toolbar (the page must not slide under the pen)");
+            pause(&mut h, 10.0);
+            assert!(h.app.st.p.ribbon_open, "{name}: and it stays however long the stroke takes");
             h.app.st.canvas.current = None;
             h.run(vec![]);
-            assert!(!h.app.st.p.ribbon_open, "{name}: the stroke ended: the toolbar folds away");
+            assert!(h.app.st.p.ribbon_open, "{name}: the stroke ended: the toolbar does NOT fold at that moment");
+            pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS - 0.5);
+            assert!(h.app.st.p.ribbon_open, "{name}: nor while the pause is still short");
+            // the next stroke, inside the window, cancels it
+            h.app.st.canvas.current = Some(a_stroke());
+            h.run(vec![]);
+            pause(&mut h, 1.0);
+            h.app.st.canvas.current = None;
+            h.run(vec![]);
+            pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS - 0.5);
+            assert!(h.app.st.p.ribbon_open, "{name}: a new stroke started the wait again");
+            pause(&mut h, 1.0);
+            assert!(!h.app.st.p.ribbon_open, "{name}: the writing paused: the toolbar folds away");
             for _ in 0..3 { h.run(vec![]); }
             assert_eq!(h.app.st.canvas.sheet, page, "{name}: and the page does not move (the toolbar only floated over it)");
             // switched off in Settings, it stays
@@ -1155,12 +1175,52 @@ mod clickthrough {
             h.app.ribbon_autohide(&h.ctx.clone());
             h.app.st.canvas.current = None;
             h.app.ribbon_autohide(&h.ctx.clone());
+            pause(&mut h, 5.0);
             assert!(h.app.st.p.ribbon_open, "{name}: unless the setting is off");
         }
     }
 
     #[test]
-    fn the_toolbar_folds_away_on_the_first_key_typed() {
+    fn the_toolbar_waits_while_a_dialog_a_menu_or_the_keyboard_is_up() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(1280.0, 800.0, 2.0);
+        let stroke = |h: &mut Harness| {
+            h.app.st.p.ribbon_open = true;
+            h.app.st.canvas.current = Some(a_stroke());
+            h.app.ribbon_autohide(&h.ctx.clone());
+            h.app.st.canvas.current = None;
+            h.app.ribbon_autohide(&h.ctx.clone());
+        };
+        // the keyboard (a note being typed in) holds it
+        stroke(&mut h);
+        h.app.st.canvas.typing_kb = true;
+        pause(&mut h, 4.0);
+        assert!(h.app.st.p.ribbon_open, "the keyboard is up: no fold");
+        h.app.st.canvas.typing_kb = false;
+        pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS - 0.5);
+        assert!(h.app.st.p.ribbon_open, "the keyboard went: the pause starts then, not before");
+        pause(&mut h, 1.0);
+        assert!(!h.app.st.p.ribbon_open, "and then it folds");
+        // the phone's "More" sheet holds it
+        stroke(&mut h);
+        h.app.st.nav.ribbon_sheet = true;
+        pause(&mut h, 4.0);
+        assert!(h.app.st.p.ribbon_open, "a sheet of the toolbar is open: no fold");
+        h.app.st.nav.ribbon_sheet = false;
+        // a dialog holds it
+        stroke(&mut h);
+        h.app.st.modals.push(ActiveModal::Help);
+        pause(&mut h, 4.0);
+        assert!(h.app.st.p.ribbon_open, "a dialog is open: no fold");
+        h.app.st.modals.pop();
+        pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS - 0.5);
+        assert!(h.app.st.p.ribbon_open, "the dialog closed: the pause starts then");
+        pause(&mut h, 1.0);
+        assert!(!h.app.st.p.ribbon_open, "and then it folds");
+    }
+
+    #[test]
+    fn the_toolbar_folds_away_when_the_typing_pauses() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         h.app.st.p.ribbon_open = true;
@@ -1170,13 +1230,18 @@ mod clickthrough {
         assert!(h.app.st.canvas.editing.is_some() && h.app.st.p.ribbon_open, "starting a note keeps the toolbar");
         h.run(vec![egui::Event::Text("milk".into())]);
         h.run(vec![]);
-        assert!(!h.app.st.p.ribbon_open, "the first keystroke folds it away");
+        assert!(h.app.st.p.ribbon_open, "a key typed does not fold it at that moment");
+        h.run(vec![egui::Event::Text("y".into())]);
+        pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS - 0.5);
+        assert!(h.app.st.p.ribbon_open, "typing on keeps it");
+        pause(&mut h, 1.0);
+        assert!(!h.app.st.p.ribbon_open, "the typing paused: it folds away");
         // the handle is there to get it back, and a tab pick from the title bar works too
         assert!(control(&h, "Show the toolbar").is_some());
     }
 
     #[test]
-    fn a_real_pen_stroke_folds_the_toolbar_when_it_lifts() {
+    fn a_real_pen_stroke_does_not_fold_the_toolbar_when_it_lifts_only_after_a_pause() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         // a stylus: touches that carry a pressure (the harness has no stylus of its own)
@@ -1187,22 +1252,33 @@ mod clickthrough {
         let tools = control(&h, "Select ink").expect("the Home tab's tools").2;
         let strokes = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len();
         let before = strokes(&h);
-        let at = |dx: f32, dy: f32| egui::pos2(page.center().x + dx, page.center().y + dy);
         let button = |p: egui::Pos2, pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         let pen = |p: egui::Pos2, phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(9), phase, pos: p, force: Some(0.6) };
-        h.run(vec![egui::Event::PointerMoved(at(0.0, 0.0))]);
-        h.run(vec![pen(at(0.0, 0.0), egui::TouchPhase::Start), button(at(0.0, 0.0), true)]);
-        for i in 1..8 {
-            let p = at(i as f32 * 12.0, (i as f32).sin() * 10.0);
-            h.run(vec![egui::Event::PointerMoved(p), pen(p, egui::TouchPhase::Move)]);
-        }
-        assert!(h.app.st.canvas.current.is_some(), "the pen is down");
-        assert!(h.app.st.p.ribbon_open, "the toolbar stays while the stroke is being drawn");
+        let write_line = |h: &mut Harness, dy: f32| {
+            let at = |dx: f32, dy2: f32| egui::pos2(page.center().x + dx, page.center().y + dy + dy2);
+            h.run(vec![egui::Event::PointerMoved(at(0.0, 0.0))]);
+            h.run(vec![pen(at(0.0, 0.0), egui::TouchPhase::Start), button(at(0.0, 0.0), true)]);
+            for i in 1..8 {
+                let p = at(i as f32 * 12.0, (i as f32).sin() * 10.0);
+                h.run(vec![egui::Event::PointerMoved(p), pen(p, egui::TouchPhase::Move)]);
+            }
+            assert!(h.app.st.canvas.current.is_some(), "the pen is down");
+            assert!(h.app.st.p.ribbon_open, "the toolbar stays while the stroke is being drawn");
+            h.run(vec![pen(at(84.0, 6.0), egui::TouchPhase::End), button(at(84.0, 6.0), false)]);
+        };
+        write_line(&mut h, 0.0);
         assert_eq!(control(&h, "Select ink").map(|c| c.2), Some(tools), "and does not slide under the pen");
-        h.run(vec![pen(at(84.0, 6.0), egui::TouchPhase::End), button(at(84.0, 6.0), false)]);
         for _ in 0..3 { h.run(vec![]); }
         assert_eq!(strokes(&h), before + 1, "the stroke was written");
-        assert!(!h.app.st.p.ribbon_open, "the toolbar folded away when the pen lifted");
+        assert!(h.app.st.p.ribbon_open, "the pen lifted: the toolbar is still there under it");
+        // the next line follows after a short pause: still there, and the wait starts over
+        pause(&mut h, 1.0);
+        write_line(&mut h, 40.0);
+        pause(&mut h, 1.0);
+        assert_eq!(strokes(&h), before + 2, "the second line was written");
+        assert!(h.app.st.p.ribbon_open, "1 s after the second line: the first line's window has long gone, the second's has not");
+        pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS);
+        assert!(!h.app.st.p.ribbon_open, "the writing paused: the toolbar folded away");
     }
 
     /// Where a point of the page (in page units, as strokes keep them) is on the screen right now.
@@ -1265,7 +1341,9 @@ mod clickthrough {
                 h.app.ribbon_autohide(&h.ctx.clone());
                 h.app.st.canvas.current = None;
                 settle(&mut h);
-                assert!(!h.app.st.p.ribbon_open, "{name}: the stroke ended: folded");
+                assert!(h.app.st.p.ribbon_open, "{name}: not at the moment the stroke ended");
+                pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS + 0.5);
+                assert!(!h.app.st.p.ribbon_open, "{name}: the writing paused: folded");
                 assert_eq!(page_view(&h, below), open, "{name} (scrolled {scroll}): the page moved when the toolbar folded after a stroke");
 
                 // 2. the handle brings it back
@@ -1324,7 +1402,9 @@ mod clickthrough {
             assert!(wet.len() >= 4, "{name}: {} points so far", wet.len());
             h.run(vec![pen(end, egui::TouchPhase::End), button(end, false)]);
             for _ in 0..8 { h.run(vec![]); }
-            assert!(!h.app.st.p.ribbon_open, "{name}: the pen lifted: the toolbar folded");
+            assert!(h.app.st.p.ribbon_open, "{name}: the pen lifted: the toolbar is still there, a moment later");
+            pause(&mut h, crate::RIBBON_FOLD_IDLE_SECS + 0.5);
+            assert!(!h.app.st.p.ribbon_open, "{name}: the writing paused: the toolbar folded");
             let written = strokes(&h);
             assert_eq!(written.len(), before + 1, "{name}: the line was written");
             // every point of the line is still under the place where the pen put it

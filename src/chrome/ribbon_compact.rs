@@ -7,10 +7,12 @@
 //!   * phone: a one-row strip (type, pen, eraser, undo, insert, more) instead of the scrolling ribbon; "More" slides
 //!     up a sheet with every tab, and the tab chip's tabs open that sheet too;
 //!   * tablet: the ribbon as on the desktop, but with a faded edge instead of chevrons and a scroll bar;
-//!   * after a stroke ends (never in the middle of one) or on the first key typed, the toolbar folds away again.
+//!   * once the writing pauses (about 1.5 s after the last stroke ended or the last key was typed; never in the middle of
+//!     a stroke, and not under a dialog, a menu or the keyboard), the toolbar folds away again.
 
 use super::ribbon::paint_edge_fade;
 use super::compact::TABS;
+use super::fold_timer::FoldInput;
 use crate::*;
 use eframe::egui::{Align2, FontId, Id, Order, Rect, RichText, Sense};
 
@@ -89,19 +91,35 @@ impl NotesApp {
         }
     }
 
-    /// Folds the toolbar away once the person starts writing: after a stroke (or an eraser or lasso drag) ends, or on
-    /// the first key typed. Waiting for the end of a stroke keeps the page from sliding under the pen.
+    /// Folds the toolbar away once the person has been writing and then pauses: [`crate::RIBBON_FOLD_IDLE_SECS`] after
+    /// the last stroke (or eraser / lasso drag) ended or the last key was typed. Never at the moment a stroke ends (the
+    /// toolbar would vanish under the pen mid-sentence), never during a stroke, and not while a dialog, a menu or
+    /// the keyboard is up or a finger is on the toolbar. The rules are in [`super::fold_timer`].
     pub(crate) fn ribbon_autohide(&mut self, ctx: &egui::Context) {
         let inking = self.st.canvas.current.is_some();
-        let (down, origin) = ctx.input(|i| (i.pointer.any_down(), i.pointer.press_origin()));
+        let (down, origin, now) = ctx.input(|i| (i.pointer.any_down(), i.pointer.press_origin(), i.time));
         let toolbar = self.toolbar_rect(ctx);
+        let on_toolbar = origin.is_some_and(|p| toolbar.is_some_and(|r| r.contains(p)));
         // a press on the floating toolbar itself is the toolbar's, not a drag on the page
-        let dragging = matches!(self.st.canvas.tool, Tool::Eraser | Tool::Lasso) && down && origin.is_some_and(|p| self.st.canvas.sheet.contains(p) && !toolbar.is_some_and(|r| r.contains(p)));
+        let dragging = matches!(self.st.canvas.tool, Tool::Eraser | Tool::Lasso) && down && origin.is_some_and(|p| self.st.canvas.sheet.contains(p) && !on_toolbar);
         let busy = inking || dragging;
         let ended = std::mem::replace(&mut self.st.nav.was_inking, busy) && !busy;
         let typed = std::mem::take(&mut self.st.canvas.typed);
-        if self.st.nav.compact && self.st.p.ribbon_autohide && self.st.p.ribbon_open && !self.st.nav.ribbon_sheet && (ended || typed) {
+        if !(self.st.nav.compact && self.st.p.ribbon_autohide && self.st.p.ribbon_open) {
+            self.st.nav.fold.cancel();
+            return;
+        }
+        let held = !self.st.modals.is_empty()
+            || egui::Popup::is_any_open(ctx)
+            || self.st.canvas.typing_kb
+            || self.st.nav.ribbon_sheet
+            || self.st.canvas.capture.is_some()
+            || (down && on_toolbar);
+        if self.st.nav.fold.step(now, FoldInput { busy, ended, typed, held }) {
             self.st.p.ribbon_open = false;
+        } else if let Some(left) = self.st.nav.fold.remaining(now) {
+            // the app sleeps between inputs: wake up when the pause is over
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.05)));
         }
     }
 
@@ -112,7 +130,7 @@ impl NotesApp {
     }
 
     /// The toolbar of a touch layout: it floats over the top of the page and takes no room from it, so folding or
-    /// unfolding it (a stroke ending, a key typed, a tap on the handle) never moves the page under the pen. `page` is
+    /// unfolding it (a pause in the writing, a tap on the handle) never moves the page under the pen. `page` is
     /// the free part of the window (what the page occupies). What it covers is the top of the page while it is open;
     /// the page's own first lines are still reachable by scrolling, and the toolbar folds away by itself once the
     /// person writes.
