@@ -69,6 +69,9 @@ pub(crate) enum ActiveModal {
     DropPdf { path: PathBuf },
     Trash,
     Shortcuts,
+    /// Something was shared into the app: where should it go?
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    Share(crate::share::ShareDraft),
 }
 
 impl ActiveModal {
@@ -92,6 +95,7 @@ impl ActiveModal {
             Self::DropPdf { .. } => 15,
             Self::Trash => 16,
             Self::Shortcuts => 17,
+            Self::Share(_) => 18,
         }
     }
 
@@ -166,6 +170,12 @@ impl ModalStack {
 
     pub(crate) fn has_trash(&self) -> bool {
         self.stack.iter().any(|m| matches!(m, ActiveModal::Trash))
+    }
+
+    /// The share dialog's draft, if it is open (anything shared meanwhile joins it).
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn share_mut(&mut self) -> Option<&mut crate::share::ShareDraft> {
+        self.stack.iter_mut().find_map(|m| if let ActiveModal::Share(d) = m { Some(d) } else { None })
     }
 
     pub(crate) fn has_shortcuts(&self) -> bool {

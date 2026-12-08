@@ -177,6 +177,11 @@ impl NotesApp {
                     self.st.modals.push(ActiveModal::Shortcuts);
                 }
             }
+            ActiveModal::Share(d) => {
+                if let Some(d) = self.share_window(ctx, d) {
+                    self.st.modals.push(ActiveModal::Share(d));
+                }
+            }
         }
     }
 

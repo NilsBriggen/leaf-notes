@@ -176,9 +176,16 @@ public class LeafActivity extends NativeActivity {
             } }).start();
             else if (text != null) {
                 try {
+                    // first line: what the other app calls it (Chrome: the page title), then the text itself
+                    String subject = it.getStringExtra(Intent.EXTRA_SUBJECT);
+                    if (subject == null || subject.trim().isEmpty()) {
+                        CharSequence title = it.getCharSequenceExtra(Intent.EXTRA_TITLE);
+                        subject = title == null ? "" : title.toString();
+                    }
+                    subject = subject.replace('\r', ' ').replace('\n', ' ').trim();
                     File f = new File(inbox(), System.nanoTime() + "-shared.txt");
-                    try (OutputStream o = new FileOutputStream(f)) { o.write(text.getBytes("UTF-8")); }
-                    incoming.add("9|shared.txt|" + f.getAbsolutePath());
+                    try (OutputStream o = new FileOutputStream(f)) { o.write((subject + "\n" + text).getBytes("UTF-8")); }
+                    incoming.add("10|shared.txt|" + f.getAbsolutePath());
                 } catch (Exception e) { /* nothing arrives */ }
             }
         } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {

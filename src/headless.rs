@@ -686,6 +686,7 @@ mod clickthrough {
             ("mic", |h| { h.app.st.modals.push(ActiveModal::MicPrompt); }),
             ("sync-ask", |h| { h.app.st.modals.push(ActiveModal::SyncAsk { pages: 14 }); }),
             ("news", |h| { h.app.st.modals.push(ActiveModal::News); }),
+            ("share", |h| h.app.offer_share(vec![crate::share::Item::Link { url: "https://doc.rust-lang.org/".into(), title: "The Rust docs".into() }])),
             ("crash", |h| { h.app.st.modals.push(ActiveModal::Crash { path: std::path::PathBuf::from("crash.txt"), text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION) }); }),
             // menus and popups that open from a control
             ("overflow", |h| { h.try_click("⋯"); }),
@@ -1467,6 +1468,11 @@ mod clickthrough {
             ("ink-review", "ink-review", |h| h.app.st.modals.push(ActiveModal::InkReview(crate::InkReview { math: true, page: 1, strokes: vec![], at: [0.0; 2], width: 300.0, text: "\\frac{a}{b}".into() }))),
             ("transcribe", "transcribe-ask", |h| h.app.st.modals.push(ActiveModal::TranscribeAsk { rec_id: 1 })),
             ("drop-pdf", "drop-pdf", |h| h.app.st.modals.push(ActiveModal::DropPdf { path: std::path::PathBuf::from("lecture.pdf") })),
+            ("share", "share", |h| h.app.offer_share(vec![
+                crate::share::Item::Link { url: "https://doc.rust-lang.org/std/vec/struct.Vec.html".into(), title: "Vec in std::vec - Rust".into() },
+                crate::share::Item::Text("Some words that were selected on a page".into()),
+                crate::share::Item::Image { path: std::path::PathBuf::from("photo.png"), name: "photo.png".into() },
+            ])),
             ("restore", "restore-ask", |h| { let s = h.app.store.clone(); h.app.st.modals.push(ActiveModal::RestoreAsk { path: std::path::PathBuf::from("backup.json"), parsed: Some(s) }); }),
         ]
     }
@@ -1626,7 +1632,7 @@ mod clickthrough {
         std::fs::create_dir_all(&dir).unwrap();
         for ((dev, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
             for (name, _, open) in dialogs() {
-                if !["settings-ai", "lock", "switcher", "bin", "help", "ink-review"].contains(&name) { continue; }
+                if !["settings-ai", "lock", "switcher", "bin", "help", "ink-review", "share"].contains(&name) { continue; }
                 for open_kb in [false, true] {
                     let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), true);
                     for _ in 0..30 { h.run(vec![]); }
@@ -2206,6 +2212,355 @@ mod clickthrough {
             assert!(visible.contains_rect(after), "{name}: the key box {after:?} is hidden by the keyboard (visible {visible:?})\n  {}", dump(&h));
             let paste = key_button(&h, "📋 Paste");
             assert!(paste.is_some_and(|r| visible.contains_rect(r)), "{name}: Paste {paste:?} is hidden by the keyboard (visible {visible:?})\n  {}", dump(&h));
+        }
+    }
+
+    // ---- share into Leaf Notes: the picker, and what lands on the page ----
+
+    use crate::model::Kind;
+    use crate::share::{Dest, Item};
+
+    fn shared_link(title: &str) -> Item { Item::Link { url: "https://doc.rust-lang.org/std/vec/struct.Vec.html".into(), title: title.into() } }
+
+    /// Something is shared into the running app, a few frames later the picker is up.
+    fn share(h: &mut Harness, items: Vec<Item>) {
+        h.app.offer_share(items);
+        for _ in 0..6 { h.run(vec![]); }
+    }
+
+    fn picker_open(h: &Harness) -> bool { matches!(h.app.st.modals.top(), Some(ActiveModal::Share(_))) }
+
+    fn draft(h: &Harness) -> &crate::share::ShareDraft {
+        match h.app.st.modals.top() { Some(ActiveModal::Share(d)) => d, _ => panic!("the share picker is not open") }
+    }
+
+    fn names(h: &Harness) -> Vec<String> {
+        // only what the picker itself shows (the notebook pane behind it lists pages too)
+        let d = dialog_rect(h, "share");
+        let mut v: Vec<String> = h.nodes.values().filter(|(_, r)| d.is_none_or(|d| d.contains_rect(*r))).map(|(l, _)| l.clone()).collect();
+        v.sort();
+        v
+    }
+
+    /// Tap a control of the picker by its name (the same names are in the notebook pane behind it).
+    fn try_pick(h: &mut Harness, label: &str) -> bool {
+        // a dialog settles over a frame or two after its contents changed: aim at where the control is by then
+        for _ in 0..3 { h.run(vec![]); }
+        let d = dialog_rect(h, "share").expect("the picker is not on screen");
+        let Some(r) = h.nodes.values().filter(|(l, r)| l == label && d.contains_rect(*r)).map(|(_, r)| *r).min_by(|a, b| (a.top(), a.left()).partial_cmp(&(b.top(), b.left())).unwrap()) else { return false };
+        // a mouse press on a mouse layout, a touch on a finger layout (as `try_click` does)
+        if h.touch { tap_at(h, r.center()); } else {
+            let p = r.center();
+            let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            h.run(vec![egui::Event::PointerMoved(p)]);
+            h.run(vec![button(true)]);
+            h.run(vec![button(false)]);
+            h.run(vec![]);
+        }
+        true
+    }
+
+    fn pick(h: &mut Harness, label: &str) {
+        if !try_pick(h, label) { panic!("no {label:?} in the picker; it shows {:?}", names(h)); }
+    }
+
+    fn page_by(h: &Harness, title: &str) -> crate::Page {
+        h.app.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).find(|p| p.title == title).unwrap_or_else(|| panic!("no page {title:?}")).clone()
+    }
+
+    fn open_page(h: &mut Harness) -> crate::Page { h.app.page().clone() }
+
+    fn title_field(h: &Harness) -> Option<egui::Rect> { h.ctx.read_response(egui::Id::unique("share-title")).map(|r| r.rect) }
+
+    #[test]
+    fn a_share_asks_where_to_put_it_and_starts_on_the_page_that_is_open() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let here = open_page(&mut h);
+        share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
+        assert!(picker_open(&h));
+        // nothing is on the page yet: it is a question first
+        assert_eq!(open_page(&mut h).blocks.len(), here.blocks.len());
+        let want = Dest { nb: h.app.store.notebooks[0].id, sec: h.app.store.notebooks[0].sections[0].id, page: Some(here.id) };
+        assert_eq!(draft(&h).dest, Some(want), "the first time it starts where you are");
+        let seen = names(&h);
+        for label in ["Study", "Personal", "Lectures", "Ideas", "Quick Notes", "＋  New page here", "Signals & Systems — Week 3", "Add", "Cancel"] {
+            assert!(seen.iter().any(|l| l == label), "no {label:?} in the picker: {seen:?}");
+        }
+        assert!(!seen.iter().any(|l| l == "Fourier — flashcards"), "a flashcard deck is no place for a link");
+    }
+
+    #[test]
+    fn a_link_is_added_as_a_link_block_with_its_title_on_the_page_picked() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
+        pick(&mut h, "Ideas");
+        assert_eq!(draft(&h).dest.map(|d| d.page), Some(None), "a section chosen starts a new page in it");
+        pick(&mut h, "App ideas");
+        let before = page_by(&h, "App ideas").blocks.len();
+        pick(&mut h, "Add");
+        assert!(!picker_open(&h));
+        let page = page_by(&h, "App ideas");
+        assert_eq!(page.blocks.len(), before + 1);
+        match &page.blocks.last().unwrap().kind {
+            Kind::Link { url, title } => assert_eq!((url.as_str(), title.as_str()), ("https://doc.rust-lang.org/std/vec/struct.Vec.html", "Vec in std::vec - Rust")),
+            _ => panic!("a link block was expected"),
+        }
+        assert_eq!(open_page(&mut h).id, page.id, "the app shows where it went");
+        assert!(h.app.st.canvas.editing.is_none(), "the link is not opened for typing: no keyboard");
+        assert!(!h.app.st.nav.nav_back.is_empty(), "Back goes to where you were");
+    }
+
+    #[test]
+    fn a_new_page_here_gets_the_shared_title_and_is_the_last_of_its_section() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
+        pick(&mut h, "Personal");
+        let pages = h.app.store.notebooks[1].sections[0].pages.len();
+        assert_eq!(draft(&h).dest.map(|d| (d.nb, d.page)), Some((h.app.store.notebooks[1].id, None)));
+        assert_eq!(draft(&h).title, "Vec in std::vec - Rust", "the title is suggested");
+        pick(&mut h, "Add");
+        let sec = &h.app.store.notebooks[1].sections[0];
+        assert_eq!(sec.pages.len(), pages + 1);
+        let new = sec.pages.last().unwrap();
+        assert_eq!(new.title, "Vec in std::vec - Rust");
+        assert!(matches!(new.blocks.as_slice(), [b] if matches!(&b.kind, Kind::Link { title, .. } if title == "Vec in std::vec - Rust")));
+        let id = new.id;
+        assert_eq!(open_page(&mut h).id, id);
+    }
+
+    #[test]
+    fn the_title_of_a_new_page_can_be_changed_before_adding() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
+        pick(&mut h, "＋  New page here");
+        for _ in 0..6 { h.run(vec![]); }
+        let field = title_field(&h).expect("the title field");
+        finger_tap(&mut h, field.center());
+        h.run(vec![egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND }]);
+        h.run(vec![egui::Event::Text("Rust Vec docs".into())]);
+        h.run(vec![]);
+        assert_eq!(draft(&h).title, "Rust Vec docs");
+        pick(&mut h, "Add");
+        assert_eq!(open_page(&mut h).title, "Rust Vec docs");
+    }
+
+    #[test]
+    fn the_last_place_a_share_went_is_preselected_next_time() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        share(&mut h, vec![shared_link("One")]);
+        pick(&mut h, "Quick Notes");
+        pick(&mut h, "＋  New page here");
+        pick(&mut h, "Add");
+        let quick = h.app.store.notebooks[0].sections[2].id;
+        // go somewhere else entirely, then share again
+        h.app.go_to(1, 0, 0);
+        share(&mut h, vec![shared_link("Two")]);
+        assert_eq!(draft(&h).dest, Some(Dest { nb: h.app.store.notebooks[0].id, sec: quick, page: None }), "\"new page here\" in Quick Notes, not the open page");
+        pick(&mut h, "Cancel");
+        // an existing page is remembered too, and survives a restart (the setting is saved with the others)
+        share(&mut h, vec![shared_link("Three")]);
+        pick(&mut h, "Quick notes");
+        pick(&mut h, "Add");
+        let json = serde_json::to_string(&h.app.st.p).unwrap();
+        let back: crate::Prefs = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.share_dest, h.app.st.p.share_dest);
+        assert_eq!(back.share_dest.map(|d| d.page.is_some()), Some(true));
+        h.app.go_to(1, 0, 0);
+        share(&mut h, vec![shared_link("Four")]);
+        assert_eq!(draft(&h).dest, back.share_dest);
+        // an old settings file without the field still loads
+        let old: crate::Prefs = serde_json::from_str("{\"dark\":true}").unwrap();
+        assert!(old.dark && old.share_dest.is_none());
+    }
+
+    #[test]
+    fn cancel_adds_nothing_and_cleans_up_what_was_copied_for_it() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("ln-share-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut h = Harness::new();
+        let count = |h: &Harness| h.app.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| 1 + p.blocks.len()).sum::<usize>();
+        let before = count(&h);
+        let remembered = h.app.st.p.share_dest;
+        for how in ["Cancel", "✕", "Esc"] {
+            let png = dir.join(format!("{}.png", how.len()));
+            image::RgbaImage::new(8, 8).save(&png).unwrap();
+            share(&mut h, vec![Item::Image { path: png.clone(), name: "photo.png".into() }, shared_link("x")]);
+            assert!(picker_open(&h) && png.exists());
+            if how == "Esc" { key(&mut h, egui::Key::Escape, egui::Modifiers::NONE) } else { pick(&mut h, how) }
+            h.run(vec![]);
+            assert!(!picker_open(&h), "{how} closes it");
+            assert!(!png.exists(), "{how}: the copy of the picture is deleted");
+            assert_eq!(h.app.st.p.share_dest, remembered, "{how}: nothing is remembered");
+            assert_eq!(count(&h), before, "{how}: the notes are as they were");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tap_beside_the_picker_does_not_throw_the_share_away() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = device(1280.0, 800.0, 2.0);
+        share(&mut h, vec![shared_link("x")]);
+        tap_at(&mut h, egui::pos2(8.0, 790.0));
+        tap_at(&mut h, egui::pos2(8.0, 120.0));
+        assert!(picker_open(&h));
+    }
+
+    #[test]
+    fn pictures_become_image_blocks_and_the_copy_in_the_cache_is_removed() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("ln-share-img-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cache")).unwrap();
+        crate::model::TEST_DATA.with(|t| *t.borrow_mut() = Some(dir.join("data")));
+        let png = dir.join("cache/1-photo.png");
+        image::RgbaImage::new(40, 30).save(&png).unwrap();
+        let mut h = Harness::new();
+        let before = open_page(&mut h).blocks.len();
+        share(&mut h, vec![Item::Image { path: png.clone(), name: "photo.png".into() }]);
+        pick(&mut h, "Add");
+        let page = open_page(&mut h);
+        assert_eq!(page.blocks.len(), before + 1);
+        let Kind::Image { file } = &page.blocks.last().unwrap().kind else { panic!("an image block was expected") };
+        let stored = dir.join("data/files").join(file);
+        assert_eq!(image::image_dimensions(&stored).unwrap(), (40, 30), "the picture is in the notes' files");
+        assert!(!png.exists(), "the temporary copy is gone");
+        crate::model::TEST_DATA.with(|t| *t.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plain_text_is_printed_as_note_blocks_and_several_shares_arrive_in_one_picker() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let before = open_page(&mut h).blocks.len();
+        share(&mut h, vec![Item::Text("Some notes\n\n- one\n- two".into())]);
+        share(&mut h, vec![shared_link("Second")]);
+        assert_eq!(draft(&h).items.len(), 2, "the second share joined the open question");
+        pick(&mut h, "Add");
+        let blocks = open_page(&mut h).blocks;
+        assert!(blocks.len() >= before + 2);
+        assert!(blocks.iter().any(|b| matches!(&b.kind, Kind::Link { title, .. } if title == "Second")));
+        assert!(blocks.iter().any(|b| b.kind.summary().contains("Some notes")));
+    }
+
+    #[test]
+    fn a_closed_locked_section_cannot_be_picked() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        {
+            let s = &mut h.app.store.notebooks[0].sections[1];
+            s.lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new() });
+            s.pages = vec![s.placeholder()];
+        }
+        share(&mut h, vec![shared_link("x")]);
+        let before = draft(&h).dest;
+        assert!(names(&h).iter().any(|l| l == "🔒 Ideas"), "{:?}", names(&h));
+        try_pick(&mut h, "🔒 Ideas");
+        assert_eq!(draft(&h).dest, before, "a locked section does nothing when tapped");
+    }
+
+    #[test]
+    fn if_every_section_is_locked_it_says_so_instead_of_offering_nothing() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        for s in h.app.store.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()) {
+            s.lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new() });
+            s.pages = vec![s.placeholder()];
+        }
+        share(&mut h, vec![shared_link("x")]);
+        assert_eq!(draft(&h).dest, None);
+        assert!(h.texts.values().any(|l| l.starts_with("Every section is locked")), "{:?}", h.texts.values().collect::<Vec<_>>());
+        pick(&mut h, "Cancel");
+        assert!(!picker_open(&h));
+    }
+
+    #[test]
+    fn a_destination_deleted_while_the_picker_is_open_asks_again_instead_of_losing_the_share() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        share(&mut h, vec![shared_link("x")]);
+        pick(&mut h, "Ideas");
+        pick(&mut h, "App ideas");
+        h.app.store.notebooks[0].sections[1].pages.clear(); // a sync took the page away
+        pick(&mut h, "Add");
+        assert!(picker_open(&h), "the share is still there to be placed");
+        assert!(draft(&h).dest.is_some());
+        pick(&mut h, "Add");
+        assert!(!picker_open(&h));
+    }
+
+    #[test]
+    fn the_picker_comes_on_top_of_what_is_open_and_gives_it_back() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // the app was started by the share while the first-run tour is showing
+        let mut h = Harness::new();
+        h.app.st.modals.push(ActiveModal::Tour { step: 0, fresh: true });
+        h.run(vec![]);
+        share(&mut h, vec![shared_link("x")]);
+        assert!(picker_open(&h));
+        pick(&mut h, "Cancel");
+        assert!(matches!(h.app.st.modals.top(), Some(ActiveModal::Tour { .. })));
+    }
+
+    #[test]
+    fn the_picker_is_usable_with_a_finger_on_the_tablet_and_the_phone_with_the_keyboard_open() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for ((name, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
+            let mut h = device(w, hgt, ppp);
+            set_bars(&mut h, kb, kb);
+            share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
+            for _ in 0..24 { h.run(vec![]); }
+            let room = room(&h);
+            // Add is reachable (scrolling the sheet if the room is short) and is a full-size target
+            let mut add = node(&h, "Add");
+            for _ in 0..12 {
+                if add.is_some_and(|r| room.expand(1.0).contains_rect(r)) { break; }
+                let p = room.center();
+                h.run(vec![egui::Event::PointerMoved(p), egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -200.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
+                for _ in 0..12 { h.run(vec![]); }
+                add = node(&h, "Add");
+            }
+            let add = add.unwrap_or_else(|| panic!("{name}: no Add button"));
+            assert!(room.expand(1.0).contains_rect(add), "{name}: Add {add:?} can't be reached above the keyboard {room:?}");
+            assert!(add.width() >= 43.9 && add.height() >= 43.9, "{name}: Add is {:.0}x{:.0}", add.width(), add.height());
+            for label in ["Cancel", "＋  New page here"] {
+                if let Some(r) = node(&h, label) { assert!(r.height() >= 43.9, "{name}: {label} is {:.0} high", r.height()); }
+            }
+        }
+    }
+
+    /// The picker for a new page, which has the one field the keyboard comes up for.
+    fn picker_for_a_new_page(h: &mut Harness) {
+        h.app.offer_share(vec![shared_link("Vec in std::vec - Rust")]);
+        if let Some(d) = h.app.st.modals.share_mut() { d.dest = d.dest.map(|x| Dest { page: None, ..x }); }
+    }
+
+    #[test]
+    fn the_title_field_of_the_picker_stays_above_the_keyboard() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        focus_check(picker_for_a_new_page, "share", |_| egui::Id::unique("share-title"), "Share ▸ title of the new page");
+    }
+
+    #[test]
+    fn the_picker_keeps_its_size_and_its_buttons_in_place_while_you_choose() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
+            for _ in 0..24 { h.run(vec![]); }
+            let (rect, add) = (dialog_rect(&h, "share").unwrap(), node(&h, "Add").unwrap());
+            for label in ["Ideas", "＋  New page here", "Quick Notes", "Lectures"] {
+                pick(&mut h, label);
+                for _ in 0..24 { h.run(vec![]); }
+                assert_eq!((dialog_rect(&h, "share"), node(&h, "Add")), (Some(rect), Some(add)), "{name}: choosing {label:?} moved the dialog or its buttons");
+            }
         }
     }
 }
