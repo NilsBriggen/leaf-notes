@@ -27,6 +27,7 @@ impl eframe::App for NotesApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.st.canvas.frame_force = None;
+        self.st.canvas.typing_at_start = self.st.nav.touch_ui && ctx.egui_wants_keyboard_input();
         if std::mem::take(&mut self.st.canvas.restore_tool) {
             if let Some(t) = self.st.canvas.tool_before_erase.take() { self.st.canvas.tool = t; }
         }
@@ -479,7 +480,7 @@ impl eframe::App for NotesApp {
                 // what the keyboard edits: an API key or password, or not. egui only reports that while the field is on screen.
                 // A key or password box that is showing its text (the Show button) is still a secret to the keyboard.
                 purpose: if focus.is_some_and(|f| fields::is_secret(&ctx, f)) { Some(true) } else { ctx.output(|o| o.ime.as_ref().map(|i| i.purpose == egui::IMEPurpose::Password)) },
-                tapped: ctx.input(|i| i.pointer.primary_released()),
+                tapped: softkb::tap_on_field(&ctx, focus),
                 visible: insets::current().is_some_and(|i| i.ime_visible),
             });
             if out.forget { self.ime.forget(); }

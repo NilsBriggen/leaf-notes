@@ -4,7 +4,8 @@
 //! * a text field gets focus, or another one does (or the same field turns into a secret one): show the
 //!   keyboard, and tell it to start over;
 //! * every tap on the focused field shows it again only when the system says it is not on screen (the user
-//!   pressed Back) and a request hasn't just gone out; a tap while the keyboard is up does nothing at all;
+//!   pressed Back) and a request hasn't just gone out; a tap while the keyboard is up does nothing at all. A tap
+//!   anywhere else is not a tap on the field: egui lets go of the field, nothing wants the keyboard, and it goes;
 //! * nothing wants the keyboard any more: hide it, after a short grace. Tapping from one field to the next
 //!   passes through a frame without focus, and hiding there is what made the keyboard flicker.
 //!
@@ -26,10 +27,26 @@ pub struct Frame {
     pub focus: Option<Id>,
     /// Whether the focused field is a secret (API key, password), when egui has said (it only does while the field is drawn).
     pub purpose: Option<bool>,
-    /// The primary pointer was released this frame.
+    /// The primary pointer was released this frame on the focused field (see [`tap_on_field`]). A tap anywhere else
+    /// lets go of the field, so it must not bring the keyboard back.
     pub tapped: bool,
     /// The system says a keyboard is showing.
     pub visible: bool,
+}
+
+/// The primary pointer was released this frame on the field `focus`. (`Context::read_response` is no way to find the
+/// field: it re-runs the interaction, and a click elsewhere then makes it let go of its focus.)
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn tap_on_field(ctx: &egui::Context, focus: Option<Id>) -> bool {
+    let Some((layer, rect)) = focus.and_then(|f| ctx.viewport(|v| v.this_pass.widgets.get(f).or_else(|| v.prev_pass.widgets.get(f)).map(|w| (w.layer_id, w.interact_rect)))) else { return false };
+    let field = (ctx.layer_transform_to_global(layer).unwrap_or_default() * rect).expand(2.0);
+    let releases: Vec<egui::Pos2> = ctx.input(|i| {
+        i.events.iter().filter_map(|e| match e {
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(*pos),
+            _ => None,
+        }).collect()
+    });
+    releases.iter().any(|p| field.contains(*p))
 }
 
 /// What to do about it.
