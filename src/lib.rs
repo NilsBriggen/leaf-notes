@@ -170,7 +170,12 @@ pub(crate) struct Prefs {
     pub pressure: bool,
     pub straighten_hl: bool,
     pub scratch_out: bool,
-    pub click_to_type: bool,
+    /// "Click empty paper to type": the person's own choice, or `None` if they never touched it (then the device decides, see
+    /// `click_to_type`). Saved only once chosen, so a touch screen can start with it off while a mouse keeps it on.
+    pub click_to_type_choice: Option<bool>,
+    /// Read from settings files saved before the choice could be unset (they always wrote a plain on/off); `migrate` folds it in.
+    #[serde(rename = "click_to_type", skip_serializing)]
+    pub legacy_click_to_type: Option<bool>,
     pub auto_lists: bool,
     pub note_width: f32,
     pub favorites: Vec<u64>,
@@ -197,6 +202,23 @@ pub(crate) struct Prefs {
     pub share_dest: Option<share::Dest>,
 }
 
+impl Prefs {
+    /// Whether a tap or click on empty paper starts a note. An explicit choice always wins; otherwise a mouse clicks to type
+    /// and a finger does not (it only drops focus), while a stylus tap still does. Notes still start from the Insert tab.
+    pub(crate) fn click_to_type(&self, touch_ui: bool, stylus: bool) -> bool {
+        self.click_to_type_choice.unwrap_or(!touch_ui || stylus)
+    }
+
+    /// Settings files from before the choice could be unset always held a plain `click_to_type`: `true` was the default
+    /// and also what nearly everyone had, so it cannot show a choice; `false` can only have been chosen, and is kept.
+    pub(crate) fn migrate(mut self) -> Self {
+        if let Some(old) = self.legacy_click_to_type.take() {
+            if self.click_to_type_choice.is_none() && !old { self.click_to_type_choice = Some(false); }
+        }
+        self
+    }
+}
+
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
@@ -207,7 +229,7 @@ impl Default for Prefs {
             erase_partial: true, eraser_size: 8.0, hl_width: 16.0, ink_ai: false, last: (0, 0, 0),
             follow_system: false, accent: [15, 118, 110], note_size: 15.0, line: 1.55, serif: true, new_paper: Paper::Plain,
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
-            click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
+            click_to_type_choice: None, legacy_click_to_type: None, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
             pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true, compact_chrome: true, ribbon_autohide: true,
             writing_mode: false, writing_auto_secs: 0, share_dest: None,
         }
@@ -439,7 +461,7 @@ impl NotesApp {
         };
         let mut ai: ai::AiSettings = if persist { load(SETTINGS_FILE).unwrap_or_default() } else { ai::AiSettings::default() };
         let fresh_install = persist && !data_dir().join(PREFS_FILE).exists() && !data_dir().join(storage::LIBRARY).exists();
-        let p: Prefs = if persist { load(PREFS_FILE).unwrap_or_default() } else { Prefs::default() };
+        let p: Prefs = if persist { load::<Prefs>(PREFS_FILE).map(Prefs::migrate).unwrap_or_default() } else { Prefs::default() };
         let mut sync: sync::SyncSettings = if persist { load(sync::SYNC_FILE).unwrap_or_default() } else { Default::default() };
         if persist {
             ai.load_keys();

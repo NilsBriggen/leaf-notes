@@ -173,7 +173,7 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
     let printed = matches!(&b.kind, Kind::Image { file } if printout_page_num(file).is_some());
     if body.clicked() && st.audio.listen && st.audio.recordings_span.is_some_and(|(a, z)| b.t >= a && b.t <= z) {
         st.audio.jump = Some(b.t);
-    } else if body.clicked() && printed && typing && st.p.click_to_type {
+    } else if body.clicked() && printed && typing && st.click_to_type() {
         if st.canvas.typing_at_start {
             // a tap outside the field being typed in only ends the typing (the keyboard goes with it)
             st.canvas.editing = None;
