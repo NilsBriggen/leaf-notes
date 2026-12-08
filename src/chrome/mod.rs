@@ -7,6 +7,7 @@ mod nav;
 mod ribbon;
 mod ribbon_compact;
 mod search_tasks;
+mod share;
 pub(crate) mod sheet;
 mod status_bar;
 mod title_bar;

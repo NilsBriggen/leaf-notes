@@ -742,9 +742,18 @@ pub fn files_path(name: &str) -> PathBuf {
     data_dir().join("files").join(if safe_name(name) { name } else { "invalid-name" })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test's own data folder (a test runs on one thread, so tests don't see each other's, and no process-wide
+    /// environment variable has to be set).
+    pub(crate) static TEST_DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn data_dir() -> PathBuf {
     // a different folder on request (portable use, tests)
     if let Some(d) = std::env::var_os("LEAFNOTES_DATA").filter(|d| !d.is_empty()) { return PathBuf::from(d); }
+    #[cfg(test)]
+    if let Some(d) = TEST_DATA.with(|t| t.borrow().clone()) { return d; }
     #[cfg(target_os = "android")]
     { return crate::ANDROID_DATA.get().cloned().unwrap_or_else(|| PathBuf::from("/data/local/tmp/leafnotes")); }
     #[allow(unreachable_code)]

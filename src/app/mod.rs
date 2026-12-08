@@ -9,5 +9,6 @@ mod input;
 mod pages;
 mod recording;
 mod save;
+mod share;
 mod study;
 mod undo;

@@ -17,6 +17,7 @@ pub mod vault;
 mod locks;
 mod pointers;
 mod welcome;
+mod share;
 mod transcribe;
 mod updates;
 #[cfg(target_os = "android")]
@@ -124,7 +125,7 @@ pub(crate) enum Fmt { Wrap(&'static str), Prefix(&'static str), Heading(u8) }
 pub(crate) enum Rewrite { Replace, Append }
 
 /// How a chosen file goes onto the page.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Ins { Picture, Printout, Attach }
 
 /// Settings that follow the person between sessions.
@@ -192,6 +193,8 @@ pub(crate) struct Prefs {
     pub writing_mode: bool,
     /// Writing mode starts by itself after this many seconds of writing (0 = never).
     pub writing_auto_secs: u32,
+    /// Where the last share from another app went (the share dialog starts there).
+    pub share_dest: Option<share::Dest>,
 }
 
 impl Default for Prefs {
@@ -206,7 +209,7 @@ impl Default for Prefs {
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
             pen_detect: false, palm_grace_ms: 500, tap_undo: true, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true, compact_chrome: true, ribbon_autohide: true,
-            writing_mode: false, writing_auto_secs: 0,
+            writing_mode: false, writing_auto_secs: 0, share_dest: None,
         }
     }
 }
