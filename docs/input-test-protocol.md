@@ -90,6 +90,8 @@ Manual extras on the Tab S11, in addition to the script:
 | I-08 | Settings ▸ AI (or Sync ▸ WebDAV): tap Server address, then Model, then API key, then back to Server address, quickly. | The keyboard stays up the whole time (no hide/show flicker); each field keeps focus when the page re-fits. | |
 | I-09 | Open the keyboard in a note, press Back (keyboard goes), tap the same text again. Repeat with the keyboard floating and with a split keyboard (Samsung/Gboard settings). | Back hides it and nothing brings it back by itself; the next tap shows it once. Layout re-fits in the same frame the keyboard opens; a floating keyboard leaves the layout alone. | |
 | I-10 | Dark and light app theme, portrait and landscape, with a camera cutout / 3-button navigation if available. | Status and navigation bar icons are readable on both themes, nothing is hidden under a bar or the cutout, content draws edge to edge. | |
+| I-11 | Tap into a note (keyboard up), then tap empty paper (and, separately, just under the note). Then tap empty paper again. Repeat in Settings ▸ AI: tap Server address, then a blank spot in the dialog. (Samsung Keyboard.) | The first tap outside drops the cursor and hides the keyboard; it starts no new note and the keyboard doesn't flicker back. The second tap on empty paper starts a note (as before) and opens the keyboard. | |
+| I-12 | Keyboard open in a note, press Back, then tap empty paper. Then tap the note again. | The tap on empty paper drops the cursor and the keyboard stays down; a tap on the note shows it once. | |
 
 ## 5. Capturing a real sequence for a new fixture
 

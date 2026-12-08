@@ -11,6 +11,11 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Works when the share starts the app and when it is already running. Several shares in a row (a few pictures) join one sheet. The sheet has 44 dp targets, doesn't move while you choose, and keeps Cancel and Add above the keyboard (on a short screen the whole sheet scrolls).
 - Test steps for the device: `docs/share-test-protocol.md`.
 
+**A tap outside a text field drops focus**
+- On a touch screen, tapping empty paper (or just beside a note) while you are typing now ends the typing: the cursor goes and the keyboard hides. It no longer starts a new note under your finger and keeps the keyboard up; the next tap on empty paper starts one, as before. With a mouse nothing changes.
+- After Back has hidden the keyboard, only a tap on the field itself brings it back. A tap anywhere else drops the cursor and the keyboard stays down.
+- Tests drive the real app and the keyboard rules together (tap outside, Back, tap into a field, Server → Key switching).
+
 **Dialogs and Settings fit phones and tablets, with the keyboard open**
 - Every dialog (Settings, page jump, lock, history, bin, help, tour, study, restore, and the rest) now takes the room that is really left: the screen minus the status bar, the navigation bar and the keyboard, minus 16 dp. If its content is taller it scrolls inside the dialog instead of running off the screen.
 - On phones a dialog is a full-width sheet standing on top of the keyboard (rounded at the top), with 48 dp buttons, tabs and list rows. On a tablet, like the Galaxy Tab S11 in either orientation, it stays a centred card in what the keyboard leaves. A phone on its side with the keyboard up drops Settings' title row so the page keeps its height.

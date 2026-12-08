@@ -214,6 +214,10 @@ pub(crate) struct CanvasState {
     pub force: Option<f32>,
     pub frame_force: Option<f32>,
     pub editing: Option<u64>,
+    /// Touch layout, and some text field had keyboard focus when this frame began (before a tap in the frame could let
+    /// go of it). A tap on empty paper in such a frame only ends the typing and hides the keyboard; it does not start
+    /// a new note (that takes the next tap). With a mouse, clicking empty paper while typing still starts a note.
+    pub typing_at_start: bool,
     /// Size of the page area last frame (to notice the on-screen keyboard taking room).
     pub canvas_avail: Vec2,
     /// Typing a note with the on-screen keyboard up: the toolbar and page header step aside.
@@ -304,6 +308,7 @@ impl Default for CanvasState {
             force: None,
             frame_force: None,
             editing: None,
+            typing_at_start: false,
             canvas_avail: Vec2::ZERO,
             typing_kb: false,
             typed: false,
