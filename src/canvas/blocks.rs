@@ -178,6 +178,7 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
             // a tap outside the field being typed in only ends the typing (the keyboard goes with it)
             st.canvas.editing = None;
             st.canvas.popup = None;
+            st.nav.focus_id = None;
             ui.memory_mut(|m| m.stop_text_input());
         } else {
             st.canvas.note_at = body.interact_pointer_pos();

@@ -2691,6 +2691,60 @@ mod clickthrough {
     }
 
     #[test]
+    fn after_back_a_finger_drag_on_the_paper_does_not_bring_the_keyboard_back() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = empty_page();
+        let mut kb = Keyboard::default();
+        let sheet = h.app.st.canvas.sheet;
+        let note = start_note(&mut h, &mut kb, sheet.left_top() + egui::vec2(150.0, 200.0));
+        kb.run(&mut h, vec![egui::Event::Text("hi".into())]);
+        kb.back();
+        kb.frames(&mut h, 60);
+        assert_eq!((kb.up, kb.shows, focused(&h)), (false, 1, Some(note)));
+        // a pan: the finger goes down on the paper, moves 10 x 30 px and lifts. That is no tap (egui keeps the focus),
+        // and a primary release that is not on the field must not count as one on it either
+        let from = sheet.left_top() + egui::vec2(300.0, 400.0);
+        let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+        let button = |pressed, pos| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        kb.run(&mut h, vec![egui::Event::PointerMoved(from)]);
+        kb.run(&mut h, vec![touch(egui::TouchPhase::Start, from), button(true, from)]);
+        let mut at = from;
+        for _ in 0..10 {
+            at += egui::vec2(0.0, 30.0);
+            kb.run(&mut h, vec![touch(egui::TouchPhase::Move, at), egui::Event::PointerMoved(at)]);
+        }
+        kb.run(&mut h, vec![touch(egui::TouchPhase::End, at), button(false, at)]);
+        kb.frames(&mut h, 30);
+        assert_eq!((kb.up, kb.shows), (false, 1), "a drag on the paper must not bring the keyboard back");
+    }
+
+    #[test]
+    fn a_tap_on_a_printed_pdf_page_while_typing_drops_focus_and_starts_no_note() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = empty_page();
+        let mut kb = Keyboard::default();
+        let sheet = h.app.st.canvas.sheet;
+        // a printed page (a pinned picture named like the printout's pages) under where the note will be typed
+        let page = h.app.pg;
+        let (nb, sec) = (h.app.nb, h.app.sec);
+        h.app.store.notebooks[nb].sections[sec].pages[page].blocks.push(crate::model::Block {
+            id: 9001, pos: [0.0, 600.0], width: 600.0, tag: Default::default(),
+            kind: crate::model::Kind::Image { file: "lecture-page1.png".into() }, t: 0.0,
+        });
+        kb.frames(&mut h, 10);
+        start_note(&mut h, &mut kb, sheet.left_top() + egui::vec2(150.0, 100.0));
+        kb.run(&mut h, vec![egui::Event::Text("hello".into())]);
+        assert_eq!((page_blocks(&h), kb.up, kb.shows), (2, true, 1));
+        // a tap on the printed page: it only ends the typing
+        kb.tap(&mut h, sheet.left_top() + egui::vec2(300.0, 800.0));
+        assert_eq!(focused(&h), None, "focus is dropped");
+        assert_eq!((h.app.st.canvas.editing, h.app.st.nav.focus_id), (None, None));
+        assert_eq!((page_blocks(&h), kb.up, kb.hides), (2, false, 1), "no new note, the keyboard hides");
+        kb.frames(&mut h, 60);
+        assert_eq!((kb.up, kb.shows), (false, 1), "and it stays down");
+    }
+
+    #[test]
     fn a_mouse_click_on_empty_paper_while_typing_still_starts_a_note() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
