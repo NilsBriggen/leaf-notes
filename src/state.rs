@@ -69,6 +69,9 @@ pub(crate) enum ActiveModal {
     DropPdf { path: PathBuf },
     Trash,
     Shortcuts,
+    /// Something was shared into the app: where should it go?
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    Share(crate::share::ShareDraft),
 }
 
 impl ActiveModal {
@@ -92,6 +95,7 @@ impl ActiveModal {
             Self::DropPdf { .. } => 15,
             Self::Trash => 16,
             Self::Shortcuts => 17,
+            Self::Share(_) => 18,
         }
     }
 
@@ -168,6 +172,12 @@ impl ModalStack {
         self.stack.iter().any(|m| matches!(m, ActiveModal::Trash))
     }
 
+    /// The share dialog's draft, if it is open (anything shared meanwhile joins it).
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn share_mut(&mut self) -> Option<&mut crate::share::ShareDraft> {
+        self.stack.iter_mut().find_map(|m| if let ActiveModal::Share(d) = m { Some(d) } else { None })
+    }
+
     pub(crate) fn has_shortcuts(&self) -> bool {
         self.stack.iter().any(|m| matches!(m, ActiveModal::Shortcuts))
     }
@@ -204,6 +214,10 @@ pub(crate) struct CanvasState {
     pub force: Option<f32>,
     pub frame_force: Option<f32>,
     pub editing: Option<u64>,
+    /// Touch layout, and some text field had keyboard focus when this frame began (before a tap in the frame could let
+    /// go of it). A tap on empty paper in such a frame only ends the typing and hides the keyboard; it does not start
+    /// a new note (that takes the next tap). With a mouse, clicking empty paper while typing still starts a note.
+    pub typing_at_start: bool,
     /// Size of the page area last frame (to notice the on-screen keyboard taking room).
     pub canvas_avail: Vec2,
     /// Typing a note with the on-screen keyboard up: the toolbar and page header step aside.
@@ -294,6 +308,7 @@ impl Default for CanvasState {
             force: None,
             frame_force: None,
             editing: None,
+            typing_at_start: false,
             canvas_avail: Vec2::ZERO,
             typing_kb: false,
             typed: false,

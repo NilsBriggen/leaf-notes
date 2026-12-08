@@ -4,6 +4,18 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**Share into Leaf Notes: you choose where it goes**
+- Sharing a link, text, a picture or a file from another app (Chrome, Gallery, Files, …) now opens an **Add to a page** sheet instead of dropping it onto the open page: pick the notebook, then the section, then a page or **New page here**, and tap Add. It starts where your last share went (the first time: the page you have open); Cancel, ✕, Back and Esc add nothing and delete the copy that was made for it.
+- A link arrives as a link block with the page title and address (Chrome sends only those, so that is all there is: the page's content is not fetched). Text that is only one address, or a title and an address, becomes a link; any other text becomes note blocks as before. Only `http` and `https` addresses become links. Pictures become image blocks; PDFs are still printed onto the page.
+- A new page goes last in its section and is named after what was shared (you can change the name in the sheet). Locked sections are shown with 🔒 and can't be picked; flashcard decks are not offered.
+- Works when the share starts the app and when it is already running. Several shares in a row (a few pictures) join one sheet. The sheet has 44 dp targets, doesn't move while you choose, and keeps Cancel and Add above the keyboard (on a short screen the whole sheet scrolls).
+- Test steps for the device: `docs/share-test-protocol.md`.
+
+**A tap outside a text field drops focus**
+- On a touch screen, tapping empty paper (or just beside a note) while you are typing now ends the typing: the cursor goes and the keyboard hides. It no longer starts a new note under your finger and keeps the keyboard up; the next tap on empty paper starts one, as before. With a mouse nothing changes.
+- After Back has hidden the keyboard, only a tap on the field itself brings it back. A tap anywhere else drops the cursor and the keyboard stays down.
+- Tests drive the real app and the keyboard rules together (tap outside, Back, tap into a field, Server → Key switching).
+
 **The toolbar no longer moves the page under the pen**
 - On touch screens the open toolbar floats over the top of the page instead of pushing it down, so when it folds after your first stroke (or the first key typed), or opens again from its handle, the page and the ink stay exactly where they were. Before, the page slid up by the height of the toolbar (about 2 cm on the Tab S11) the moment the pen lifted.
 - While it is open the toolbar covers the top of the page; scroll the page or let it fold (it does after the first stroke). The room above the page for the toolbar's handle is the same open or folded, and leaving writing mode puts the page back where it was.

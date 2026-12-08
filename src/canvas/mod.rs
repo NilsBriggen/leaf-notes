@@ -617,6 +617,13 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         });
     if let Some(t) = heard {
         jump_to(page, st, t);
+    } else if clicked && typing && st.canvas.typing_at_start {
+        // A tap on empty paper (or just beside a note) while a field has the keyboard: let go of the field. Nothing else
+        // starts, or the cursor would only move to a new note and the keyboard would stay; the next tap starts one.
+        st.canvas.editing = None;
+        st.canvas.popup = None;
+        st.nav.focus_id = None;
+        ui.memory_mut(|m| m.stop_text_input());
     } else if clicked && typing && st.p.click_to_type {
         let near = click_pos.and_then(|p| {
             let q = p - o.to_vec2();

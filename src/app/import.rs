@@ -151,22 +151,21 @@ impl NotesApp {
     pub(crate) fn take_incoming(&mut self) {
         if !droid::has_incoming() { return; }
         for (kind, name, path) in droid::incoming() {
-            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            self.st.picking_since = -1e9;
+            // What other apps shared (a file; text with the page title) is not put anywhere yet: the person
+            // picks the page first. The temporary copies belong to the dialog from here on.
+            if !(1..=5).contains(&kind) {
+                self.offer_share(share::from_incoming(if matches!(kind, 9 | 10) { kind } else { 0 }, &name, &path));
+                continue;
+            }
             match kind {
                 1 => self.insert_file_named(&path, Some(&name), Ins::Picture),
                 2 => self.insert_file_named(&path, Some(&name), Ins::Printout),
                 3 => self.insert_file_named(&path, Some(&name), Ins::Attach),
                 4 => self.restore_backup(&path),
-                5 => self.import_markdown(vec![path.clone()]),
-                9 => if let Ok(t) = std::fs::read_to_string(&path) { self.insert_markdown(&t); },
-                _ => self.insert_file_named(&path, Some(&name), match ext.as_str() { "pdf" => Ins::Printout, "png" | "jpg" | "jpeg" | "webp" => Ins::Picture, "md" | "txt" => Ins::Printout, _ => Ins::Attach }),
-            }
-            if matches!(kind, 0 | 9) {
-                let title = self.page().title.clone();
-                self.st.say(tf!("Added to “{page}”.", page = if title.trim().is_empty() { tr("Untitled page").to_string() } else { title }));
+                _ => self.import_markdown(vec![path.clone()]),
             }
             let _ = std::fs::remove_file(&path);
-            self.st.picking_since = -1e9;
         }
     }
 
