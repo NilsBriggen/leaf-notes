@@ -1040,7 +1040,7 @@ mod clickthrough {
             assert!(handle.top() < folded.top() + 60.0, "{name}: it sits at the top of the page");
             press_at(&mut h, handle.center());
             assert!(h.app.st.p.ribbon_open, "{name}: a tap on the handle shows the toolbar");
-            assert!(h.app.st.canvas.sheet.top() > folded.top(), "{name}: and the page makes room for it");
+            assert_eq!(h.app.st.canvas.sheet, folded, "{name}: and the page stays exactly where it was: the toolbar floats over it");
             assert!(control(&h, "Show the toolbar").is_none(), "{name}: the handle is gone while the toolbar shows");
         }
         // a swipe down from the handle does the same
@@ -1146,7 +1146,7 @@ mod clickthrough {
             h.run(vec![]);
             assert!(!h.app.st.p.ribbon_open, "{name}: the stroke ended: the toolbar folds away");
             for _ in 0..3 { h.run(vec![]); }
-            assert!(h.app.st.canvas.sheet.top() < page.top(), "{name}: and the page has the room");
+            assert_eq!(h.app.st.canvas.sheet, page, "{name}: and the page does not move (the toolbar only floated over it)");
             // switched off in Settings, it stays
             h.app.st.p.ribbon_autohide = false;
             h.app.st.p.ribbon_open = true;
@@ -1202,6 +1202,167 @@ mod clickthrough {
         for _ in 0..3 { h.run(vec![]); }
         assert_eq!(strokes(&h), before + 1, "the stroke was written");
         assert!(!h.app.st.p.ribbon_open, "the toolbar folded away when the pen lifted");
+    }
+
+    /// Where a point of the page (in page units, as strokes keep them) is on the screen right now.
+    fn on_screen(h: &Harness, p: [f32; 2]) -> egui::Pos2 {
+        let id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].id;
+        let view = h.app.st.canvas.views.get(&id).copied().expect("the page has been drawn");
+        let scale = h.app.st.canvas.scales.get(&id).copied().unwrap_or(1.0);
+        h.app.st.canvas.sheet.min + (egui::pos2(p[0], p[1]) - view.min) * scale
+    }
+
+    /// The picture of the screen from `top` dp down, as the renderer paints it, boiled down to a checksum.
+    fn picture_below(h: &Harness, top: f32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let (tex, prims, ppp) = h.pixels.as_ref().expect("a harness with pixels");
+        let (w, hgt) = ((h.size.x * ppp).round() as usize, (h.size.y * ppp).round() as usize);
+        let mut px = vec![[0.0; 4]; w * hgt];
+        for p in prims { super::paint(&mut px, w, hgt, *ppp, p, tex); }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for c in &px[((top * ppp).ceil() as usize).min(hgt) * w..] { c.map(|v| (v * 255.0).round() as i32).hash(&mut hasher); }
+        hasher.finish()
+    }
+
+    /// What the person sees of the page: where two of its points are, where the page starts, and (below the toolbar and
+    /// its shadow, which are what the other states differ by) every pixel.
+    #[derive(PartialEq, Debug)]
+    struct PageView { title_row: Option<egui::Rect>, a: egui::Pos2, b: egui::Pos2, sheet: egui::Rect, below: u64 }
+
+    fn page_view(h: &Harness, bar_bottom: f32) -> PageView {
+        let title_row = h.controls.values().filter(|c| c.0 == accesskit::Role::MultilineTextInput && c.2.bottom() <= h.app.st.canvas.sheet.top() + 1.0 && c.2.top() >= 0.0)
+            .map(|c| c.2).max_by(|a, b| a.width().total_cmp(&b.width()));
+        PageView { title_row, a: on_screen(h, [120.0, 260.0]), b: on_screen(h, [300.0, 610.0]), sheet: h.app.st.canvas.sheet, below: picture_below(h, bar_bottom) }
+    }
+
+    #[test]
+    fn folding_or_unfolding_the_toolbar_never_moves_the_page() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            // at the top of the page (where it used to slide most) and scrolled down
+            for scroll in [0.0, 300.0] {
+                let mut h = device(w, hgt, ppp);
+                {
+                    let (nb, sec, pg) = (h.app.nb, h.app.sec, h.app.pg);
+                    let page = &mut h.app.store.notebooks[nb].sections[sec].pages[pg];
+                    page.strokes.push(crate::Stroke { id: 7, points: vec![[120.0, 260.0, 0.8], [300.0, 610.0, 0.8]], ..a_stroke() });
+                    let (id, size) = (page.id, h.app.st.canvas.sheet.size());
+                    h.app.st.canvas.views.insert(id, egui::Rect::from_min_size(egui::pos2(0.0, scroll), size));
+                }
+                let settle = |h: &mut Harness| for _ in 0..8 { h.run(vec![]); };
+                h.app.st.p.ribbon_open = true;
+                settle(&mut h);
+                let bar = h.app.toolbar_rect(&h.ctx).unwrap_or_else(|| panic!("{name}: the open toolbar is somewhere"));
+                // the toolbar and the shadow it throws stay out of the comparison; everything under them is compared
+                let below = bar.bottom() + 24.0;
+                let open = page_view(&h, below);
+                assert!(bar.width() > 300.0 && bar.height() >= 44.0, "{name}: the toolbar is drawn over the page: {bar:?}");
+                assert!(open.sheet.top() < bar.bottom(), "{name}: it floats over the page ({bar:?} over {:?}), it does not push it down", open.sheet);
+
+                // 1. the first stroke ends: the toolbar folds by itself
+                h.app.st.canvas.current = Some(a_stroke());
+                h.app.ribbon_autohide(&h.ctx.clone());
+                h.app.st.canvas.current = None;
+                settle(&mut h);
+                assert!(!h.app.st.p.ribbon_open, "{name}: the stroke ended: folded");
+                assert_eq!(page_view(&h, below), open, "{name} (scrolled {scroll}): the page moved when the toolbar folded after a stroke");
+
+                // 2. the handle brings it back
+                let handle = control(&h, "Show the toolbar").unwrap_or_else(|| panic!("{name}: no handle")).2;
+                press_at(&mut h, handle.center());
+                settle(&mut h);
+                assert!(h.app.st.p.ribbon_open, "{name}: unfolded by the handle");
+                assert_eq!(page_view(&h, below), open, "{name} (scrolled {scroll}): the page moved when the toolbar unfolded");
+
+                // 3. folded by the toolbar's own button, and unfolded by a tab picked in the title bar
+                h.app.st.p.ribbon_open = false;
+                settle(&mut h);
+                let folded = page_view(&h, below);
+                assert_eq!(folded, open, "{name} (scrolled {scroll}): the page moved when the toolbar was folded by hand");
+
+                // 4. the keyboard hides the toolbar while a note is typed in, and gives it back (the page's own title row
+                // goes while typing, that is not the toolbar's doing: here it is the room kept for the toolbar that counts)
+                h.app.st.p.ribbon_open = true;
+                settle(&mut h);
+                let (gap, top) = (h.app.ribbon_handle_gap(), h.app.st.canvas.sheet.top());
+                h.app.st.canvas.typing_kb = true;
+                settle(&mut h);
+                assert!(h.app.toolbar_rect(&h.ctx).is_none(), "{name}: the keyboard hides the toolbar");
+                assert_eq!(h.app.ribbon_handle_gap(), gap, "{name}: and the room kept for the toolbar does not change with it");
+                h.app.st.canvas.typing_kb = false;
+                settle(&mut h);
+                assert_eq!((h.app.ribbon_handle_gap(), h.app.st.canvas.sheet.top()), (gap, top), "{name}: the keyboard went: the page is back where it was");
+            }
+        }
+    }
+
+    #[test]
+    fn the_ink_stays_under_the_pen_when_the_toolbar_folds_after_the_first_line() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut h = device(w, hgt, ppp);
+            h.app.st.canvas.tool = crate::Tool::Pen;
+            h.app.st.p.ribbon_open = true;
+            for _ in 0..12 { h.run(vec![]); }
+            let page = h.app.st.canvas.sheet;
+            let bar = h.app.toolbar_rect(&h.ctx).unwrap_or_else(|| panic!("{name}: no toolbar"));
+            // the first line, written just under the toolbar
+            let y0 = bar.bottom().max(page.top()) + 40.0;
+            let at = |dx: f32, dy: f32| egui::pos2(page.left() + 60.0 + dx, y0 + dy);
+            let pen = |p: egui::Pos2, phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(9), phase, pos: p, force: Some(0.6) };
+            let strokes = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.clone();
+            let before = strokes(&h).len();
+            h.run(vec![egui::Event::PointerMoved(at(0.0, 0.0))]);
+            h.run(vec![pen(at(0.0, 0.0), egui::TouchPhase::Start), button(at(0.0, 0.0), true)]);
+            let path: Vec<egui::Pos2> = (1..8).map(|i| at(i as f32 * 12.0, (i as f32).sin() * 10.0)).collect();
+            for p in &path { h.run(vec![egui::Event::PointerMoved(*p), pen(*p, egui::TouchPhase::Move)]); }
+            let end = *path.last().unwrap();
+            // where the ink is on the screen while the pen is still down (and the toolbar is still there)
+            let wet_page: Vec<[f32; 2]> = h.app.st.canvas.current.as_ref().unwrap_or_else(|| panic!("{name}: the pen is down")).points.iter().map(|q| [q[0], q[1]]).collect();
+            let wet: Vec<egui::Pos2> = wet_page.iter().map(|q| on_screen(&h, *q)).collect();
+            assert!(wet.len() >= 4, "{name}: {} points so far", wet.len());
+            h.run(vec![pen(end, egui::TouchPhase::End), button(end, false)]);
+            for _ in 0..8 { h.run(vec![]); }
+            assert!(!h.app.st.p.ribbon_open, "{name}: the pen lifted: the toolbar folded");
+            let written = strokes(&h);
+            assert_eq!(written.len(), before + 1, "{name}: the line was written");
+            // every point of the line is still under the place where the pen put it
+            let line = written.last().unwrap();
+            assert!(line.points.len() >= 4, "{name}: a line of {} points", line.points.len());
+            // the ink as the pen laid it down is still exactly where it was
+            for (q, was) in wet_page.iter().zip(&wet) {
+                let now = on_screen(&h, *q);
+                assert!(now.distance(*was) < 0.01, "{name}: ink that was at {was:?} is at {now:?} after the toolbar folded: the page moved");
+            }
+            // and the line that was kept ends where the pen lifted (it is smoothed a little, so a few dp)
+            let last = line.points.last().unwrap();
+            assert!(on_screen(&h, [last[0], last[1]]).distance(end) < 6.0, "{name}: the line ends at {:?}, the pen lifted at {end:?}", on_screen(&h, [last[0], last[1]]));
+            assert_eq!(h.app.st.canvas.sheet, page, "{name}: the page did not move");
+        }
+    }
+
+    #[test]
+    fn writing_mode_in_and_out_leaves_the_toolbar_out_of_the_page_position() {
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, w, hgt, ppp) in DEVICES {
+            let mut folded = device(w, hgt, ppp);
+            let page = folded.app.st.canvas.sheet;
+            // ⛶ with the toolbar open and folded: the page ends up in the same place
+            let mut open = device(w, hgt, ppp);
+            open.app.st.p.ribbon_open = true;
+            for _ in 0..6 { open.run(vec![]); }
+            assert_eq!(open.app.st.canvas.sheet, page, "{name}: the open toolbar does not push the page");
+            writing(&mut folded);
+            writing(&mut open);
+            assert_eq!(open.app.st.canvas.sheet, folded.app.st.canvas.sheet, "{name}: entering writing mode: the same page with the toolbar open or folded");
+            // and out again (through the handle, which unfolds the toolbar): the page is where it was before
+            for h in [&mut folded, &mut open] {
+                let at = control(h, "Show the bars").unwrap_or_else(|| panic!("{name}: no handle")).2.center();
+                press_at(h, at);
+                assert!(!h.app.st.p.writing_mode && h.app.st.p.ribbon_open, "{name}: out of writing mode, toolbar open");
+                assert_eq!(h.app.st.canvas.sheet, page, "{name}: leaving writing mode moved the page for the toolbar");
+            }
+        }
     }
 
     #[test]
@@ -1730,7 +1891,7 @@ mod clickthrough {
             let at = control(&h, "Show the bars").unwrap().2.center();
             press_at(&mut h, at);
             assert!(!h.app.st.p.writing_mode, "{name}: a tap on the handle ends writing mode");
-            assert!(h.app.st.canvas.sheet.top() >= before.top(), "{name}: and the bars are back (the toolbar too, so the page starts lower than with it folded)");
+            assert_eq!(h.app.st.canvas.sheet, before, "{name}: and the bars are back, the page where it was (the toolbar floats over it)");
             assert!(h.app.st.p.ribbon_open, "{name}: with the toolbar open, ready to use");
             assert!(control(&h, "Show the bars").is_none());
 

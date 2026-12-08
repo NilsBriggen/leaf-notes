@@ -4,6 +4,11 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**The toolbar no longer moves the page under the pen**
+- On touch screens the open toolbar floats over the top of the page instead of pushing it down, so when it folds after your first stroke (or the first key typed), or opens again from its handle, the page and the ink stay exactly where they were. Before, the page slid up by the height of the toolbar (about 2 cm on the Tab S11) the moment the pen lifted.
+- While it is open the toolbar covers the top of the page; scroll the page or let it fold (it does after the first stroke). The room above the page for the toolbar's handle is the same open or folded, and leaving writing mode puts the page back where it was.
+- New tests: a point on the page, and every pixel under the toolbar, keep their place when the toolbar folds, unfolds, or the keyboard hides it, on the Tab S11 and a phone in both orientations, at the top of the page and scrolled; and ink stays under the pen when the toolbar folds after a real stroke.
+
 **Dialogs and Settings fit phones and tablets, with the keyboard open**
 - Every dialog (Settings, page jump, lock, history, bin, help, tour, study, restore, and the rest) now takes the room that is really left: the screen minus the status bar, the navigation bar and the keyboard, minus 16 dp. If its content is taller it scrolls inside the dialog instead of running off the screen.
 - On phones a dialog is a full-width sheet standing on top of the keyboard (rounded at the top), with 48 dp buttons, tabs and list rows. On a tablet, like the Galaxy Tab S11 in either orientation, it stays a centred card in what the keyboard leaves. A phone on its side with the keyboard up drops Settings' title row so the page keeps its height.

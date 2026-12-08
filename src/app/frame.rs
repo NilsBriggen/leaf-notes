@@ -39,6 +39,8 @@ impl eframe::App for NotesApp {
         let page_rect = self.st.canvas.rect.take();
         let tap_blocked = !self.st.modals.is_empty() || self.st.canvas.editing.is_some() || ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(&ctx);
         let tap_on = self.st.p.tap_undo;
+        // the toolbar floats over the page: a tap on it is not a tap on the page
+        let toolbar = self.toolbar_rect(&ctx);
         ctx.input(|i| {
             let touched = i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. }));
             for e in &i.events {
@@ -52,7 +54,7 @@ impl eframe::App for NotesApp {
                                     cs.gesture_pts.clear();
                                     cs.gesture_ok = true;
                                 }
-                                cs.gesture_ok &= tap_on && !tap_blocked && page_rect.is_some_and(|r| r.contains(*pos)) && now - cs.last_pen_at > grace;
+                                cs.gesture_ok &= tap_on && !tap_blocked && page_rect.is_some_and(|r| r.contains(*pos)) && !toolbar.is_some_and(|r| r.contains(*pos)) && now - cs.last_pen_at > grace;
                                 cs.gesture_pts.push(*pos);
                                 cs.gesture_last_down = now;
                                 cs.fingers.insert(id.0, *pos);
@@ -256,7 +258,8 @@ impl eframe::App for NotesApp {
             self.toasts(ui);
         } else {
             self.title_bar(ui);
-            self.ribbon(ui);
+            // a touch layout's toolbar floats over the page (below), so folding it never moves the page
+            if !self.st.nav.compact { self.ribbon(ui); }
             self.status_bar(ui);
         }
         if self.st.p.show_nav && !self.st.p.writing_mode { self.nav(ui); }
@@ -328,7 +331,12 @@ impl eframe::App for NotesApp {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
         });
-        if !phone_covered { self.ribbon_handle(&ctx, page_area); }
+        if phone_covered {
+            self.st.nav.ribbon_sheet = false;
+        } else {
+            self.ribbon_float(&ctx, page_area);
+            self.ribbon_handle(&ctx, page_area);
+        }
         // touch layout and writing mode: the lecture audio is a small pill over the page (the desktop layout has its bar under the title)
         let pills = (self.st.nav.compact || self.st.p.writing_mode) && !phone_covered;
         if pills {

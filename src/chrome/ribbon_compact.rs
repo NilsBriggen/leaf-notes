@@ -1,7 +1,8 @@
 //! The toolbar on touch screens (compact chrome): folded away by default, folded again after the first stroke or
 //! keystroke, and on a phone just one row of the tools used most.
 //!
-//!   * folded: nothing takes room from the page; a small ▾ handle floats at the top of the page. Tap it, or swipe
+//!   * open or folded, the toolbar takes no room from the page: open, it floats over the top of the page (so folding
+//!     it never moves the page under the pen); folded, a small ▾ handle floats there. Tap the handle, or swipe
 //!     down from it, to bring the toolbar back (the tab chip in the title bar does the same);
 //!   * phone: a one-row strip (type, pen, eraser, undo, insert, more) instead of the scrolling ribbon; "More" slides
 //!     up a sheet with every tab, and the tab chip's tabs open that sheet too;
@@ -51,11 +52,11 @@ impl NotesApp {
 
     /// Room kept above the page for the handle where the page has its own title row (tablet): the handle hangs in
     /// that gap, so it never covers the title or takes its taps. A phone's title lives in the title bar instead.
-    /// Kept whether or not the handle is drawn at that moment, so the page doesn't slide under a stroke or a dialog.
-    /// (Writing mode has the same gap for its own handle.)
+    /// The gap is the same whether the toolbar is open, folded or hidden by the keyboard, and in writing mode (which
+    /// has the same gap for its own handle): the page starts at one place, so it never slides under a stroke.
     pub(crate) fn ribbon_handle_gap(&self) -> f32 {
         if self.st.p.writing_mode { return self.writing_gap(); }
-        if self.ribbon_folded() && !self.st.nav.phone { HANDLE_GAP } else { 0.0 }
+        if self.st.nav.compact && !self.st.nav.phone { HANDLE_GAP } else { 0.0 }
     }
 
     /// The folded toolbar's handle: a small pill centred on the page column (not the screen: the notebook panes may
@@ -93,7 +94,9 @@ impl NotesApp {
     pub(crate) fn ribbon_autohide(&mut self, ctx: &egui::Context) {
         let inking = self.st.canvas.current.is_some();
         let (down, origin) = ctx.input(|i| (i.pointer.any_down(), i.pointer.press_origin()));
-        let dragging = matches!(self.st.canvas.tool, Tool::Eraser | Tool::Lasso) && down && origin.is_some_and(|p| self.st.canvas.sheet.contains(p));
+        let toolbar = self.toolbar_rect(ctx);
+        // a press on the floating toolbar itself is the toolbar's, not a drag on the page
+        let dragging = matches!(self.st.canvas.tool, Tool::Eraser | Tool::Lasso) && down && origin.is_some_and(|p| self.st.canvas.sheet.contains(p) && !toolbar.is_some_and(|r| r.contains(p)));
         let busy = inking || dragging;
         let ended = std::mem::replace(&mut self.st.nav.was_inking, busy) && !busy;
         let typed = std::mem::take(&mut self.st.canvas.typed);
@@ -102,47 +105,77 @@ impl NotesApp {
         }
     }
 
+    /// Where the floating toolbar is drawn over the page right now (none when it is folded away or hidden).
+    pub(crate) fn toolbar_rect(&self, ctx: &egui::Context) -> Option<Rect> {
+        let shown = self.st.nav.compact && self.st.p.ribbon_open && !self.st.p.writing_mode && !self.st.canvas.typing_kb;
+        shown.then(|| ctx.memory(|m| m.area_rect(Id::unique("ribbon-float")))).flatten()
+    }
+
+    /// The toolbar of a touch layout: it floats over the top of the page and takes no room from it, so folding or
+    /// unfolding it (a stroke ending, a key typed, a tap on the handle) never moves the page under the pen. `page` is
+    /// the free part of the window (what the page occupies). What it covers is the top of the page while it is open;
+    /// the page's own first lines are still reachable by scrolling, and the toolbar folds away by itself once the
+    /// person writes.
+    pub(crate) fn ribbon_float(&mut self, ctx: &egui::Context, page: Rect) {
+        if !self.st.nav.compact || self.st.p.writing_mode || !page.is_positive() { return; }
+        if !self.st.p.ribbon_open || self.st.canvas.typing_kb {
+            self.st.nav.ribbon_sheet = false;
+            return;
+        }
+        let phone = self.st.nav.phone;
+        let (desk, dark) = (ctx.global_style().visuals.panel_fill, ctx.global_style().visuals.dark_mode);
+        let margin = if phone { egui::Margin { left: 6, right: 6, top: 0, bottom: 6 } } else { egui::Margin { left: 14, right: 14, top: 0, bottom: 6 } };
+        let frame = egui::Frame::new()
+            .fill(desk)
+            .inner_margin(margin)
+            .corner_radius(egui::CornerRadius { nw: 0, ne: 0, sw: 14, se: 14 })
+            .shadow(egui::Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_black_alpha(if dark { 110 } else { 36 }) });
+        egui::Area::new(Id::unique("ribbon-float"))
+            .order(Order::Foreground)
+            .fixed_pos(page.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_width(page.width());
+                frame.show(ui, |ui| if phone { self.strip_row(ui) } else { self.ribbon_row(ui) });
+            });
+        if phone && self.st.nav.ribbon_sheet { self.ribbon_sheet(ctx); }
+    }
+
     /// The phone's toolbar: the tools used most, one tap each.
-    pub(super) fn tool_strip(&mut self, ui: &mut egui::Ui) {
-        let desk = ui.visuals().panel_fill;
-        egui::Panel::top("ribbon")
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(desk).inner_margin(egui::Margin { left: 6, right: 6, top: 0, bottom: 6 }))
-            .show(ui, |ui| {
-                card(ui).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let fold_w = BTN - 4.0;
-                        // evenly spread on a phone, but not in 200 dp-wide cells when it lies on its side
-                        let cell = ((ui.available_width() - fold_w) / 6.0).floor().min(104.0);
-                        let tool = self.st.canvas.tool;
-                        for (t, icon, label, tip) in [
-                            (Tool::Type, "Aa", "Type", "Type and select (T)"),
-                            (Tool::Pen, "✏", "Pen", "Pen (P). Pen colours and sizes are under More"),
-                            (Tool::Eraser, "⌫", "Eraser", "Eraser (E)"),
-                        ] {
-                            let on = tool == t || (t == Tool::Pen && tool == Tool::Highlighter);
-                            if strip_btn(ui, cell, icon, label, on).tip(tip).clicked() { self.st.canvas.tool = t; }
-                        }
-                        let can_undo = !self.st.undo.is_empty();
-                        if ui.add_enabled_ui(can_undo, |ui| strip_btn(ui, cell, "↶", "Undo", false)).inner.tip("Undo (Ctrl+Z)").clicked() { self.undo(false); }
-                        let insert = strip_btn(ui, cell, "+", "Insert", false).tip("Put something on the page: a note, a table, a picture, an equation");
-                        egui::Popup::menu(&insert).show(|ui| {
-                            ui.spacing_mut().interact_size.y = BTN;
-                            ui.set_min_width(220.0);
-                            let max_h = (ui.ctx().content_rect().height() * 0.7).max(200.0);
-                            egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| self.insert_menu(ui));
-                        });
-                        let more = strip_btn(ui, cell, "⋯", "More", self.st.nav.ribbon_sheet).tip("Every tab of the toolbar: pens, colours, shapes, text, AI, study, view");
-                        if more.clicked() { self.st.nav.ribbon_sheet = true; }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let fold = ui.add(crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false).min_tap(Vec2::new(fold_w, BTN)));
-                            if fold.tip("Fold the toolbar away").clicked() { self.st.p.ribbon_open = false; }
-                        });
-                    });
+    fn strip_row(&mut self, ui: &mut egui::Ui) {
+        card(ui).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let fold_w = BTN - 4.0;
+                // evenly spread on a phone, but not in 200 dp-wide cells when it lies on its side
+                let cell = ((ui.available_width() - fold_w) / 6.0).floor().min(104.0);
+                let tool = self.st.canvas.tool;
+                for (t, icon, label, tip) in [
+                    (Tool::Type, "Aa", "Type", "Type and select (T)"),
+                    (Tool::Pen, "✏", "Pen", "Pen (P). Pen colours and sizes are under More"),
+                    (Tool::Eraser, "⌫", "Eraser", "Eraser (E)"),
+                ] {
+                    let on = tool == t || (t == Tool::Pen && tool == Tool::Highlighter);
+                    if strip_btn(ui, cell, icon, label, on).tip(tip).clicked() { self.st.canvas.tool = t; }
+                }
+                let can_undo = !self.st.undo.is_empty();
+                if ui.add_enabled_ui(can_undo, |ui| strip_btn(ui, cell, "↶", "Undo", false)).inner.tip("Undo (Ctrl+Z)").clicked() { self.undo(false); }
+                let insert = strip_btn(ui, cell, "+", "Insert", false).tip("Put something on the page: a note, a table, a picture, an equation");
+                egui::Popup::menu(&insert).show(|ui| {
+                    ui.spacing_mut().interact_size.y = BTN;
+                    ui.set_min_width(220.0);
+                    let max_h = (ui.ctx().content_rect().height() * 0.7).max(200.0);
+                    egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| self.insert_menu(ui));
+                });
+                let more = strip_btn(ui, cell, "⋯", "More", self.st.nav.ribbon_sheet).tip("Every tab of the toolbar: pens, colours, shapes, text, AI, study, view");
+                if more.clicked() { self.st.nav.ribbon_sheet = true; }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let fold = ui.add(crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false).min_tap(Vec2::new(fold_w, BTN)));
+                    if fold.tip("Fold the toolbar away").clicked() { self.st.p.ribbon_open = false; }
                 });
             });
+        });
     }
 
     /// What the Insert button offers: the same things as the Insert tab, as a list a finger can hit.
