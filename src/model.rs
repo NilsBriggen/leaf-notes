@@ -1007,7 +1007,7 @@ pub fn print_pdf(pdf: &std::path::Path, max: usize) -> Result<String, String> {
     let stem = pdf.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let pdf_dir = pdf.parent().unwrap_or_else(|| std::path::Path::new(".")).to_path_buf();
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
-        let doc = Pdf::new(raw).map_err(|e| format!("This PDF can't be read ({e:?})"))?;
+        let doc = Pdf::new(std::sync::Arc::new(raw)).map_err(|e| format!("This PDF can't be read ({e:?})"))?;
         let (cache, settings) = (RenderCache::new(), InterpreterSettings::default());
         let mut names = vec![];
         for (i, page) in doc.pages().iter().take(max).enumerate() {

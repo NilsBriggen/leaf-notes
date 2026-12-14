@@ -278,7 +278,7 @@ fn locked_section_attachments_sync_only_encrypted() {
 
     let Ok(Outcome::Synced { store: sb, down: 1, .. }) = run(&cfg, &b, &sample(), Some(First::UseShared), false) else { panic!("join") };
     assert!(same(&sa, &sb));
-    assert_eq!(crate::attach::read(&b.join("files").join(&sealed_name)).unwrap(), b"secret pixels", "opens on the other device with the section's key");
+    assert_eq!(crate::attach::read(&b.join("files").join(&sealed_name)).unwrap()[..], b"secret pixels"[..], "opens on the other device with the section's key");
     crate::attach::set_keys(ring, []);
     assert!(crate::attach::read(&b.join("files").join(&sealed_name)).is_err(), "and not without it");
     // once saved, the plain original on the first device goes too

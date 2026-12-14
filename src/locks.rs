@@ -311,9 +311,42 @@ impl NotesApp {
         if let Some(l) = cached_lock {
             self.st.locks.seal_cache.insert(id, (h, l));
         }
+        self.seal_binned_attachments(&salt, &key);
         self.st.locks.keys.insert(id, (salt, key));
         self.st.locks.unlock_err.clear();
         self.after_lock_change();
+    }
+
+    /// Pages deleted from a locked section go to the bin as their own one-page locked sections under
+    /// the same password and salt (so the same key). Up to 0.4.1 their pictures, PDFs and recordings
+    /// stayed plain files, and a closed section in the bin is never opened again, so nothing would
+    /// ever encrypt them. Opening the section they came from is the first time the key is at hand:
+    /// encrypt them now (the plain copies go with the next save, see `storage::remove_stale_plaintexts`).
+    fn seal_binned_attachments(&mut self, salt: &str, key: &vault::Key) {
+        let Some(dir) = self.attach_dir() else { return };
+        let fkey = attach::file_key(key, salt);
+        let mut changed = false;
+        for t in self.store.trash.iter_mut() {
+            let TrashItem::Section { section: s, .. } = &mut t.item else { continue };
+            let Some(lock) = s.lock.as_ref().filter(|l| l.salt == salt && l.v == vault::V_ARGON2) else { continue };
+            // the manifest says whether there's anything to do; a section without one (or with a
+            // plain name in it) is opened to find out
+            if !s.locked_files.is_empty() && s.locked_files.iter().all(|f| attach::is_sealed_name(f)) {
+                continue;
+            }
+            let Ok(mut pages) = vault::open(key, s.id, lock) else { continue };
+            if attach::seal_page_files(&mut pages, &dir, &fkey, None).is_empty() {
+                continue;
+            }
+            let Ok(l) = vault::seal(key, s.id, salt, &pages) else { continue };
+            s.lock = Some(l);
+            s.locked_files = collect_page_files(&pages);
+            changed = true;
+        }
+        if changed {
+            self.st.full_save = true;
+            self.st.dirty = true;
+        }
     }
 
     /// Decrypt and open a locked section synchronously (used in tests; UI uses `start_unlock_section`).
@@ -623,7 +656,7 @@ mod tests {
         app.unlock_section(sec, "hunter22").unwrap();
         let open = &app.store.notebooks[0].sections[0].pages[0];
         let png = open.blocks.iter().find_map(|b| if let Kind::Image { file } = &b.kind { Some(file.clone()) } else { None }).unwrap();
-        assert_eq!(crate::attach::read(&dir.join(&png)).unwrap(), pic);
+        assert_eq!(*crate::attach::read(&dir.join(&png)).unwrap(), pic);
         std::fs::write(dir.join("14.png"), b"new secret").unwrap();
         app.store.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 100.0, Kind::Image { file: "14.png".into() }));
         let sealed = app.sealed().unwrap();
@@ -649,6 +682,58 @@ mod tests {
         assert_eq!(names, ["11.png", "12.pdf", "13.wav", "14.png"]);
         assert_eq!(std::fs::read(dir.join("11.png")).unwrap(), pic);
         assert_eq!(std::fs::read(dir.join("14.png")).unwrap(), b"new secret");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_a_section_encrypts_files_of_its_pages_in_the_bin() {
+        // Up to 0.4.1 a page deleted from a locked section went to the bin sealed, but its files stayed
+        // plain; that bin entry is never opened again. An app without a files folder writes exactly that.
+        let dir = std::env::temp_dir().join(format!("ln-binfiles-{}", crate::new_id()));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let mut app = crate::safety::tests::app();
+        let sec = app.store.notebooks[0].sections[0].id;
+        std::fs::write(dir.join("files").join("21.png"), b"\x89PNG binned secret").unwrap();
+        let mut p = crate::Page::new("goes to the bin");
+        p.blocks.push(block(0.0, 0.0, 100.0, Kind::Image { file: "21.png".into() }));
+        let pid = p.id;
+        app.store.notebooks[0].sections[0].pages.push(p);
+        app.lock_section(sec, "hunter22").unwrap();
+        app.unlock_section(sec, "hunter22").unwrap();
+        app.delete(pid);
+        app.relock(sec);
+        let bin = |app: &crate::NotesApp| {
+            app.store
+                .trash
+                .iter()
+                .find_map(|t| match &t.item {
+                    crate::TrashItem::Section { section, .. } => Some(section.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(bin(&app).locked_files, ["21.png"], "the 0.4.1 state: sealed in the bin, file plain");
+
+        // this release, with its files folder: opening the section it came from encrypts the file
+        app.st.locks.files_dir = Some(dir.join("files"));
+        app.unlock_section(sec, "hunter22").unwrap();
+        let b = bin(&app);
+        assert!(b.sealed() && b.locked_files.len() == 1 && crate::attach::is_sealed_name(&b.locked_files[0]), "{:?}", b.locked_files);
+        let enc = dir.join("files").join(&b.locked_files[0]);
+        assert!(!String::from_utf8_lossy(&std::fs::read(&enc).unwrap()).contains("binned secret"));
+        assert_eq!(&crate::attach::read(&enc).unwrap()[..], b"\x89PNG binned secret");
+        let k = crate::vault::derive_key("hunter22", &b.lock.as_ref().unwrap().salt, crate::vault::V_ARGON2).unwrap();
+        let pages = crate::vault::open(&k, b.id, b.lock.as_ref().unwrap()).unwrap();
+        assert_eq!(crate::model::collect_page_files(&pages), b.locked_files, "the sealed page points at the encrypted file");
+        // the save then removes the plain copy
+        let sealed = app.sealed().unwrap();
+        assert_eq!(crate::storage::remove_stale_plaintexts(&dir, &sealed), 1);
+        assert!(!dir.join("files").join("21.png").exists());
+        // and a second opening has nothing left to do
+        app.relock(sec);
+        let before = bin(&app).lock;
+        app.unlock_section(sec, "hunter22").unwrap();
+        assert_eq!(bin(&app).lock, before, "already encrypted: the bin entry is left alone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

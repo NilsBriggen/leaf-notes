@@ -39,6 +39,12 @@ fn secrets(s: &SyncSettings, home: &Path) -> Vec<(String, &'static str)> {
         (s.user.trim().to_string(), "<user>"),
         (home.display().to_string(), "<data folder>"),
     ];
+    // the WebDAV sign-in as it travels in an `Authorization: Basic` header, should an error ever echo it
+    if !s.user.trim().is_empty() && !s.password.is_empty() {
+        use base64::Engine;
+        let basic = base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", s.user.trim(), s.password));
+        v.push((basic.trim_end_matches('=').to_string(), "<redacted>"));
+    }
     if let Some(h) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         v.push((PathBuf::from(h).display().to_string(), "~"));
     }
@@ -79,11 +85,37 @@ fn token_like(w: &str) -> bool {
         && core.chars().any(|c| c.is_ascii_digit())
 }
 
+/// `key=value` / `key:value` with a sensitive key: the value goes.
+fn sensitive_pair(w: &str) -> Option<String> {
+    for sep in ['=', ':'] {
+        if let Some((k, v)) = w.split_once(sep) {
+            if !v.is_empty() && sensitive_key(k) {
+                return Some(format!("{k}{sep}<redacted>"));
+            }
+        }
+    }
+    None
+}
+
+fn sensitive_key(k: &str) -> bool {
+    let key = k.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_').to_ascii_lowercase();
+    SENSITIVE_KEYS.contains(&key.as_str())
+}
+
 fn redact_word(w: &str, prev: &str) -> String {
     let lower = w.to_ascii_lowercase();
     // the word after "Bearer" / "Basic"
     if matches!(prev.to_ascii_lowercase().trim_end_matches(':'), "bearer" | "basic") && !w.is_empty() {
         return "<redacted>".into();
+    }
+    // the value after a sensitive key written with a space: `token: abc`, `password = abc` (see `redact`)
+    if !w.is_empty() {
+        let p = prev.trim_end();
+        if let Some(k) = p.strip_suffix(':').or_else(|| p.strip_suffix('=')) {
+            if sensitive_key(k) {
+                return "<redacted>".into();
+            }
+        }
     }
     // addresses: scheme and host stay, everything after them (paths with user names, queries) goes
     for scheme in ["https://", "http://"] {
@@ -102,14 +134,20 @@ fn redact_word(w: &str, prev: &str) -> String {
             return "<email>".into();
         }
     }
+    // a query or form string outside an address: `grant_type=refresh&refresh_token=…` — every pair
+    if w.contains('=') && w.contains(['&', ';']) {
+        return w
+            .split_inclusive(['&', ';'])
+            .map(|part| {
+                let (body, end) = part.split_at(part.trim_end_matches(['&', ';']).len());
+                let body = sensitive_pair(body).unwrap_or_else(|| if token_like(body) { "<redacted>".into() } else { body.to_string() });
+                body + end
+            })
+            .collect();
+    }
     // key=value and key:value with a sensitive key
-    for sep in ['=', ':'] {
-        if let Some((k, v)) = w.split_once(sep) {
-            let key = k.trim_start_matches(|c: char| !c.is_ascii_alphanumeric()).to_ascii_lowercase();
-            if !v.is_empty() && SENSITIVE_KEYS.contains(&key.as_str()) {
-                return format!("{k}{sep}<redacted>");
-            }
-        }
+    if let Some(r) = sensitive_pair(w) {
+        return r;
     }
     if token_like(w) {
         return "<redacted>".into();
@@ -136,6 +174,8 @@ fn unquote(s: &str) -> String {
                     '“' => inside = Some('”'),
                     '«' => inside = Some('»'),
                     '„' => inside = Some('“'),
+                    // serde quotes values it can't use in backticks: "unknown variant `…`"
+                    '`' => inside = Some('`'),
                     _ => {}
                 }
             }
@@ -165,7 +205,8 @@ pub fn redact(line: &str, secrets: &[(String, &'static str)]) -> String {
         let r = redact_word(w, &prev);
         out.push_str(&r);
         if !w.is_empty() {
-            prev = w.to_string();
+            // a lone `=` / `:` joins the word before it, so `password = abc` reads like `password= abc`
+            prev = if (w == "=" || w == ":") && !prev.is_empty() { format!("{prev}{w}") } else { w.to_string() };
         }
     }
     out
@@ -390,6 +431,40 @@ mod tests {
         // file names, ids and counts stay readable
         let plain = redact("file-failed name=1765432109876543_e00112233aabbccdd.png up=3 down=0 ms=120", &sec);
         assert_eq!(plain, "file-failed name=1765432109876543_e00112233aabbccdd.png up=3 down=0 ms=120");
+    }
+
+    #[test]
+    fn redacts_form_strings_spaced_pairs_backticks_and_basic_credentials() {
+        // found in the 0.7 audit: each of these reached the log in 0.5.0
+        let home = std::env::temp_dir().join(format!("ln-diag-f-{}", crate::model::new_id()));
+        let sec = secrets(&settings(), &home);
+        use base64::Engine;
+        let basic = base64::engine::general_purpose::STANDARD.encode("nils.briggen:Hunter2-very-secret");
+        let cases = [
+            // a form body or bare query string: only the first pair's key used to be looked at
+            "refresh failed: grant_type=refresh_token&refresh_token=1//0gLx9rt&client_secret=GOCSPX-abc;code=4/0AbCd",
+            // key and value as separate words
+            "server said token: s3cr3tv4lue and password = hunter99 and Authorization: Basic Zm9vOmJhcg==",
+            // serde quotes data it can't use in backticks
+            "unknown variant `my private diary`, expected one of `Text`, `Math`",
+            // the WebDAV sign-in as it would travel in the header, without the word `Basic` in front
+            // (belt and braces: most such strings were already caught as token-like)
+            &format!("echoed header value {basic}"),
+        ];
+        let joined = cases.iter().map(|c| redact(c, &sec)).collect::<Vec<_>>().join("\n");
+        for bad in ["1//0gLx9rt", "GOCSPX-abc", "4/0AbCd", "s3cr3tv4lue", "hunter99", "Zm9vOmJhcg", "my private diary", &basic[..20]] {
+            assert!(!joined.contains(bad), "{bad} leaked:\n{joined}");
+        }
+        for kept in [
+            "grant_type=refresh_token&refresh_token=<redacted>&client_secret=<redacted>;code=<redacted>",
+            "token: <redacted>",
+            "password = <redacted>",
+            "unknown variant",
+        ] {
+            assert!(joined.contains(kept), "{kept} missing:\n{joined}");
+        }
+        // harmless pairs and counts are left alone
+        assert_eq!(redact("retry attempt=2 reason=shared-copy-changed&x=1 status: 503", &sec), "retry attempt=2 reason=shared-copy-changed&x=1 status: 503");
     }
 
     #[test]

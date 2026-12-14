@@ -21,16 +21,64 @@ const ARGON2_T_COST: u32 = 2;
 const ARGON2_P_COST: u32 = 1;
 
 /// 256-bit symmetric key that scrubs itself from memory when dropped.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
-pub struct Key([u8; 32]);
+///
+/// The bytes live in their own heap allocation and are derived straight into it, so there is
+/// exactly one copy: moving a `Key` (into a `HashMap` that rehashes, a `Vec` that grows, a channel,
+/// out of a function) moves only the pointer. With the bytes inline, every such move would leave a
+/// copy of the key behind in memory that no destructor ever scrubs.
+pub struct Key(Box<[u8; 32]>);
 
 impl Key {
+    /// All zero, to be filled in place by a KDF.
+    fn zeroed() -> Key {
+        Key(Box::new([0u8; 32]))
+    }
+
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
-    /// A key derived further down the hierarchy (attachment file keys, see attach.rs).
+
+    /// Filled in place by a KDF (attachment file keys, see attach.rs).
+    pub(crate) fn derive_with<E>(fill: impl FnOnce(&mut [u8; 32]) -> Result<(), E>) -> Result<Key, E> {
+        let mut k = Key::zeroed();
+        fill(&mut k.0)?;
+        Ok(k)
+    }
+
+    /// A key from bytes the caller already holds (tests). The caller's copy is the caller's to scrub.
+    #[cfg(test)]
     pub(crate) fn from_bytes(b: [u8; 32]) -> Key {
-        Key(b)
+        Key(Box::new(b))
+    }
+}
+
+impl Clone for Key {
+    fn clone(&self) -> Key {
+        // copied heap to heap: no stack temporary
+        let mut k = Key::zeroed();
+        k.0.copy_from_slice(&self.0[..]);
+        k
+    }
+}
+
+impl Zeroize for Key {
+    fn zeroize(&mut self) {
+        (*self.0).zeroize();
+    }
+}
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for Key {}
+
+/// Never print a key, not even in a debug log or a panic message.
+impl std::fmt::Debug for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Key(<redacted>)")
     }
 }
 
@@ -56,17 +104,19 @@ fn aad_v1(section_id: u64, salt: &str, v: u8) -> Vec<u8> {
 /// Derive a 256-bit key for lock version `v` (`0` = PBKDF2 legacy, `1` = Argon2id).
 pub fn derive_key(password: &str, salt_b64: &str, v: u8) -> Result<Key, String> {
     let salt = b64().decode(salt_b64).map_err(|e| e.to_string())?;
-    let mut k = [0u8; 32];
     match v {
-        V_PBKDF2 => {
-            ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, NonZeroU32::new(PBKDF2_ROUNDS).expect("non-zero"), &salt, password.as_bytes(), &mut k);
-            Ok(Key(k))
-        }
+        V_PBKDF2 => Key::derive_with(|k| {
+            ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, NonZeroU32::new(PBKDF2_ROUNDS).expect("non-zero"), &salt, password.as_bytes(), k);
+            Ok(())
+        }),
         V_ARGON2 => {
             let params = Params::new(ARGON2_M_KIB, ARGON2_T_COST, ARGON2_P_COST, Some(32)).map_err(|e| e.to_string())?;
-            let a2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-            a2.hash_password_into(password.as_bytes(), &salt, &mut k).map_err(|e| e.to_string())?;
-            Ok(Key(k))
+            let a2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params.clone());
+            // Our own working memory, scrubbed when dropped: `hash_password_into` frees its 19 MiB
+            // unscrubbed, and its last block is one BLAKE2b away from the key. (`Block: Zeroize` needs
+            // argon2's `zeroize` feature, see Cargo.toml; that feature also scrubs argon2's own temporaries.)
+            let mut memory = Zeroizing::new(vec![argon2::Block::default(); params.block_count()]);
+            Key::derive_with(|k| a2.hash_password_into_with_memory(password.as_bytes(), &salt, k, &mut memory[..]).map_err(|e| e.to_string()))
         }
         _ => Err("This locked section was encrypted by a newer version of Leaf Notes.".into()),
     }
@@ -82,9 +132,31 @@ pub fn new_salt() -> Result<String, String> {
     Ok(b64().encode(random::<16>()?))
 }
 
+/// The pages as JSON, in a buffer that is scrubbed when dropped and never reallocated while it holds
+/// plain text: the exact size is measured first, then the JSON is written into a buffer that already
+/// has room for it and for the AES-GCM tag. (`serde_json::to_vec` grows its buffer by doubling, and
+/// every grow frees the previous, unscrubbed copy of the plain text.)
+fn plain_json(pages: &[Page]) -> Result<Zeroizing<Vec<u8>>, String> {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0 += b.len();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut n = Count(0);
+    serde_json::to_writer(&mut n, pages).map_err(|e| e.to_string())?;
+    let mut out = Zeroizing::new(Vec::with_capacity(n.0 + AES_256_GCM.tag_len()));
+    serde_json::to_writer(&mut *out, pages).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 /// Encrypt pages under `key` (`v = 1` with fresh nonce and AAD binding `section_id + salt + v`).
 pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lock, String> {
-    let mut data = Zeroizing::new(serde_json::to_vec(pages).map_err(|e| e.to_string())?);
+    let mut data = plain_json(pages)?;
     let nonce = random::<12>()?;
     let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
     let aad = aad_v1(section_id, salt, V_ARGON2);
@@ -95,7 +167,7 @@ pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lo
 /// Legacy `v = 0` seal (used only in tests to verify migration from older vaults).
 #[cfg(test)]
 pub fn seal_v0_for_test(key: &Key, salt: &str, pages: &[Page]) -> Result<Lock, String> {
-    let mut data = Zeroizing::new(serde_json::to_vec(pages).map_err(|e| e.to_string())?);
+    let mut data = plain_json(pages)?;
     let nonce = random::<12>()?;
     let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
     k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut *data).map_err(|_| "encryption failed".to_string())?;
@@ -387,5 +459,75 @@ mod tests {
         lk.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&aad), &mut body).unwrap();
         let l = Lock { nonce: b64().encode(nonce), data: b64().encode(&body), ..lock };
         assert_eq!(open(&k, SID, &l).err().unwrap(), "damaged lock");
+    }
+
+    // ---- Memory hygiene: one scrubbable copy of a key, plain text never in a reallocated buffer. ----
+
+    #[test]
+    fn key_bytes_stay_put_when_the_key_moves() {
+        // The containers keys live in (the open-section map, the attachment key ring, channel messages)
+        // move their elements when they grow. A key whose bytes were inline would leave a copy behind at
+        // every move; a heap-pinned key's bytes never move, so its destructor scrubs the only copy.
+        let salt = new_salt().unwrap();
+        let k = key(PW, &salt).unwrap();
+        let (at, want) = (k.as_bytes().as_ptr(), *k.as_bytes());
+        let mut ring: Vec<Key> = Vec::with_capacity(1);
+        ring.push(k);
+        for i in 0..1000u32 {
+            ring.push(Key::from_bytes([(i % 251) as u8; 32]));
+        }
+        assert!(ring.capacity() > 1, "the vector reallocated");
+        assert_eq!(ring[0].as_bytes().as_ptr(), at, "Vec growth moved the key bytes");
+        let mut map = std::collections::HashMap::with_capacity(1);
+        map.insert(0u64, ring.swap_remove(0));
+        for i in 1..1000u64 {
+            map.insert(i, Key::from_bytes([1; 32]));
+        }
+        assert_eq!(map[&0].as_bytes().as_ptr(), at, "HashMap rehash moved the key bytes");
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(map.remove(&0).unwrap()).unwrap();
+        let back = std::thread::spawn(move || rx.recv().unwrap()).join().unwrap();
+        assert_eq!(back.as_bytes().as_ptr(), at, "sending moved the key bytes");
+        assert_eq!(*back.as_bytes(), want);
+    }
+
+    #[test]
+    fn keys_scrub_clone_and_never_print() {
+        let salt = new_salt().unwrap();
+        let mut k = key(PW, &salt).unwrap();
+        let c = k.clone();
+        assert_ne!(c.as_bytes().as_ptr(), k.as_bytes().as_ptr(), "a clone is its own copy");
+        assert_eq!(c.as_bytes(), k.as_bytes());
+        assert_ne!(*k.as_bytes(), [0u8; 32]);
+        k.zeroize();
+        assert_eq!(*k.as_bytes(), [0u8; 32], "zeroize scrubs the bytes in place");
+        assert_ne!(*c.as_bytes(), [0u8; 32], "and leaves the clone alone");
+        let shown = format!("{c:?}");
+        assert_eq!(shown, "Key(<redacted>)");
+        // a key derived with the scrubbed Argon2 working memory is the same key as before the change
+        let known = derive_key("hunter22", "AAAAAAAAAAAAAAAAAAAAAA==", V_ARGON2).unwrap();
+        let mut a2 = [0u8; 32];
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(ARGON2_M_KIB, ARGON2_T_COST, ARGON2_P_COST, Some(32)).unwrap())
+            .hash_password_into(b"hunter22", &[0u8; 16], &mut a2)
+            .unwrap();
+        assert_eq!(*known.as_bytes(), a2, "Argon2id output unchanged by using our own memory");
+    }
+
+    #[test]
+    fn page_json_is_built_without_reallocating() {
+        // big enough that `serde_json::to_vec` would double its buffer several times
+        let mut pages = vec![Page::new(SECRET)];
+        for i in 0..200 {
+            pages.push(Page::new(&format!("{SECRET} page {i} {}", "x".repeat(i))));
+        }
+        let want = serde_json::to_vec(&pages).unwrap();
+        let got = plain_json(&pages).unwrap();
+        assert_eq!(&got[..], &want[..]);
+        // the capacity it was created with, untouched: room for the JSON and the tag, nothing more
+        assert_eq!(got.capacity(), want.len() + AES_256_GCM.tag_len(), "the buffer grew (a plain copy was freed unscrubbed)");
+        // and sealing appends the tag without growing it either
+        let (k, _) = v1_fixture();
+        let lock = seal(&k, SID, &new_salt().unwrap(), &pages).unwrap();
+        assert_eq!(raw(&lock.data).len(), want.len() + AES_256_GCM.tag_len());
     }
 }

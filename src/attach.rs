@@ -41,9 +41,8 @@ pub fn file_key(section_key: &Key, lock_salt: &str) -> Key {
     let salt = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"leafnotes-attachments-v1");
     let prk = salt.extract(section_key.as_bytes());
     let info = [b"file-key".as_slice(), lock_salt.as_bytes()];
-    let mut k = [0u8; 32];
-    prk.expand(&info, ring::hkdf::HKDF_SHA256).and_then(|okm| okm.fill(&mut k)).expect("HKDF-SHA256 gives 32 bytes");
-    Key::from_bytes(k)
+    // derived straight into the key's own (scrubbed) buffer: no copy of it left on the stack
+    Key::derive_with(|k| prk.expand(&info, ring::hkdf::HKDF_SHA256).and_then(|okm| okm.fill(k))).expect("HKDF-SHA256 gives 32 bytes")
 }
 
 pub fn key_id(k: &Key) -> KeyId {
@@ -266,10 +265,11 @@ pub fn open(path: &Path) -> io::Result<Attachment> {
     }
 }
 
-/// The whole (plain) contents of an attachment.
-pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+/// The whole (plain) contents of an attachment, in a buffer that is scrubbed when dropped (allocated
+/// at its final size up front, so it is never reallocated with plain bytes in it).
+pub fn read(path: &Path) -> io::Result<Zeroizing<Vec<u8>>> {
     let mut a = open(path)?;
-    let mut out = Vec::with_capacity(a.len().unwrap_or(0).min(1 << 30) as usize);
+    let mut out = Zeroizing::new(Vec::with_capacity(a.len().unwrap_or(0).min(1 << 30) as usize));
     a.read_to_end(&mut out)?;
     Ok(out)
 }
@@ -547,7 +547,7 @@ mod tests {
             if len >= 16 {
                 assert!(!raw.windows(16).any(|w| w == &plain[..16]), "no plain bytes on disk");
             }
-            assert_eq!(read(&d.join("e.bin")).unwrap(), plain, "len {len}");
+            assert_eq!(*read(&d.join("e.bin")).unwrap(), plain, "len {len}");
             let mut a = open(&d.join("e.bin")).unwrap();
             assert!(a.is_sealed() && a.len().unwrap() == len as u64);
             for at in [len / 2, len.saturating_sub(3), 0] {
@@ -657,7 +657,7 @@ mod tests {
         assert!(seal_page_files(&mut pages, &d, &fk, None).contains_key("3.wav"), "once the recording is done");
         assert!(seal_page_files(&mut pages, &d, &fk, None).is_empty(), "nothing twice");
         let pdf = collect_page_files(&pages).into_iter().find(|f| f.ends_with(".pdf")).unwrap();
-        assert_eq!(read(&d.join(&pdf)).unwrap(), b"%PDF secret");
+        assert_eq!(read(&d.join(&pdf)).unwrap()[..], b"%PDF secret"[..]);
         // a decrypted copy for another app keeps the display name
         let other = for_other_app(&d.join(&pdf), "Notes.pdf").unwrap();
         assert!(other.ends_with("Notes.pdf") && std::fs::read(&other).unwrap() == b"%PDF secret");
