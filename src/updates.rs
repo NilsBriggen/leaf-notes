@@ -27,10 +27,7 @@ fn pick_asset(assets: &[serde_json::Value]) -> Option<String> {
         "x86_64" => &["aarch64", "arm64"],
         _ => &[],
     };
-    let matching: Vec<&serde_json::Value> = assets
-        .iter()
-        .filter(|x| x["name"].as_str().is_some_and(|n| n.ends_with(ext)))
-        .collect();
+    let matching: Vec<&serde_json::Value> = assets.iter().filter(|x| x["name"].as_str().is_some_and(|n| n.ends_with(ext))).collect();
     // 1. Prefer an asset whose filename explicitly matches our CPU architecture.
     if let Some(a) = matching.iter().find(|x| {
         let lower = x["name"].as_str().unwrap_or("").to_ascii_lowercase();
@@ -55,11 +52,7 @@ pub fn check(current: &'static str, skip: String) -> Receiver<UpdateResult> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let res = (|| -> UpdateResult {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(15)))
-                .build()
-                .into();
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(15))).build().into();
             let mut resp = agent
                 .get(RELEASES)
                 .header("user-agent", format!("LeafNotes/{current}"))
@@ -70,29 +63,15 @@ pub fn check(current: &'static str, skip: String) -> Receiver<UpdateResult> {
             if !status.is_success() {
                 return Err(crate::tf!("Couldn't check for updates ({status}).", status = status));
             }
-            let v: serde_json::Value = resp
-                .body_mut()
-                .read_json()
-                .map_err(|e| crate::tf!("Couldn't read the update response: {e}", e = e))?;
+            let v: serde_json::Value = resp.body_mut().read_json().map_err(|e| crate::tf!("Couldn't read the update response: {e}", e = e))?;
             let list = v.as_array().ok_or_else(|| crate::tr("Unexpected update response.").to_string())?;
             let newest = list
                 .iter()
                 .filter(|r| r["draft"] != true && (r["prerelease"] != true || current.contains('-')))
                 .filter_map(|r| {
                     let direct = r["assets"].as_array().and_then(|a| pick_asset(a));
-                    let notes: String = r["body"]
-                        .as_str()
-                        .unwrap_or("")
-                        .lines()
-                        .filter(|l| !l.trim().is_empty())
-                        .take(8)
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    Some((
-                        r["tag_name"].as_str()?.to_string(),
-                        direct.or_else(|| r["html_url"].as_str().map(String::from))?,
-                        notes,
-                    ))
+                    let notes: String = r["body"].as_str().unwrap_or("").lines().filter(|l| !l.trim().is_empty()).take(8).collect::<Vec<_>>().join("\n");
+                    Some((r["tag_name"].as_str()?.to_string(), direct.or_else(|| r["html_url"].as_str().map(String::from))?, notes))
                 })
                 .max_by(|a, b| cmp(&a.0, &b.0))
                 .filter(|(tag, ..)| cmp(tag, current) == Ordering::Greater && *tag != skip);

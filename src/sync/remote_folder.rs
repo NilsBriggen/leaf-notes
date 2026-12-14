@@ -1,7 +1,7 @@
 //! Shared folder remote (Dropbox, OneDrive, Syncthing…): plain files under `LeafNotes/`.
 use super::remote::{hash, Got, Put, Remote};
-use super::LIBRARY_FILE;
 use super::settings::SyncSettings;
+use super::LIBRARY_FILE;
 use crate::storage::write_atomic;
 use crate::tf;
 use std::path::{Path, PathBuf};
@@ -97,8 +97,7 @@ impl Remote for FolderRemote {
 
     fn put_page(&self, id: u64, bytes: &[u8]) -> Result<(), String> {
         let name = format!("{id}.json");
-        write_atomic(&self.0.join("pages").join(&name), bytes)
-            .map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))
+        write_atomic(&self.0.join("pages").join(&name), bytes).map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))
     }
 
     fn delete_page(&self, id: u64) -> Result<(), String> {
@@ -113,9 +112,7 @@ impl Remote for FolderRemote {
             return Ok(());
         }
         let tmp = PathBuf::from(format!("{}.part", to.display()));
-        std::fs::copy(from, &tmp)
-            .and_then(|_| std::fs::rename(&tmp, &to))
-            .map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
+        std::fs::copy(from, &tmp).and_then(|_| std::fs::rename(&tmp, &to)).map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
     }
 
     fn remove_file(&self, name: &str) -> Result<(), String> {
@@ -128,8 +125,6 @@ impl Remote for FolderRemote {
         if !from.exists() {
             return Ok(false);
         }
-        std::fs::copy(&from, tmp)
-            .map(|_| true)
-            .map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
+        std::fs::copy(&from, tmp).map(|_| true).map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
     }
 }

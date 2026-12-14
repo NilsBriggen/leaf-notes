@@ -51,22 +51,49 @@ pub(crate) enum BgJobKind {
 /// Opening a sub-dialog from inside Settings (e.g. Trash, Shortcuts, Restore)
 /// pushes on top; Esc / Android Back pops one layer back to the previous modal.
 pub(crate) enum ActiveModal {
-    Settings { tab: u8 },
-    SyncAsk { pages: usize },
-    History { page: u64, versions: Vec<(u64, Page)>, sel: usize },
-    Compare { orig: u64, copy: u64 },
+    Settings {
+        tab: u8,
+    },
+    SyncAsk {
+        pages: usize,
+    },
+    History {
+        page: u64,
+        versions: Vec<(u64, Page)>,
+        sel: usize,
+    },
+    Compare {
+        orig: u64,
+        copy: u64,
+    },
     LockPrompt(locks::LockPrompt),
-    Tour { step: u8, fresh: bool },
+    Tour {
+        step: u8,
+        fresh: bool,
+    },
     News,
     Help,
-    Crash { path: PathBuf, text: String },
-    Switcher { query: String, sel: usize },
+    Crash {
+        path: PathBuf,
+        text: String,
+    },
+    Switcher {
+        query: String,
+        sel: usize,
+    },
     Study(chrome::Study),
     MicPrompt,
-    RestoreAsk { path: PathBuf, parsed: Option<Store> },
+    RestoreAsk {
+        path: PathBuf,
+        parsed: Option<Store>,
+    },
     InkReview(InkReview),
-    TranscribeAsk { rec_id: u64 },
-    DropPdf { path: PathBuf },
+    TranscribeAsk {
+        rec_id: u64,
+    },
+    DropPdf {
+        path: PathBuf,
+    },
     Trash,
     Shortcuts,
     /// Something was shared into the app: where should it go?
@@ -111,12 +138,18 @@ pub(crate) struct ModalStack {
 }
 
 impl ModalStack {
-    pub(crate) fn is_empty(&self) -> bool { self.stack.is_empty() }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.stack.is_empty()
+    }
 
     #[allow(dead_code)]
-    pub(crate) fn top(&self) -> Option<&ActiveModal> { self.stack.last() }
+    pub(crate) fn top(&self) -> Option<&ActiveModal> {
+        self.stack.last()
+    }
 
-    pub(crate) fn pop(&mut self) -> Option<ActiveModal> { self.stack.pop() }
+    pub(crate) fn pop(&mut self) -> Option<ActiveModal> {
+        self.stack.pop()
+    }
 
     /// Push a modal on top; if the same modal kind is already in the stack, replace/bring it to top.
     pub(crate) fn push(&mut self, modal: ActiveModal) {
@@ -478,10 +511,16 @@ pub(crate) struct JobsState {
 }
 
 impl JobsState {
-    pub(crate) fn ai_busy(&self) -> bool { !self.ai_jobs.is_empty() }
-    pub(crate) fn bg_busy(&self) -> bool { !self.bg_jobs.is_empty() }
+    pub(crate) fn ai_busy(&self) -> bool {
+        !self.ai_jobs.is_empty()
+    }
+    pub(crate) fn bg_busy(&self) -> bool {
+        !self.bg_jobs.is_empty()
+    }
     pub(crate) fn cancel_ai(&mut self) {
-        for j in &self.ai_jobs { j.cancel.store(true, Ordering::Relaxed); }
+        for j in &self.ai_jobs {
+            j.cancel.store(true, Ordering::Relaxed);
+        }
         self.ai_jobs.clear();
     }
 }
@@ -596,14 +635,7 @@ pub(crate) struct LockState {
 
 impl LockState {
     pub(crate) fn new() -> Self {
-        Self {
-            keys: HashMap::new(),
-            seal_cache: HashMap::new(),
-            unlock_pw: String::new(),
-            unlock_err: String::new(),
-            pending: None,
-            last_input: now_f(),
-        }
+        Self { keys: HashMap::new(), seal_cache: HashMap::new(), unlock_pw: String::new(), unlock_err: String::new(), pending: None, last_input: now_f() }
     }
 }
 
@@ -719,13 +751,13 @@ impl CacheState {
         const VRAM_BUDGET: usize = if cfg!(target_os = "android") { 64 * 1024 * 1024 } else { 128 * 1024 * 1024 };
         let mut total: usize = self.textures.values().map(|(_, b, _)| *b).sum();
         if total > VRAM_BUDGET {
-            let mut order: Vec<(String, f64, usize)> = self.textures.iter()
-                .filter(|(_, (_, b, used))| *b > 0 && now - *used >= 1.0)
-                .map(|(k, (_, b, used))| (k.clone(), *used, *b))
-                .collect();
+            let mut order: Vec<(String, f64, usize)> =
+                self.textures.iter().filter(|(_, (_, b, used))| *b > 0 && now - *used >= 1.0).map(|(k, (_, b, used))| (k.clone(), *used, *b)).collect();
             order.sort_by(|a, b| a.1.total_cmp(&b.1));
             for (k, _, b) in order {
-                if total <= VRAM_BUDGET { break; }
+                if total <= VRAM_BUDGET {
+                    break;
+                }
                 self.textures.remove(&k);
                 total = total.saturating_sub(b);
             }
@@ -781,7 +813,9 @@ pub(crate) struct St {
 
 impl St {
     /// Whether a tap on empty paper starts a note right now (see `Prefs::click_to_type`).
-    pub(crate) fn click_to_type(&self) -> bool { self.p.click_to_type(self.nav.touch_ui, self.canvas.input == Input::Pen) }
+    pub(crate) fn click_to_type(&self) -> bool {
+        self.p.click_to_type(self.nav.touch_ui, self.canvas.input == Input::Pen)
+    }
 
     /// Remember the page before a change so Undo can bring it back.
     pub(crate) fn snap(&mut self, page: &Page) {
@@ -791,7 +825,9 @@ impl St {
             return;
         }
         self.undo.push((page.id, page.clone()));
-        if self.undo.len() > 80 { self.undo.remove(0); }
+        if self.undo.len() > 80 {
+            self.undo.remove(0);
+        }
         self.redo.clear();
         self.dirty = true;
         self.cache.derived_dirty = true;
@@ -814,7 +850,9 @@ impl St {
 
     /// The chosen pen (there is always at least one).
     pub(crate) fn pen(&mut self) -> &mut Pen {
-        if self.p.pens.is_empty() { self.p.pens = default_pens(); }
+        if self.p.pens.is_empty() {
+            self.p.pens = default_pens();
+        }
         self.p.pen = self.p.pen.min(self.p.pens.len() - 1);
         &mut self.p.pens[self.p.pen]
     }

@@ -25,7 +25,9 @@ const PAUSE: f64 = 20.0;
 impl NotesApp {
     /// Hides every bar (or brings them back). The side panels are remembered and restored.
     pub(crate) fn set_writing_mode(&mut self, on: bool) {
-        if on == self.st.p.writing_mode { return; }
+        if on == self.st.p.writing_mode {
+            return;
+        }
         self.st.p.writing_mode = on;
         self.st.dirty = true;
         self.st.nav.write_since = None;
@@ -45,18 +47,26 @@ impl NotesApp {
     /// Leaving through the handle (or a swipe): the toolbar comes back with the rest where the layout has one to unfold.
     fn leave_writing_mode(&mut self) {
         self.set_writing_mode(false);
-        if self.st.nav.compact { self.st.p.ribbon_open = true; }
+        if self.st.nav.compact {
+            self.st.p.ribbon_open = true;
+        }
     }
 
     /// Room kept above the page for the handle, in dp (a phone's title lives in the title bar, so its page starts at the top).
     pub(crate) fn writing_gap(&self) -> f32 {
-        if self.st.nav.phone { 0.0 } else { GAP }
+        if self.st.nav.phone {
+            0.0
+        } else {
+            GAP
+        }
     }
 
     /// Once a frame, before anything is drawn: something that asks for a side panel (search, the notebook shortcut, a
     /// rotation to a wide screen) ends writing mode, which would otherwise hide what was asked for.
     pub(crate) fn writing_step(&mut self) {
-        if !self.st.p.writing_mode { return; }
+        if !self.st.p.writing_mode {
+            return;
+        }
         self.st.nav.ribbon_sheet = false;
         if self.st.p.show_nav || self.st.p.show_ai {
             self.st.nav.wm_saved = None;
@@ -68,7 +78,10 @@ impl NotesApp {
     /// the window (what the page occupies).
     pub(crate) fn writing_handle(&mut self, ctx: &egui::Context, page: Rect) {
         // not while a stroke is under way, under a dialog, or in a PDF export's photograph
-        if !self.st.p.writing_mode || self.st.canvas.current.is_some() || !self.st.modals.is_empty() || self.st.canvas.capture.is_some() || !page.is_positive() { return; }
+        if !self.st.p.writing_mode || self.st.canvas.current.is_some() || !self.st.modals.is_empty() || self.st.canvas.capture.is_some() || !page.is_positive()
+        {
+            return;
+        }
         let gap = self.writing_gap();
         let mut leave = false;
         // the swipe strip: the gap above a tablet's page (nothing is written there, so it costs the page nothing)
@@ -92,16 +105,30 @@ impl NotesApp {
                 let (rect, r) = ui.allocate_exact_size(Vec2::new(HANDLE_W, HANDLE), Sense::click_and_drag());
                 let pill = Rect::from_min_size(rect.min + Vec2::new(16.0, 0.0), Vec2::new(HANDLE_W - 32.0, pill_h));
                 // translucent: the page shows through, and a hover or a press makes it clearer
-                let a = if r.is_pointer_button_down_on() { 235 } else if r.hovered() { 200 } else { 120 };
+                let a = if r.is_pointer_button_down_on() {
+                    235
+                } else if r.hovered() {
+                    200
+                } else {
+                    120
+                };
                 let faint = |c: Color32| Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a);
-                ui.painter().rect(pill, egui::CornerRadius { nw: 0, ne: 0, sw: 12, se: 12 }, faint(fill), egui::Stroke::new(1.0, faint(line)), egui::StrokeKind::Inside);
+                ui.painter().rect(
+                    pill,
+                    egui::CornerRadius { nw: 0, ne: 0, sw: 12, se: 12 },
+                    faint(fill),
+                    egui::Stroke::new(1.0, faint(line)),
+                    egui::StrokeKind::Inside,
+                );
                 let c = pill.center();
                 let chevron = vec![c + Vec2::new(-6.0, -2.5), c + Vec2::new(0.0, 3.0), c + Vec2::new(6.0, -2.5)];
                 ui.painter().add(egui::Shape::line(chevron, egui::Stroke::new(2.0, faint(ink))));
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Show the bars")));
                 leave |= r.clicked() || swiped(ui, &r);
             });
-        if leave { self.leave_writing_mode(); }
+        if leave {
+            self.leave_writing_mode();
+        }
     }
 
     /// Writing mode by itself: after `writing_auto_secs` of writing (strokes or typing, pauses under 20 s are part of
@@ -117,7 +144,9 @@ impl NotesApp {
         // `typed` is only looked at here: the toolbar's auto-fold takes it afterwards
         let active = self.st.canvas.current.is_some() || self.st.canvas.typed;
         if active {
-            if self.st.nav.write_since.is_none() || now - self.st.nav.write_last > PAUSE { self.st.nav.write_since = Some(now); }
+            if self.st.nav.write_since.is_none() || now - self.st.nav.write_last > PAUSE {
+                self.st.nav.write_since = Some(now);
+            }
             self.st.nav.write_last = now;
         }
         let Some(since) = self.st.nav.write_since else { return };

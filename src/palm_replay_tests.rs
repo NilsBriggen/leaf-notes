@@ -27,22 +27,38 @@ const FIXTURES: &[(&str, &str)] = &[
 ];
 
 fn phase_name(p: Phase) -> &'static str {
-    match p { Phase::Start => "START", Phase::Move => "MOVE", Phase::End => "END", Phase::Cancel => "CANCEL" }
+    match p {
+        Phase::Start => "START",
+        Phase::Move => "MOVE",
+        Phase::End => "END",
+        Phase::Cancel => "CANCEL",
+    }
 }
 
 fn action(s: &str) -> Action {
     match s {
-        "DOWN" => Action::Down, "POINTER_DOWN" => Action::PointerDown, "UP" => Action::Up, "POINTER_UP" => Action::PointerUp,
-        "MOVE" => Action::Move, "CANCEL" => Action::Cancel, "HOVER_ENTER" => Action::HoverEnter,
-        "HOVER_MOVE" => Action::HoverMove, "HOVER_EXIT" => Action::HoverExit, "OTHER" => Action::Other,
+        "DOWN" => Action::Down,
+        "POINTER_DOWN" => Action::PointerDown,
+        "UP" => Action::Up,
+        "POINTER_UP" => Action::PointerUp,
+        "MOVE" => Action::Move,
+        "CANCEL" => Action::Cancel,
+        "HOVER_ENTER" => Action::HoverEnter,
+        "HOVER_MOVE" => Action::HoverMove,
+        "HOVER_EXIT" => Action::HoverExit,
+        "OTHER" => Action::Other,
         _ => panic!("unknown action {s}"),
     }
 }
 
 fn tool(s: &str) -> Tool {
     match s {
-        "finger" => Tool::Finger, "stylus" => Tool::Stylus, "eraser" => Tool::Eraser, "palm" => Tool::Palm,
-        "mouse" => Tool::Mouse, "unknown" => Tool::Unknown,
+        "finger" => Tool::Finger,
+        "stylus" => Tool::Stylus,
+        "eraser" => Tool::Eraser,
+        "palm" => Tool::Palm,
+        "mouse" => Tool::Mouse,
+        "unknown" => Tool::Unknown,
         _ => panic!("unknown tool {s}"),
     }
 }
@@ -56,11 +72,18 @@ fn pointer(s: &str) -> Ptr {
 }
 
 fn finger_lines(outs: Vec<Out>, got: &mut Vec<String>) {
-    for o in outs { got.push(format!("FINGER {} {}", phase_name(o.phase), o.id)); }
+    for o in outs {
+        got.push(format!("FINGER {} {}", phase_name(o.phase), o.id));
+    }
 }
 
 /// One replayed event: source line, its text, what the guard produced, what the fixture expects.
-struct Step { line: usize, text: String, got: Vec<String>, want: Vec<String> }
+struct Step {
+    line: usize,
+    text: String,
+    got: Vec<String>,
+    want: Vec<String>,
+}
 
 impl Step {
     fn check(self, problems: &mut Vec<String>) {
@@ -78,12 +101,16 @@ fn replay(text: &str) -> Vec<String> {
     let mut cur: Option<Step> = None;
     for (i, raw) in text.lines().enumerate() {
         let (n, line) = (i + 1, raw.trim());
-        if line.is_empty() || line.starts_with('#') { continue; }
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         if let Some(rest) = line.strip_prefix("=>") {
             cur.as_mut().unwrap_or_else(|| panic!("line {n}: `=>` before any event")).want.push(rest.split_whitespace().collect::<Vec<_>>().join(" "));
             continue;
         }
-        if let Some(step) = cur.take() { step.check(&mut problems); }
+        if let Some(step) = cur.take() {
+            step.check(&mut problems);
+        }
         let mut words = line.split_whitespace();
         let first = words.next().unwrap();
         if first == "config" {
@@ -107,9 +134,13 @@ fn replay(text: &str) -> Vec<String> {
             _ => {
                 let (mut index, mut canceled, mut pointers) = (0, false, vec![]);
                 for w in words {
-                    if let Some(v) = w.strip_prefix("idx=") { index = v.parse().unwrap(); }
-                    else if w == "canceled" { canceled = true; }
-                    else { pointers.push(pointer(w)); }
+                    if let Some(v) = w.strip_prefix("idx=") {
+                        index = v.parse().unwrap();
+                    } else if w == "canceled" {
+                        canceled = true;
+                    } else {
+                        pointers.push(pointer(w));
+                    }
                 }
                 let m = Motion { action: action(kind), index, pointers: &pointers, canceled, device: 1 };
                 for r in guard.motion(now, &m, palm_px, armed, grace) {
@@ -122,7 +153,9 @@ fn replay(text: &str) -> Vec<String> {
         }
         cur = Some(Step { line: n, text: line.split_whitespace().skip(1).collect::<Vec<_>>().join(" "), got, want: vec![] });
     }
-    if let Some(step) = cur.take() { step.check(&mut problems); }
+    if let Some(step) = cur.take() {
+        step.check(&mut problems);
+    }
     problems
 }
 
@@ -131,7 +164,9 @@ fn every_recorded_sequence_replays_as_expected() {
     let mut failed = vec![];
     for (name, text) in FIXTURES {
         let problems = replay(text);
-        if !problems.is_empty() { failed.push(format!("{name}.motion\n  {}", problems.join("\n  "))); }
+        if !problems.is_empty() {
+            failed.push(format!("{name}.motion\n  {}", problems.join("\n  ")));
+        }
     }
     assert!(failed.is_empty(), "palm guard replay mismatches:\n{}", failed.join("\n"));
 }
@@ -139,8 +174,8 @@ fn every_recorded_sequence_replays_as_expected() {
 #[test]
 fn all_fixture_files_are_listed() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/palm_fixtures");
-    let mut on_disk: Vec<String> = std::fs::read_dir(dir).unwrap()
-        .filter_map(|e| e.ok()?.file_name().to_str().and_then(|n| n.strip_suffix(".motion")).map(String::from)).collect();
+    let mut on_disk: Vec<String> =
+        std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()?.file_name().to_str().and_then(|n| n.strip_suffix(".motion")).map(String::from)).collect();
     on_disk.sort();
     let mut listed: Vec<String> = FIXTURES.iter().map(|(n, _)| n.to_string()).collect();
     listed.sort();

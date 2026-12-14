@@ -8,69 +8,91 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
-    ("0.4.1", &[
-        "Pen drawing works on the first stroke over any note, switching to Draw arms the pen, and scribble-to-erase ignores shading and diagrams.",
-        "Esc and Back close one layer at a time; narrow search (🔍 / Ctrl+F) opens full-text search directly, and toolbar arrows no longer cover buttons.",
-        "Tables have shaded headers and clean borders; equations edit in a floating popup that never overlaps nearby notes.",
-        "Smoother phones, landscape AI chat, and narrow windows: Settings, shortcuts, drawers, breadcrumbs, and solid scrollbars all fit cleanly.",
-        "Dark-mode pen previews, sharper High Contrast paper rulings, cleaner LaTeX search snippets, and German/French polish.",
-    ]),
-    ("0.4.0", &[
-        "Tables fill their full width with wrapping cells; audio keeps playing across pages in a compact mini-player.",
-        "Cleaner scrolling toolbar with overflow arrows, stacked dialogs, and dark-mode and maths fixes.",
-        "Stronger Argon2id encryption for locked sections, background saving and image loading, and safe cleanup of unused files.",
-        "Faster incremental per-page sync with automatic migration, live streaming AI answers with Stop, and disk-streaming audio playback.",
-        "Sharper PDF exports (highlighters, rotated pages, full tables and code) and Android polish.",
-    ]),
-    ("0.3.2", &[
-        "Your notes are safer: fixes for locked sections, a damaged notes file, the welcome tour and sync, a lock against two windows, and daily backups.",
-        "The eraser catches straight lines anywhere; undo stays on the page you're on; highlighting works on printed PDFs.",
-        "Back and forward between pages, commands in Ctrl+K, copy and paste for ink, and handwriting you can correct before it becomes text.",
-        "Study: new cards show up in review, ratings can be undone, flashcards from any note, and page templates.",
-        "Phones: titles wrap, Settings and Ctrl+K fit the screen, the Draw toolbar holds still, and Google Drive sign-in works on Android.",
-        "Pages look the same on phone and laptop, undo is more reliable, and locking a section on one device keeps what you wrote on another.",
-    ]),
-    ("0.3.1", &[
-        "The eraser has its own settings: a size, and \"Part of a stroke\" or \"Whole stroke\" as one clear switch.",
-        "The highlighter has a size and can take any colour.",
-        "Pens can be removed with a visible button; recording speed is picked from a menu.",
-        "A ⌃ button hides the toolbar, and View ▸ Dark mode stays on even when the theme followed the system.",
-    ]),
-    ("0.3.0", &[
-        "Phones: every screen fits, pages fit the width when opened, the toolbar folds away on short screens, and Back closes whatever is open.",
-        "Gestures: tap with two fingers to undo, three to redo; scribble back and forth over ink to erase it.",
-        "Take a photo straight onto the page (Android). Pictures are stored upright and at a sensible size.",
-        "Selected ink has its own Delete and Duplicate buttons.",
-        "Recordings play at 0.75× to 2× speed.",
-        "Search and the page finder forgive typos; tapping just above or below a note edits it.",
-        "Exports open the share menu on Android, and saving is safer if the device switches off suddenly.",
-    ]),
-    ("0.2.3", &[
-        "The title bar shows the same, more detailed logo as the app icon.",
-        "The paper fills the whole page card, and panning stops at its edge instead of showing a blank border.",
-    ]),
-    ("0.2.2", &[
-        "The paper fills the whole page card, and panning stops at its edge instead of showing a blank border.",
-    ]),
-    ("0.2.1", &[
-        "More room to write: a slimmer page header with a clear edge where the paper starts.",
-        "One set of pens: your pens, a highlighter group and the pen's settings, clearly labelled.",
-        "Recordings can always be removed from their ⋯ menu, however narrow the window.",
-        "Android: no more freezing when the screen rotates or dark mode switches.",
-        "Typing with the on-screen keyboard keeps your note in view; tapping a page with a recording starts a note again.",
-        "Many smaller layout, dark mode and wording fixes.",
-    ]),
-    ("0.2.0", &[
-        "A short welcome tour, a help page and a feedback button.",
-        "Page history: bring back an earlier version of any page (⋯ ▸ Page history).",
-        "Lock a section with a password; its pages are encrypted.",
-        "Restore a backup and import Markdown files and folders (Settings ▸ Your data).",
-        "Pages changed on two devices can be compared side by side.",
-        "Notes are stored one file per page: faster with big notebooks and safer.",
-        "Search finds words in handwriting and PDF printouts.",
-        "Recordings can be turned into text with your AI key.",
-        "On phones the side panels fold away; better pen handling and accessibility.",
-    ]),
+    (
+        "0.4.1",
+        &[
+            "Pen drawing works on the first stroke over any note, switching to Draw arms the pen, and scribble-to-erase ignores shading and diagrams.",
+            "Esc and Back close one layer at a time; narrow search (🔍 / Ctrl+F) opens full-text search directly, and toolbar arrows no longer cover buttons.",
+            "Tables have shaded headers and clean borders; equations edit in a floating popup that never overlaps nearby notes.",
+            "Smoother phones, landscape AI chat, and narrow windows: Settings, shortcuts, drawers, breadcrumbs, and solid scrollbars all fit cleanly.",
+            "Dark-mode pen previews, sharper High Contrast paper rulings, cleaner LaTeX search snippets, and German/French polish.",
+        ],
+    ),
+    (
+        "0.4.0",
+        &[
+            "Tables fill their full width with wrapping cells; audio keeps playing across pages in a compact mini-player.",
+            "Cleaner scrolling toolbar with overflow arrows, stacked dialogs, and dark-mode and maths fixes.",
+            "Stronger Argon2id encryption for locked sections, background saving and image loading, and safe cleanup of unused files.",
+            "Faster incremental per-page sync with automatic migration, live streaming AI answers with Stop, and disk-streaming audio playback.",
+            "Sharper PDF exports (highlighters, rotated pages, full tables and code) and Android polish.",
+        ],
+    ),
+    (
+        "0.3.2",
+        &[
+            "Your notes are safer: fixes for locked sections, a damaged notes file, the welcome tour and sync, a lock against two windows, and daily backups.",
+            "The eraser catches straight lines anywhere; undo stays on the page you're on; highlighting works on printed PDFs.",
+            "Back and forward between pages, commands in Ctrl+K, copy and paste for ink, and handwriting you can correct before it becomes text.",
+            "Study: new cards show up in review, ratings can be undone, flashcards from any note, and page templates.",
+            "Phones: titles wrap, Settings and Ctrl+K fit the screen, the Draw toolbar holds still, and Google Drive sign-in works on Android.",
+            "Pages look the same on phone and laptop, undo is more reliable, and locking a section on one device keeps what you wrote on another.",
+        ],
+    ),
+    (
+        "0.3.1",
+        &[
+            "The eraser has its own settings: a size, and \"Part of a stroke\" or \"Whole stroke\" as one clear switch.",
+            "The highlighter has a size and can take any colour.",
+            "Pens can be removed with a visible button; recording speed is picked from a menu.",
+            "A ⌃ button hides the toolbar, and View ▸ Dark mode stays on even when the theme followed the system.",
+        ],
+    ),
+    (
+        "0.3.0",
+        &[
+            "Phones: every screen fits, pages fit the width when opened, the toolbar folds away on short screens, and Back closes whatever is open.",
+            "Gestures: tap with two fingers to undo, three to redo; scribble back and forth over ink to erase it.",
+            "Take a photo straight onto the page (Android). Pictures are stored upright and at a sensible size.",
+            "Selected ink has its own Delete and Duplicate buttons.",
+            "Recordings play at 0.75× to 2× speed.",
+            "Search and the page finder forgive typos; tapping just above or below a note edits it.",
+            "Exports open the share menu on Android, and saving is safer if the device switches off suddenly.",
+        ],
+    ),
+    (
+        "0.2.3",
+        &[
+            "The title bar shows the same, more detailed logo as the app icon.",
+            "The paper fills the whole page card, and panning stops at its edge instead of showing a blank border.",
+        ],
+    ),
+    ("0.2.2", &["The paper fills the whole page card, and panning stops at its edge instead of showing a blank border."]),
+    (
+        "0.2.1",
+        &[
+            "More room to write: a slimmer page header with a clear edge where the paper starts.",
+            "One set of pens: your pens, a highlighter group and the pen's settings, clearly labelled.",
+            "Recordings can always be removed from their ⋯ menu, however narrow the window.",
+            "Android: no more freezing when the screen rotates or dark mode switches.",
+            "Typing with the on-screen keyboard keeps your note in view; tapping a page with a recording starts a note again.",
+            "Many smaller layout, dark mode and wording fixes.",
+        ],
+    ),
+    (
+        "0.2.0",
+        &[
+            "A short welcome tour, a help page and a feedback button.",
+            "Page history: bring back an earlier version of any page (⋯ ▸ Page history).",
+            "Lock a section with a password; its pages are encrypted.",
+            "Restore a backup and import Markdown files and folders (Settings ▸ Your data).",
+            "Pages changed on two devices can be compared side by side.",
+            "Notes are stored one file per page: faster with big notebooks and safer.",
+            "Search finds words in handwriting and PDF printouts.",
+            "Recordings can be turned into text with your AI key.",
+            "On phones the side panels fold away; better pen handling and accessibility.",
+        ],
+    ),
 ];
 
 impl NotesApp {
@@ -98,13 +120,15 @@ impl NotesApp {
         let body_max_h = (fit.max_h(&spec) - if fit.phone { 160.0 } else { 125.0 }).max(80.0);
         let modal = crate::chrome::sheet::modal(ctx, fit, id, spec, |ui, _| {
             let w = ui.available_width();
-            let big = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(tr(t)).font(rich::serif(26.0)).color(ui.visuals().strong_text_color())); ui.add_space(6.0); };
-            let text = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(tr(t)).size(15.0)); ui.add_space(4.0); };
-            let min_h = if step == 4 && !fresh {
-                0.0
-            } else {
-                (if w < 480.0 { 260.0_f32 } else { 230.0_f32 }).min(body_max_h)
+            let big = |ui: &mut egui::Ui, t: &str| {
+                ui.label(RichText::new(tr(t)).font(rich::serif(26.0)).color(ui.visuals().strong_text_color()));
+                ui.add_space(6.0);
             };
+            let text = |ui: &mut egui::Ui, t: &str| {
+                ui.label(RichText::new(tr(t)).size(15.0));
+                ui.add_space(4.0);
+            };
+            let min_h = if step == 4 && !fresh { 0.0 } else { (if w < 480.0 { 260.0_f32 } else { 230.0_f32 }).min(body_max_h) };
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             ui.spacing_mut().scroll.bar_width = 5.0;
             egui::ScrollArea::vertical().id_salt(("tour-body", step)).max_height(body_max_h).show(ui, |ui| {
@@ -115,13 +139,36 @@ impl NotesApp {
                             big(ui, "Welcome to Leaf Notes");
                             text(ui, "Your notes live in notebooks. A notebook has sections (like the tabs of a binder), and each section has pages.");
                             let (touch, narrow) = (self.st.nav.touch_ui, self.st.nav.narrow);
-                            text(ui, if narrow { "Tap ☰ to see your notebooks, their sections and pages." } else { "Pick a notebook at the top left, a section below it, and a page in the next column." });
+                            text(
+                                ui,
+                                if narrow {
+                                    "Tap ☰ to see your notebooks, their sections and pages."
+                                } else {
+                                    "Pick a notebook at the top left, a section below it, and a page in the next column."
+                                },
+                            );
                             text(ui, "Everything stays on this device and works offline.");
-                            text(ui, if touch { "🔍 finds any page; type [[ in a note to link another page." } else { "Ctrl+K jumps to any page; type [[ in a note to link another page." });
+                            text(
+                                ui,
+                                if touch {
+                                    "🔍 finds any page; type [[ in a note to link another page."
+                                } else {
+                                    "Ctrl+K jumps to any page; type [[ in a note to link another page."
+                                },
+                            );
                         }
                         1 => {
                             big(ui, "Type or write");
-                            text(ui, if self.st.nav.touch_ui && !self.st.click_to_type() { "Add a note from the Insert tab to start typing. Type / for headings, lists, tables, equations and more." } else if self.st.nav.touch_ui { "Tap anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more." } else { "Click anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more." });
+                            text(
+                                ui,
+                                if self.st.nav.touch_ui && !self.st.click_to_type() {
+                                    "Add a note from the Insert tab to start typing. Type / for headings, lists, tables, equations and more."
+                                } else if self.st.nav.touch_ui {
+                                    "Tap anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more."
+                                } else {
+                                    "Click anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more."
+                                },
+                            );
                             text(ui, "Choose a pen in the Draw tab to write by hand. A stylus always draws; handwriting can be turned into text or maths.");
                             text(ui, "Record a lecture while you write, then tap your notes to hear that moment again.");
                         }
@@ -162,8 +209,14 @@ impl NotesApp {
                             text(ui, "AI with your own key: summaries, flashcards, rewriting and reading handwriting. Your key stays on this device.");
                             text(ui, "Sync keeps notes the same on all your devices, through Google Drive, a synced folder or a WebDAV server.");
                             ui.horizontal_wrapped(|ui| {
-                                if ui.button(tr("Add an AI key…")).clicked() { open_settings_tab = Some(3); close = true; }
-                                if ui.button(tr("Set up sync…")).clicked() { open_settings_tab = Some(5); close = true; }
+                                if ui.button(tr("Add an AI key…")).clicked() {
+                                    open_settings_tab = Some(3);
+                                    close = true;
+                                }
+                                if ui.button(tr("Set up sync…")).clicked() {
+                                    open_settings_tab = Some(5);
+                                    close = true;
+                                }
                             });
                             ui.label(RichText::new(tr("Both can be set up any time later in Settings.")).weak());
                         }
@@ -173,8 +226,20 @@ impl NotesApp {
                                 text(ui, "There's a sample notebook to look around in. Keep it, or start with an empty one.");
                                 ui.add_space(6.0);
                                 ui.horizontal_wrapped(|ui| {
-                                    if ui.add(crate::touch::button(RichText::new(tr("Keep the sample notes")).color(Color32::WHITE)).fill(accent_base()).corner_radius(10)).clicked() { close = true; }
-                                    if ui.button(tr("Start with an empty notebook")).clicked() { empty_start = true; close = true; }
+                                    if ui
+                                        .add(
+                                            crate::touch::button(RichText::new(tr("Keep the sample notes")).color(Color32::WHITE))
+                                                .fill(accent_base())
+                                                .corner_radius(10),
+                                        )
+                                        .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                    if ui.button(tr("Start with an empty notebook")).clicked() {
+                                        empty_start = true;
+                                        close = true;
+                                    }
                                 });
                             }
                             text(ui, "You can see this tour again from Help (?, top right).");
@@ -192,10 +257,27 @@ impl NotesApp {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if step + 1 < STEPS && ui.add(crate::touch::button(RichText::new(tr("Next")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0))).clicked() { step += 1; }
-                    if step + 1 == STEPS && !fresh && ui.add(crate::touch::button(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0))).clicked() { close = true; }
-                    if step > 0 && ui.button(tr("Back")).clicked() { step -= 1; }
-                    if step + 1 < STEPS && ui.add(crate::touch::button(tr("Skip")).frame_when_inactive(false)).clicked() { close = true; }
+                    if step + 1 < STEPS
+                        && ui
+                            .add(crate::touch::button(RichText::new(tr("Next")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0)))
+                            .clicked()
+                    {
+                        step += 1;
+                    }
+                    if step + 1 == STEPS
+                        && !fresh
+                        && ui
+                            .add(crate::touch::button(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0)))
+                            .clicked()
+                    {
+                        close = true;
+                    }
+                    if step > 0 && ui.button(tr("Back")).clicked() {
+                        step -= 1;
+                    }
+                    if step + 1 < STEPS && ui.add(crate::touch::button(tr("Skip")).frame_when_inactive(false)).clicked() {
+                        close = true;
+                    }
                 });
             });
         });
@@ -207,12 +289,28 @@ impl NotesApp {
             for n in std::mem::take(&mut self.store.notebooks) {
                 self.store.trash.push(Trashed { label: tf!("Notebook “{name}”", name = n.name), deleted: now, item: TrashItem::Notebook(n), at: None });
             }
-            self.store.notebooks = vec![Notebook { id: new_id(), name: tr("My Notebook").into(), color: PALETTE[0], sections: vec![Section { id: new_id(), name: tr("Quick Notes").into(), color: PALETTE[1], pages: vec![Page::new(tr("First page"))], lock: None, locked_files: vec![] }] }];
+            self.store.notebooks = vec![Notebook {
+                id: new_id(),
+                name: tr("My Notebook").into(),
+                color: PALETTE[0],
+                sections: vec![Section {
+                    id: new_id(),
+                    name: tr("Quick Notes").into(),
+                    color: PALETTE[1],
+                    pages: vec![Page::new(tr("First page"))],
+                    lock: None,
+                    locked_files: vec![],
+                }],
+            }];
             (self.nb, self.sec, self.pg) = (0, 0, 0);
             self.st.dirty = true;
             self.st.cache.derived_dirty = true;
         }
-        if close || modal.should_close() { None } else { Some((step, fresh)) }
+        if close || modal.should_close() {
+            None
+        } else {
+            Some((step, fresh))
+        }
     }
 
     pub(crate) fn news_window(&mut self, ctx: &egui::Context) -> bool {
@@ -226,7 +324,9 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION)).font(rich::serif(20.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                        close = true;
+                    }
                 });
             });
             ui.add_space(6.0);
@@ -241,7 +341,9 @@ impl NotesApp {
                 }
             });
             ui.add_space(8.0);
-            if ui.button(tr("Got it")).clicked() { close = true; }
+            if ui.button(tr("Got it")).clicked() {
+                close = true;
+            }
         });
         !(close || modal.should_close())
     }
@@ -273,7 +375,9 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Help")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                        close = true;
+                    }
                 });
             });
             ui.add_space(6.0);
@@ -285,7 +389,8 @@ impl NotesApp {
                     let mut body = tr(body).to_string();
                     if self.st.nav.touch_ui {
                         if !body.contains(tr("Long-press")) {
-                            body = body.replace("Right-click", tr("Long-press")).replace("Rechtsklick", tr("Long-press")).replace("Clic droit", tr("Long-press"));
+                            body =
+                                body.replace("Right-click", tr("Long-press")).replace("Rechtsklick", tr("Long-press")).replace("Clic droit", tr("Long-press"));
                         }
                         body = body
                             .replace("Click empty paper", tr("Tap empty paper"))
@@ -321,20 +426,11 @@ impl NotesApp {
 
 /// Format and write a crash report into `dir`.
 fn write_crash_report(dir: &std::path::Path, info: &std::panic::PanicHookInfo<'_>) {
-    let msg = info
-        .payload()
-        .downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| info.payload().downcast_ref::<String>().cloned())
-        .unwrap_or_default();
+    let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
     let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
     let trace = std::backtrace::Backtrace::force_capture().to_string();
-    let text = without_home(&format!(
-        "Leaf Notes {VERSION} · {} {}\n\npanicked at {at}: {}\n\n{trace}",
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        redact(&msg)
-    ));
+    let text =
+        without_home(&format!("Leaf Notes {VERSION} · {} {}\n\npanicked at {at}: {}\n\n{trace}", std::env::consts::OS, std::env::consts::ARCH, redact(&msg)));
     let _ = crate::storage::write_atomic(&dir.join(format!("crash-{}.txt", now_secs())), text.as_bytes());
 }
 
@@ -394,29 +490,44 @@ impl NotesApp {
                 });
             });
         });
-        if later || modal.should_close() { return false; }
+        if later || modal.should_close() {
+            return false;
+        }
         if send {
             let body: String = format!("What were you doing when it happened?\n\n\n```\n{}\n```", report_part(text));
             ctx.open_url(egui::OpenUrl::new_tab(format!("{ISSUES}?title={}&body={}", enc("Crash report"), enc(&body))));
         }
         if send || delete {
-            for p in crash_reports() { let _ = std::fs::remove_file(p); }
+            for p in crash_reports() {
+                let _ = std::fs::remove_file(p);
+            }
             return false;
         }
         true
     }
 }
 
-fn report_part(text: &str) -> String { text.chars().take(2000).collect() }
+fn report_part(text: &str) -> String {
+    text.chars().take(2000).collect()
+}
 
 fn redact(msg: &str) -> String {
     let mut out = String::new();
     let mut quote: Option<char> = None;
     for c in msg.lines().next().unwrap_or("").chars() {
         match quote {
-            Some(q) if c == q => { quote = None; out.push('…'); out.push(c); }
+            Some(q) if c == q => {
+                quote = None;
+                out.push('…');
+                out.push(c);
+            }
             Some(_) => {}
-            None => { out.push(c); if matches!(c, '`' | '"') { quote = Some(c); } }
+            None => {
+                out.push(c);
+                if matches!(c, '`' | '"') {
+                    quote = Some(c);
+                }
+            }
         }
     }
     out.chars().take(300).collect()
@@ -424,10 +535,16 @@ fn redact(msg: &str) -> String {
 
 fn without_home(s: &str) -> String {
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-    if home.len() > 1 { s.replace(&home, "~") } else { s.to_string() }
+    if home.len() > 1 {
+        s.replace(&home, "~")
+    } else {
+        s.to_string()
+    }
 }
 
-fn enc(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+fn enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
 
 #[cfg(test)]
 mod tests {

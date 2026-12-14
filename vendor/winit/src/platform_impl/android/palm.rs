@@ -38,32 +38,73 @@ pub fn config() -> (Duration, bool) {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase { Start, Move, End, Cancel }
+pub enum Phase {
+    Start,
+    Move,
+    End,
+    Cancel,
+}
 
 /// A finger touch to hand on to the application.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Out { pub phase: Phase, pub id: u64, pub pos: [f64; 2], pub device: i32 }
+pub struct Out {
+    pub phase: Phase,
+    pub id: u64,
+    pub pos: [f64; 2],
+    pub device: i32,
+}
 
 /// `MotionEvent.getToolType()` of a pointer, without the Android types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tool { Finger, Stylus, Eraser, Palm, Mouse, Unknown }
+pub enum Tool {
+    Finger,
+    Stylus,
+    Eraser,
+    Palm,
+    Mouse,
+    Unknown,
+}
 
 impl Tool {
     /// The S Pen, either end.
-    pub fn is_pen(self) -> bool { matches!(self, Tool::Stylus | Tool::Eraser) }
+    pub fn is_pen(self) -> bool {
+        matches!(self, Tool::Stylus | Tool::Eraser)
+    }
 }
 
 /// `MotionEvent.getActionMasked()`; everything the guard has no use for is `Other`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Down, PointerDown, Up, PointerUp, Move, Cancel, HoverEnter, HoverMove, HoverExit, Other }
+pub enum Action {
+    Down,
+    PointerDown,
+    Up,
+    PointerUp,
+    Move,
+    Cancel,
+    HoverEnter,
+    HoverMove,
+    HoverExit,
+    Other,
+}
 
 /// One pointer of a `MotionEvent`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ptr { pub id: u64, pub pos: [f64; 2], pub tool: Tool, pub touch_major: f32 }
+pub struct Ptr {
+    pub id: u64,
+    pub pos: [f64; 2],
+    pub tool: Tool,
+    pub touch_major: f32,
+}
 
 /// A `MotionEvent`: the action, `getActionIndex()`, every pointer, `FLAG_CANCELED`, the device id.
 #[derive(Clone, Copy, Debug)]
-pub struct Motion<'a> { pub action: Action, pub index: usize, pub pointers: &'a [Ptr], pub canceled: bool, pub device: i32 }
+pub struct Motion<'a> {
+    pub action: Action,
+    pub index: usize,
+    pub pointers: &'a [Ptr],
+    pub canceled: bool,
+    pub device: i32,
+}
 
 /// What `PalmGuard::motion` hands on, in order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +117,12 @@ pub enum Routed {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Held { id: u64, pos: [f64; 2], device: i32, since: Instant }
+struct Held {
+    id: u64,
+    pos: [f64; 2],
+    device: i32,
+    since: Instant,
+}
 
 #[derive(Default)]
 pub struct PalmGuard {
@@ -98,16 +144,24 @@ impl PalmGuard {
     /// Is the pen close enough that other touches are most likely the hand holding it?
     pub fn pen_nearby(&self, now: Instant, grace: Duration) -> bool {
         // a pen on the glass always wins; with no grace time that is the only rule left
-        if self.pen_down { return true; }
-        if grace.is_zero() { return false; }
+        if self.pen_down {
+            return true;
+        }
+        if grace.is_zero() {
+            return false;
+        }
         let Some(last) = self.last_pen else { return false };
         let since = now.saturating_duration_since(last);
         (self.hovering && since < HOVER_STALE) || since < grace
     }
 
     fn drop_all(&mut self, out: &mut Vec<Out>) {
-        for f in std::mem::take(&mut self.fingers) { out.push(Out { phase: Phase::Cancel, ..f }); }
-        for h in std::mem::take(&mut self.held) { self.rejected.push(h.id); }
+        for f in std::mem::take(&mut self.fingers) {
+            out.push(Out { phase: Phase::Cancel, ..f });
+        }
+        for h in std::mem::take(&mut self.held) {
+            self.rejected.push(h.id);
+        }
     }
 
     /// The stylus hovers (enter, move) or leaves (`over == false`) the screen.
@@ -115,7 +169,9 @@ impl PalmGuard {
         let mut out = vec![];
         self.hovering = over;
         self.last_pen = Some(now);
-        if !grace.is_zero() { self.drop_all(&mut out); }
+        if !grace.is_zero() {
+            self.drop_all(&mut out);
+        }
         out
     }
 
@@ -127,7 +183,9 @@ impl PalmGuard {
             Phase::Start | Phase::Move => self.pen_down = true,
             Phase::End | Phase::Cancel => self.pen_down = false,
         }
-        if self.pen_down { self.drop_all(&mut out); }
+        if self.pen_down {
+            self.drop_all(&mut out);
+        }
         out
     }
 
@@ -141,10 +199,16 @@ impl PalmGuard {
         let ended = matches!(o.phase, Phase::End | Phase::Cancel);
         if palm || rej.is_some() {
             // a palm stays a palm until it lifts, even if it later looks small
-            if let Some(i) = known { out.push(Out { phase: Phase::Cancel, ..self.fingers.remove(i) }); }
-            if let Some(i) = held { self.held.remove(i); }
+            if let Some(i) = known {
+                out.push(Out { phase: Phase::Cancel, ..self.fingers.remove(i) });
+            }
+            if let Some(i) = held {
+                self.held.remove(i);
+            }
             match (ended, rej) {
-                (true, Some(i)) => { self.rejected.remove(i); }
+                (true, Some(i)) => {
+                    self.rejected.remove(i);
+                }
                 (false, None) => self.rejected.push(o.id),
                 _ => {}
             }
@@ -152,13 +216,22 @@ impl PalmGuard {
         }
         match o.phase {
             Phase::Start => {
-                if self.pen_nearby(now, grace) { self.rejected.push(o.id); }
-                else if armed && !grace.is_zero() { self.held.push(Held { id: o.id, pos: o.pos, device: o.device, since: now }); }
-                else { self.fingers.push(o); out.push(o); }
+                if self.pen_nearby(now, grace) {
+                    self.rejected.push(o.id);
+                } else if armed && !grace.is_zero() {
+                    self.held.push(Held { id: o.id, pos: o.pos, device: o.device, since: now });
+                } else {
+                    self.fingers.push(o);
+                    out.push(o);
+                }
             }
             Phase::Move => {
-                if let Some(i) = known { self.fingers[i].pos = o.pos; out.push(o); }
-                else if let Some(i) = held { self.held[i].pos = o.pos; }
+                if let Some(i) = known {
+                    self.fingers[i].pos = o.pos;
+                    out.push(o);
+                } else if let Some(i) = held {
+                    self.held[i].pos = o.pos;
+                }
             }
             Phase::End | Phase::Cancel => {
                 if let Some(i) = known {
@@ -183,12 +256,15 @@ impl PalmGuard {
         let nearby = self.pen_nearby(now, grace);
         let mut keep = vec![];
         for h in std::mem::take(&mut self.held) {
-            if nearby { self.rejected.push(h.id); }
-            else if now.saturating_duration_since(h.since) >= DOWN_DELAY {
+            if nearby {
+                self.rejected.push(h.id);
+            } else if now.saturating_duration_since(h.since) >= DOWN_DELAY {
                 let o = Out { phase: Phase::Start, id: h.id, pos: h.pos, device: h.device };
                 self.fingers.push(o);
                 out.push(o);
-            } else { keep.push(h); }
+            } else {
+                keep.push(h);
+            }
         }
         self.held = keep;
         out
@@ -232,9 +308,7 @@ impl PalmGuard {
                 routed.extend(self.pen_touch(now, phase).into_iter().map(Routed::Finger));
                 routed.push(Routed::Pen { index, phase });
             } else {
-                let palm = p.tool == Tool::Palm
-                    || (m.canceled && phase != Phase::Move)
-                    || p.touch_major > palm_px;
+                let palm = p.tool == Tool::Palm || (m.canceled && phase != Phase::Move) || p.touch_major > palm_px;
                 let o = Out { phase, id: p.id, pos: p.pos, device: m.device };
                 routed.extend(self.finger(now, o, palm, armed, grace).into_iter().map(Routed::Finger));
             }
@@ -255,8 +329,12 @@ mod tests {
     use super::*;
 
     const G: Duration = Duration::from_millis(500);
-    fn ms(t0: Instant, n: u64) -> Instant { t0 + Duration::from_millis(n) }
-    fn f(phase: Phase, id: u64) -> Out { Out { phase, id, pos: [id as f64, 0.0], device: 1 } }
+    fn ms(t0: Instant, n: u64) -> Instant {
+        t0 + Duration::from_millis(n)
+    }
+    fn f(phase: Phase, id: u64) -> Out {
+        Out { phase, id, pos: [id as f64, 0.0], device: 1 }
+    }
 
     #[test]
     fn finger_passes_when_no_pen_has_been_seen() {

@@ -37,11 +37,25 @@ pub(crate) struct Spec {
 }
 
 impl Spec {
-    pub(crate) fn new(width: f32) -> Spec { Spec { width, margin: 22, radius: 18, top: None, scroll: true } }
-    pub(crate) fn margin(mut self, m: i8) -> Spec { self.margin = m; self }
-    pub(crate) fn radius(mut self, r: u8) -> Spec { self.radius = r; self }
-    pub(crate) fn top(mut self, gap: f32) -> Spec { self.top = Some(gap); self }
-    pub(crate) fn no_scroll(mut self) -> Spec { self.scroll = false; self }
+    pub(crate) fn new(width: f32) -> Spec {
+        Spec { width, margin: 22, radius: 18, top: None, scroll: true }
+    }
+    pub(crate) fn margin(mut self, m: i8) -> Spec {
+        self.margin = m;
+        self
+    }
+    pub(crate) fn radius(mut self, r: u8) -> Spec {
+        self.radius = r;
+        self
+    }
+    pub(crate) fn top(mut self, gap: f32) -> Spec {
+        self.top = Some(gap);
+        self
+    }
+    pub(crate) fn no_scroll(mut self) -> Spec {
+        self.scroll = false;
+        self
+    }
 }
 
 /// The screen, the room left in it, and whether this is a phone (which gets bottom sheets).
@@ -64,7 +78,9 @@ impl Fit {
         Fit { screen, room, phone }
     }
 
-    pub(crate) fn of(ctx: &egui::Context, st: &crate::state::St) -> Fit { Fit::new(ctx.content_rect(), st.bars, st.nav.phone) }
+    pub(crate) fn of(ctx: &egui::Context, st: &crate::state::St) -> Fit {
+        Fit::new(ctx.content_rect(), st.bars, st.nav.phone)
+    }
 
     /// Width of the content inside the frame.
     pub(crate) fn width(&self, spec: &Spec) -> f32 {
@@ -96,12 +112,20 @@ impl Fit {
 
     /// A phone's sheet is rounded at the top only.
     fn corners(&self, spec: &Spec) -> CornerRadius {
-        if self.phone { CornerRadius { nw: spec.radius, ne: spec.radius, sw: 0, se: 0 } } else { CornerRadius::same(spec.radius) }
+        if self.phone {
+            CornerRadius { nw: spec.radius, ne: spec.radius, sw: 0, se: 0 }
+        } else {
+            CornerRadius::same(spec.radius)
+        }
     }
 }
 
-fn resized_id() -> Id { Id::unique("sheet-resized") }
-fn height_id() -> Id { Id::unique("sheet-room-height") }
+fn resized_id() -> Id {
+    Id::unique("sheet-resized")
+}
+fn height_id() -> Id {
+    Id::unique("sheet-room-height")
+}
 
 /// A dialog: `body` gets the content ui and the height it may use. The frame fits in the room (centred, or on a
 /// phone a bottom sheet standing on the keyboard) and, with `Spec::scroll`, scrolls when the body is taller.
@@ -110,7 +134,10 @@ pub(crate) fn modal<R>(ctx: &egui::Context, fit: Fit, id: Id, spec: Spec, body: 
     let now = fit.room.height();
     let resized = ctx.data(|d| d.get_temp::<f32>(height_id())).is_some_and(|before| (before - now).abs() > 0.5);
     let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| { d.insert_temp(height_id(), now); d.insert_temp(resized_id(), (pass, resized)); });
+    ctx.data_mut(|d| {
+        d.insert_temp(height_id(), now);
+        d.insert_temp(resized_id(), (pass, resized));
+    });
 
     let (align, offset) = fit.anchor(&spec);
     let area = egui::Modal::default_area(id).anchor(align, offset);
@@ -123,7 +150,9 @@ pub(crate) fn modal<R>(ctx: &egui::Context, fit: Fit, id: Id, spec: Spec, body: 
         ui.set_max_height(max_h);
         ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
         ui.spacing_mut().scroll.bar_width = 5.0;
-        if fit.phone { ui.spacing_mut().interact_size.y = PHONE_ACTION; }
+        if fit.phone {
+            ui.spacing_mut().interact_size.y = PHONE_ACTION;
+        }
         if spec.scroll {
             let out = egui::ScrollArea::vertical().id_salt((id, "sheet")).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| body(ui, max_h));
             // how much of the body does not fit (a desktop-size room should never need this): tests read it
@@ -138,9 +167,13 @@ pub(crate) fn modal<R>(ctx: &egui::Context, fit: Fit, id: Id, spec: Spec, body: 
 
 /// How far the body of the dialog `id` runs over what its scroll area shows, in dp (0: it all fits). For tests.
 #[cfg(test)]
-pub(crate) fn overflow(ctx: &egui::Context, id: Id) -> Option<f32> { ctx.data(|d| d.get_temp::<f32>(overflow_id(id))) }
+pub(crate) fn overflow(ctx: &egui::Context, id: Id) -> Option<f32> {
+    ctx.data(|d| d.get_temp::<f32>(overflow_id(id)))
+}
 
-fn overflow_id(id: Id) -> Id { Id::unique(("sheet-overflow", id)) }
+fn overflow_id(id: Id) -> Id {
+    Id::unique(("sheet-overflow", id))
+}
 
 /// A small action button (a row's Restore / Delete): the 48 dp one on a phone.
 pub(crate) fn action(ui: &mut egui::Ui, fit: &Fit, label: impl Into<egui::WidgetText>) -> Response {
@@ -169,7 +202,9 @@ impl Reveal for Response {
 mod tests {
     use super::*;
 
-    fn screen(w: f32, h: f32) -> Rect { Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(w, h)) }
+    fn screen(w: f32, h: f32) -> Rect {
+        Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(w, h))
+    }
 
     #[test]
     fn the_room_is_the_screen_without_bars_and_keyboard() {
@@ -190,9 +225,12 @@ mod tests {
     #[test]
     fn a_dialog_never_outgrows_the_room_it_is_in() {
         for (w, h, bars, phone) in [
-            (411.0, 891.0, [24.0, 0.0, 0.0, 0.0], true), (411.0, 891.0, [24.0, 330.0, 0.0, 0.0], true),
-            (891.0, 411.0, [0.0, 210.0, 0.0, 0.0], true), (800.0, 1280.0, [24.0, 420.0, 0.0, 0.0], false),
-            (1280.0, 800.0, [24.0, 330.0, 0.0, 0.0], false), (1280.0, 800.0, [0.0; 4], false),
+            (411.0, 891.0, [24.0, 0.0, 0.0, 0.0], true),
+            (411.0, 891.0, [24.0, 330.0, 0.0, 0.0], true),
+            (891.0, 411.0, [0.0, 210.0, 0.0, 0.0], true),
+            (800.0, 1280.0, [24.0, 420.0, 0.0, 0.0], false),
+            (1280.0, 800.0, [24.0, 330.0, 0.0, 0.0], false),
+            (1280.0, 800.0, [0.0; 4], false),
         ] {
             let f = Fit::new(screen(w, h), bars, phone);
             for spec in [Spec::new(780.0), Spec::new(440.0).margin(12).radius(16), Spec::new(520.0).top(40.0)] {

@@ -7,13 +7,22 @@ impl NotesApp {
         loop {
             let stack = if redo { &mut self.st.redo } else { &mut self.st.undo };
             let popped = stack.iter().rposition(|(id, _)| *id == here).map(|i| stack.remove(i));
-            let Some((id, mut old)) = popped else { self.st.say(if redo { "Nothing to redo." } else { "Nothing to undo." }); return false };
+            let Some((id, mut old)) = popped else {
+                self.st.say(if redo { "Nothing to redo." } else { "Nothing to undo." });
+                return false;
+            };
             let Some(p) = self.find_page(id) else { return false };
-            if same_page(p, &old) { continue; }
+            if same_page(p, &old) {
+                continue;
+            }
             old.title = p.title.clone();
             old.level = p.level;
             let cur = std::mem::replace(p, old);
-            if redo { self.st.undo.push((id, cur)) } else { self.st.redo.push((id, cur)) }
+            if redo {
+                self.st.undo.push((id, cur))
+            } else {
+                self.st.redo.push((id, cur))
+            }
             self.st.dirty = true;
             self.st.cache.derived_dirty = true;
             self.st.canvas.selected.clear();
@@ -42,7 +51,15 @@ mod undo_tests {
         app.st.snap(&before);
         assert_eq!(app.st.undo.len(), 1);
         let snap = app.page().clone();
-        app.page().strokes.push(Stroke { id: 1, points: vec![[0.0, 0.0, 1.0]], color: [0, 0, 0, 255], width: 2.0, highlighter: false, pen: PenKind::Ballpoint, t: 0.0 });
+        app.page().strokes.push(Stroke {
+            id: 1,
+            points: vec![[0.0, 0.0, 1.0]],
+            color: [0, 0, 0, 255],
+            width: 2.0,
+            highlighter: false,
+            pen: PenKind::Ballpoint,
+            t: 0.0,
+        });
         app.st.snap(&snap);
         let pid = app.page().id;
         assert!(app.attach_recording(pid, Recording { id: 9, file: "9.wav".into(), start: 0.0, secs: 1.0 }));

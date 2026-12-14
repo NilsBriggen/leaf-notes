@@ -50,7 +50,9 @@ pub fn push(i: Insets) -> bool {
     changed
 }
 
-pub fn current() -> Option<Insets> { CURRENT.lock().ok().and_then(|c| *c) }
+pub fn current() -> Option<Insets> {
+    CURRENT.lock().ok().and_then(|c| *c)
+}
 
 #[cfg(test)]
 mod tests {

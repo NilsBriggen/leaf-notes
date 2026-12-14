@@ -42,14 +42,7 @@ struct RemoteManifest {
 pub enum Outcome {
     /// Done: `store` is now on both sides. Commit `base` once `store` is saved on this device.
     /// `changed`: `store` differs from the notes this round started with (worked out here, off the window's thread).
-    Synced {
-        store: Store,
-        up: usize,
-        down: usize,
-        base: PendingBase,
-        problem: Option<String>,
-        changed: bool,
-    },
+    Synced { store: Store, up: usize, down: usize, base: PendingBase, problem: Option<String>, changed: bool },
     /// First sync here and both sides have notes: ask the person how to join (pages in the shared copy).
     AskFirst { pages: usize },
 }
@@ -79,7 +72,6 @@ fn page_stub(p: &Page) -> Page {
         recordings: vec![],
     }
 }
-
 
 type PagePayloads = HashMap<u64, (String, Vec<u8>)>;
 
@@ -119,23 +111,9 @@ struct SharedState {
 
 /// Reassemble a full `Store` from a v2 `RemoteManifest`, reusing unchanged pages from `base` and
 /// downloading only the pages whose hash changed.
-fn hydrate_v2(
-    remote: &dyn Remote,
-    manifest: RemoteManifest,
-    base: Option<&Base>,
-    tag: String,
-) -> Result<SharedState, String> {
+fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>, tag: String) -> Result<SharedState, String> {
     let base_pages: HashMap<u64, &Page> = base
-        .map(|b| {
-            b.store
-                .notebooks
-                .iter()
-                .flat_map(|n| &n.sections)
-                .flat_map(|s| &s.pages)
-                .filter(|p| p.kind != PageKind::Locked)
-                .map(|p| (p.id, p))
-                .collect()
-        })
+        .map(|b| b.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).filter(|p| p.kind != PageKind::Locked).map(|p| (p.id, p)).collect())
         .unwrap_or_default();
     let base_hashes = base.map(|b| &b.page_hashes);
     let mut store = manifest.library;
@@ -149,35 +127,22 @@ fn hydrate_v2(
                     continue;
                 }
                 let remote_h = manifest.page_hashes.get(&p.id);
-                if let (Some(rh), Some(bh), Some(bp)) = (
-                    remote_h,
-                    base_hashes.and_then(|m| m.get(&p.id)),
-                    base_pages.get(&p.id),
-                ) {
+                if let (Some(rh), Some(bh), Some(bp)) = (remote_h, base_hashes.and_then(|m| m.get(&p.id)), base_pages.get(&p.id)) {
                     if rh == bh {
                         *p = (*bp).clone();
                         continue;
                     }
                 }
-                let bytes = remote.get_page(p.id)?.ok_or_else(|| {
-                    crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.")
-                        .to_string()
-                })?;
-                let loaded: Page = serde_json::from_slice(&bytes).map_err(|e| {
-                    tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e)
-                })?;
+                let bytes = remote
+                    .get_page(p.id)?
+                    .ok_or_else(|| crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string())?;
+                let loaded: Page =
+                    serde_json::from_slice(&bytes).map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))?;
                 *p = loaded;
             }
         }
     }
-    Ok(SharedState {
-        store,
-        files: manifest.files,
-        page_hashes: manifest.page_hashes,
-        legacy_locked: manifest.legacy_locked,
-        tag: Some(tag),
-        from_v1: false,
-    })
+    Ok(SharedState { store, files: manifest.files, page_hashes: manifest.page_hashes, legacy_locked: manifest.legacy_locked, tag: Some(tag), from_v1: false })
 }
 
 /// One sync round. `home` is this device's data folder. `quick` uses short timeouts (when closing the app).
@@ -185,10 +150,7 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
     let remote = connect(s, quick)?;
     // closing the app: the files get about 10 s in all, the rest go next time
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let base: Option<Base> = std::fs::read(home.join(BASE_FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Base>(&b).ok())
-        .filter(|b| b.target == s.target());
+    let base: Option<Base> = std::fs::read(home.join(BASE_FILE)).ok().and_then(|b| serde_json::from_slice::<Base>(&b).ok()).filter(|b| b.target == s.target());
     let files = home.join("files");
     // files that wouldn't go up or down this round: tried once, reported, and the notes still sync
     let mut failed: Vec<(String, String)> = vec![];
@@ -240,17 +202,11 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             (None, _, _) => local.clone(),
             (Some(sh), _, Some(First::UseShared)) => sh.store.clone(),
             (Some(sh), Some(b), _) => merge(&b.store, local, &sh.store)?,
-            (Some(sh), None, Some(First::Merge)) => merge(
-                &Store { notebooks: vec![], trash: vec![], study: HashMap::new() },
-                local,
-                &sh.store,
-            )?,
+            (Some(sh), None, Some(First::Merge)) => merge(&Store { notebooks: vec![], trash: vec![], study: HashMap::new() }, local, &sh.store)?,
             (Some(sh), None, None) => {
                 // the untouched sample notebook isn't "this device's notes": the synced ones simply replace it
                 if has_notes(local) && !untouched_sample(local) {
-                    return Ok(Outcome::AskFirst {
-                        pages: sh.store.notebooks.iter().flat_map(|n| &n.sections).map(|s| s.pages.len()).sum(),
-                    });
+                    return Ok(Outcome::AskFirst { pages: sh.store.notebooks.iter().flat_map(|n| &n.sections).map(|s| s.pages.len()).sum() });
                 }
                 sh.store.clone()
             }
@@ -273,9 +229,7 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             if have_set.contains(&f) || failed.iter().any(|(n, _)| *n == f) {
                 continue;
             }
-            if s.max_recording_mb > 0
-                && f.ends_with(".wav")
-                && std::fs::metadata(files.join(&f)).is_ok_and(|m| m.len() > s.max_recording_mb as u64 * 1_000_000)
+            if s.max_recording_mb > 0 && f.ends_with(".wav") && std::fs::metadata(files.join(&f)).is_ok_and(|m| m.len() > s.max_recording_mb as u64 * 1_000_000)
             {
                 continue;
             }
@@ -354,13 +308,8 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
                 remote.put_page(id, bytes)?;
                 sent_pages.insert(id, h.clone());
             }
-            let manifest = RemoteManifest {
-                format: FORMAT,
-                library,
-                page_hashes: merged_page_hashes.clone(),
-                files: have.clone(),
-                legacy_locked: merged_legacy_locked,
-            };
+            let manifest =
+                RemoteManifest { format: FORMAT, library, page_hashes: merged_page_hashes.clone(), files: have.clone(), legacy_locked: merged_legacy_locked };
             let bytes = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
             let expect = shared.as_ref().and_then(|sh| sh.tag.as_deref());
             match remote.put_library(&bytes, expect)? {
@@ -392,60 +341,39 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             store: merged.clone(),
         })
         .map_err(|e| e.to_string())?;
-        let problem = failed
-            .first()
-            .map(|(f, e)| tf!("{n} file(s) couldn't be synced this time (first: {f}: {e}).", n = failed.len(), f = f, e = e));
+        let problem = failed.first().map(|(f, e)| tf!("{n} file(s) couldn't be synced this time (first: {f}: {e}).", n = failed.len(), f = f, e = e));
         let changed = canon(&merged) != canon(local);
-        return Ok(Outcome::Synced {
-            store: merged,
-            up,
-            down,
-            base: PendingBase(b),
-            problem,
-            changed,
-        });
+        return Ok(Outcome::Synced { store: merged, up, down, base: PendingBase(b), problem, changed });
     }
     Err(crate::tr("Another device kept syncing at the same moment — trying again shortly.").into())
 }
 
 fn parse_manifest_v2(bytes: &[u8]) -> Result<RemoteManifest, String> {
-    let v: Value = serde_json::from_slice(bytes).map_err(|_| {
-        crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string()
-    })?;
+    let v: Value = serde_json::from_slice(bytes)
+        .map_err(|_| crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string())?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
         return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
     }
-    serde_json::from_value::<RemoteManifest>(v)
-        .map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))
+    serde_json::from_value::<RemoteManifest>(v).map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))
 }
 
 fn parse_shared_v1(bytes: &[u8]) -> Result<(Store, Vec<String>), String> {
-    let v: Value = serde_json::from_slice(bytes).map_err(|_| {
-        crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string()
-    })?;
+    let v: Value = serde_json::from_slice(bytes)
+        .map_err(|_| crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string())?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
         return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
     }
     let store: Store = serde_json::from_value(v.get("store").cloned().unwrap_or(Value::Null))
         .map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))?;
-    let files = v
-        .get("files")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect())
-        .unwrap_or_default();
+    let files = v.get("files").and_then(Value::as_array).map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default();
     Ok((store, files))
 }
 
 /// Still exactly the sample notebook a new install starts with.
 fn untouched_sample(s: &Store) -> bool {
     let texts = |s: &Store| {
-        let mut v: Vec<String> = s
-            .notebooks
-            .iter()
-            .flat_map(|n| &n.sections)
-            .flat_map(|x| &x.pages)
-            .map(|p| format!("{}\n{}", p.plain_text(), p.strokes.len()))
-            .collect();
+        let mut v: Vec<String> =
+            s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|x| &x.pages).map(|p| format!("{}\n{}", p.plain_text(), p.strokes.len())).collect();
         v.sort();
         v
     };

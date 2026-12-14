@@ -3,9 +3,13 @@ use crate::*;
 
 impl NotesApp {
     pub(crate) fn new_deck(&mut self, title: &str, cards: Vec<(String, String)>) {
-        if !self.section_open_for_writing() { return; }
+        if !self.section_open_for_writing() {
+            return;
+        }
         let mut p = deck_page(title);
-        if !cards.is_empty() { p.cards = cards.iter().map(|(f, b)| DeckCard::new(f, b)).collect(); }
+        if !cards.is_empty() {
+            p.cards = cards.iter().map(|(f, b)| DeckCard::new(f, b)).collect();
+        }
         let first = p.cards[0].id;
         let sec = self.section();
         sec.pages.push(p);
@@ -26,7 +30,11 @@ impl NotesApp {
         let name = deck_name(&title);
         if let Some(d) = self.section().pages.iter_mut().find(|p| p.kind == PageKind::Deck && p.title == name) {
             let (before, snap) = (d.cards.len(), d.clone());
-            for (f, b) in cards { if !d.cards.iter().any(|c| c.front.trim() == f.trim()) { d.cards.push(DeckCard::new(&f, &b)); } }
+            for (f, b) in cards {
+                if !d.cards.iter().any(|c| c.front.trim() == f.trim()) {
+                    d.cards.push(DeckCard::new(&f, &b));
+                }
+            }
             let n = d.cards.len() - before;
             self.st.snap(&snap);
             self.st.say(tf!("Added {n} new card(s) to “{deck}”.", n = n, deck = name));
@@ -38,12 +46,23 @@ impl NotesApp {
     }
 
     pub(crate) fn add_card(&mut self, front: String, back: String) {
-        let title = { let t = self.page().title.clone(); if t.trim().is_empty() { tr("Untitled page").to_string() } else { t } };
+        let title = {
+            let t = self.page().title.clone();
+            if t.trim().is_empty() {
+                tr("Untitled page").to_string()
+            } else {
+                t
+            }
+        };
         let name = deck_name(&title);
         let sealed = self.section().sealed();
         let found = self.section().pages.iter_mut().find(|p| p.kind == PageKind::Deck && p.title == name);
         match found {
-            Some(d) => { let snap = d.clone(); d.cards.push(DeckCard::new(&front, &back)); self.st.snap(&snap); }
+            Some(d) => {
+                let snap = d.clone();
+                d.cards.push(DeckCard::new(&front, &back));
+                self.st.snap(&snap);
+            }
             None if !sealed => {
                 let (pg, sec) = (self.pg, self.section());
                 let deck = Page { kind: PageKind::Deck, cards: vec![DeckCard::new(&front, &back)], ..Page::new(&name) };
@@ -60,7 +79,10 @@ impl NotesApp {
         let page = self.page();
         let title = if page.title.trim().is_empty() { "Untitled page".to_string() } else { page.title.clone() };
         let text = page.plain_text();
-        if text.split_whitespace().count() < 8 { self.st.say("Write a few notes on this page first."); return; }
+        if text.split_whitespace().count() < 8 {
+            self.st.say("Write a few notes on this page first.");
+            return;
+        }
         self.st.say("Writing flashcards…");
         self.start_ai_job(
             AiJobKind::Cards { title },

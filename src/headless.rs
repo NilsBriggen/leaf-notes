@@ -15,10 +15,19 @@ type Tex = (usize, usize, Vec<Color32>);
 /// `--toolbar [TAB]` draws with the toolbar unfolded (touch layouts start with it folded away; TAB is home, insert,
 /// draw, ai, study or view) and `--sheet` also opens the phone's "More" sheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ShotOpts { pub size: egui::Vec2, pub ppp: f32, pub touch: bool, pub headless: bool, pub toolbar: Option<usize>, pub sheet: bool }
+pub struct ShotOpts {
+    pub size: egui::Vec2,
+    pub ppp: f32,
+    pub touch: bool,
+    pub headless: bool,
+    pub toolbar: Option<usize>,
+    pub sheet: bool,
+}
 
 impl Default for ShotOpts {
-    fn default() -> Self { ShotOpts { size: egui::vec2(1280.0, 800.0), ppp: 1.5, touch: false, headless: false, toolbar: None, sheet: false } }
+    fn default() -> Self {
+        ShotOpts { size: egui::vec2(1280.0, 800.0), ppp: 1.5, touch: false, headless: false, toolbar: None, sheet: false }
+    }
 }
 
 impl ShotOpts {
@@ -39,19 +48,39 @@ impl ShotOpts {
             });
             o.headless = true;
         }
-        if args.iter().any(|a| a == "--sheet") { o.sheet = true; o.toolbar.get_or_insert(0); o.headless = true; }
+        if args.iter().any(|a| a == "--sheet") {
+            o.sheet = true;
+            o.toolbar.get_or_insert(0);
+            o.headless = true;
+        }
         if let Some(v) = value("--size")? {
             let (w, h) = v.split_once(['x', 'X']).ok_or_else(|| format!("--size wants WIDTHxHEIGHT (like 411x891), not {v:?}"))?;
-            let dim = |s: &str| s.trim().parse::<f32>().ok().filter(|n| n.is_finite() && (100.0..=8192.0).contains(n)).ok_or_else(|| format!("--size {v:?}: {s:?} is not a size between 100 and 8192"));
+            let dim = |s: &str| {
+                s.trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|n| n.is_finite() && (100.0..=8192.0).contains(n))
+                    .ok_or_else(|| format!("--size {v:?}: {s:?} is not a size between 100 and 8192"))
+            };
             o.size = egui::vec2(dim(w)?, dim(h)?);
             o.headless = true;
         }
         if let Some(v) = value("--ppp")? {
-            o.ppp = v.trim().parse::<f32>().ok().filter(|n| n.is_finite() && (0.5..=8.0).contains(n)).ok_or_else(|| format!("--ppp {v:?} is not a number between 0.5 and 8"))?;
+            o.ppp = v
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|n| n.is_finite() && (0.5..=8.0).contains(n))
+                .ok_or_else(|| format!("--ppp {v:?} is not a number between 0.5 and 8"))?;
             o.headless = true;
         }
-        if args.iter().any(|a| a == "--touch") { o.touch = true; o.headless = true; }
-        if args.iter().any(|a| a == "--headless") { o.headless = true; }
+        if args.iter().any(|a| a == "--touch") {
+            o.touch = true;
+            o.headless = true;
+        }
+        if args.iter().any(|a| a == "--headless") {
+            o.headless = true;
+        }
         Ok(o)
     }
 }
@@ -64,7 +93,9 @@ pub fn screenshot(path: &Path, frames: usize, opts: &ShotOpts) -> Result<(), Str
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut app = crate::NotesApp::new(&cc, Some(path.to_path_buf()));
-    if opts.touch { app.st.canvas.input = crate::Input::Finger; }
+    if opts.touch {
+        app.st.canvas.input = crate::Input::Finger;
+    }
     let mut frame = eframe::Frame::_new_kittest();
     let mut textures: HashMap<TextureId, Tex> = HashMap::new();
     let mut last = (vec![], ppp);
@@ -74,7 +105,9 @@ pub fn screenshot(path: &Path, frames: usize, opts: &ShotOpts) -> Result<(), Str
                 app.st.tab = [crate::Tab::Home, crate::Tab::Insert, crate::Tab::Draw, crate::Tab::Ai, crate::Tab::Study, crate::Tab::View][t];
                 app.st.p.ribbon_open = true;
                 app.st.nav.ribbon_sheet = opts.sheet;
-                if app.st.tab == crate::Tab::Draw { app.st.canvas.tool = crate::Tool::Pen; }
+                if app.st.tab == crate::Tab::Draw {
+                    app.st.canvas.tool = crate::Tool::Pen;
+                }
             }
         }
         let mut raw = egui::RawInput {
@@ -86,18 +119,28 @@ pub fn screenshot(path: &Path, frames: usize, opts: &ShotOpts) -> Result<(), Str
         };
         raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
         let mut out = ctx.run_ui(raw, |ui| app.ui(ui, &mut frame));
-        for (id, deltas) in &out.textures_delta.set { for d in deltas { apply(&mut textures, *id, d); } }
+        for (id, deltas) in &out.textures_delta.set {
+            for d in deltas {
+                apply(&mut textures, *id, d);
+            }
+        }
         last = (ctx.tessellate(out.shapes, out.pixels_per_point), out.pixels_per_point);
-        for id in &out.textures_delta.free { textures.remove(id); }
+        for id in &out.textures_delta.free {
+            textures.remove(id);
+        }
         out.textures_delta.clear();
     }
     let (prims, ppp) = last;
     let (w, h) = ((size.x * ppp).round() as usize, (size.y * ppp).round() as usize);
     let bg = app.clear_color(&ctx.global_style().visuals);
     let mut px = vec![bg; w * h];
-    for p in &prims { paint(&mut px, w, h, ppp, p, &textures); }
+    for p in &prims {
+        paint(&mut px, w, h, ppp, p, &textures);
+    }
     let bytes: Vec<u8> = px.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([255])).collect();
-    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
     image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())
 }
 
@@ -105,11 +148,15 @@ fn apply(textures: &mut HashMap<TextureId, Tex>, id: TextureId, delta: &epaint::
     let epaint::ImageData::Color(img) = &delta.image;
     let [dw, dh] = img.size;
     match delta.pos {
-        None => { textures.insert(id, (dw, dh, img.pixels.clone())); }
+        None => {
+            textures.insert(id, (dw, dh, img.pixels.clone()));
+        }
         Some([x0, y0]) => {
             let Some((tw, th, pixels)) = textures.get_mut(&id) else { return };
             for y in 0..dh.min(th.saturating_sub(y0)) {
-                for x in 0..dw.min(tw.saturating_sub(x0)) { pixels[(y0 + y) * *tw + x0 + x] = img.pixels[y * dw + x]; }
+                for x in 0..dw.min(tw.saturating_sub(x0)) {
+                    pixels[(y0 + y) * *tw + x0 + x] = img.pixels[y * dw + x];
+                }
             }
         }
     }
@@ -140,7 +187,9 @@ fn paint(px: &mut [[f32; 4]], w: usize, h: usize, ppp: f32, p: &epaint::ClippedP
         let v = [t[0], t[1], t[2]].map(|i| &mesh.vertices[i as usize]);
         let q = v.map(|v| [v.pos.x * ppp, v.pos.y * ppp]);
         let area = edge(q[0], q[1], q[2]);
-        if area.abs() < 1e-6 { continue; }
+        if area.abs() < 1e-6 {
+            continue;
+        }
         let col = v.map(|v| [v.color.r(), v.color.g(), v.color.b(), v.color.a()].map(|c| c as f32 / 255.0));
         let x0 = q.iter().map(|p| p[0]).fold(f32::MAX, f32::min).floor().max(cx0 as f32) as usize;
         let x1 = (q.iter().map(|p| p[0]).fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(cx1);
@@ -151,15 +200,21 @@ fn paint(px: &mut [[f32; 4]], w: usize, h: usize, ppp: f32, p: &epaint::ClippedP
                 let c = [x as f32 + 0.5, y as f32 + 0.5];
                 let (b0, b1) = (edge(q[1], q[2], c) / area, edge(q[2], q[0], c) / area);
                 let b2 = 1.0 - b0 - b1;
-                if b0 < 0.0 || b1 < 0.0 || b2 < 0.0 { continue; }
+                if b0 < 0.0 || b1 < 0.0 || b2 < 0.0 {
+                    continue;
+                }
                 let mut src: [f32; 4] = std::array::from_fn(|i| col[0][i] * b0 + col[1][i] * b1 + col[2][i] * b2);
                 if let Some(tex) = tex {
                     let (u, vv) = (v[0].uv.x * b0 + v[1].uv.x * b1 + v[2].uv.x * b2, v[0].uv.y * b0 + v[1].uv.y * b1 + v[2].uv.y * b2);
                     let s = sample(tex, u, vv);
-                    for i in 0..4 { src[i] *= s[i]; }
+                    for i in 0..4 {
+                        src[i] *= s[i];
+                    }
                 }
                 let d = &mut px[y * w + x];
-                for i in 0..4 { d[i] = src[i] + d[i] * (1.0 - src[3]); }
+                for i in 0..4 {
+                    d[i] = src[i] + d[i] * (1.0 - src[3]);
+                }
             }
         }
     }
@@ -173,15 +228,26 @@ mod clickthrough {
     use std::collections::HashMap;
 
     struct Harness {
-        ctx: egui::Context, app: crate::NotesApp, frame: eframe::Frame, t: f64, nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>, controls: HashMap<accesskit::NodeId, (accesskit::Role, String, egui::Rect)>,
-        parent: HashMap<accesskit::NodeId, accesskit::NodeId>, all: HashMap<accesskit::NodeId, (accesskit::Role, String)>, clickable: std::collections::HashSet<accesskit::NodeId>,
-        size: egui::Vec2, touch: bool, pixels: Option<(HashMap<egui::TextureId, super::Tex>, Vec<egui::epaint::ClippedPrimitive>, f32)>,
+        ctx: egui::Context,
+        app: crate::NotesApp,
+        frame: eframe::Frame,
+        t: f64,
+        nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>,
+        controls: HashMap<accesskit::NodeId, (accesskit::Role, String, egui::Rect)>,
+        parent: HashMap<accesskit::NodeId, accesskit::NodeId>,
+        all: HashMap<accesskit::NodeId, (accesskit::Role, String)>,
+        clickable: std::collections::HashSet<accesskit::NodeId>,
+        size: egui::Vec2,
+        touch: bool,
+        pixels: Option<(HashMap<egui::TextureId, super::Tex>, Vec<egui::epaint::ClippedPrimitive>, f32)>,
         /// What the plain text labels on screen say (egui keeps their text in the node's value, not its label).
         texts: HashMap<accesskit::NodeId, String>,
     }
 
     impl Harness {
-        fn new() -> Harness { Harness::sized(egui::vec2(1280.0, 800.0), None, false) }
+        fn new() -> Harness {
+            Harness::sized(egui::vec2(1280.0, 800.0), None, false)
+        }
         fn sized(size: egui::Vec2, ppp: Option<f32>, touch: bool) -> Harness {
             crate::i18n::set("en");
             // layout numbers must not depend on which fonts the machine has
@@ -189,8 +255,24 @@ mod clickthrough {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let app = crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), Some(std::env::temp_dir().join("ln-click.png")));
-            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), controls: HashMap::new(), parent: HashMap::new(), all: HashMap::new(), clickable: Default::default(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)), texts: HashMap::new() };
-            if touch { h.app.st.canvas.input = crate::Input::Finger; }
+            let mut h = Harness {
+                ctx,
+                app,
+                frame: eframe::Frame::_new_kittest(),
+                t: 0.0,
+                nodes: HashMap::new(),
+                controls: HashMap::new(),
+                parent: HashMap::new(),
+                all: HashMap::new(),
+                clickable: Default::default(),
+                size,
+                touch,
+                pixels: ppp.map(|p| (HashMap::new(), vec![], p)),
+                texts: HashMap::new(),
+            };
+            if touch {
+                h.app.st.canvas.input = crate::Input::Finger;
+            }
             h.run(vec![]);
             h.run(vec![]);
             h
@@ -198,15 +280,29 @@ mod clickthrough {
         fn run(&mut self, events: Vec<egui::Event>) {
             use eframe::App;
             self.t += 1.0 / 60.0;
-            let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)), time: Some(self.t), events, focused: true, ..Default::default() };
-            if let Some((_, _, ppp)) = &self.pixels { raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(*ppp); }
+            let mut raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                time: Some(self.t),
+                events,
+                focused: true,
+                ..Default::default()
+            };
+            if let Some((_, _, ppp)) = &self.pixels {
+                raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(*ppp);
+            }
             self.app.raw_input_hook(&self.ctx, &mut raw);
             let mut out = self.ctx.run_ui(raw, |ui| self.app.ui(ui, &mut self.frame));
             if let Some((tex, prims, ppp)) = &mut self.pixels {
-                for (id, deltas) in &out.textures_delta.set { for d in deltas { super::apply(tex, *id, d); } }
+                for (id, deltas) in &out.textures_delta.set {
+                    for d in deltas {
+                        super::apply(tex, *id, d);
+                    }
+                }
                 *prims = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
                 *ppp = out.pixels_per_point;
-                for id in &out.textures_delta.free { tex.remove(id); }
+                for id in &out.textures_delta.free {
+                    tex.remove(id);
+                }
             }
             out.textures_delta.clear();
             if let Some(u) = out.platform_output.accesskit_update {
@@ -214,34 +310,61 @@ mod clickthrough {
                 self.controls.clear();
                 self.texts.clear();
                 for (id, node) in u.nodes {
-                    if node.role() == accesskit::Role::Label { if let Some(v) = node.value() { self.texts.insert(id, v.to_string()); } }
-                    for c in node.children() { self.parent.insert(*c, id); }
-                    if node.supports_action(accesskit::Action::Click) { self.clickable.insert(id); } else { self.clickable.remove(&id); }
+                    if node.role() == accesskit::Role::Label {
+                        if let Some(v) = node.value() {
+                            self.texts.insert(id, v.to_string());
+                        }
+                    }
+                    for c in node.children() {
+                        self.parent.insert(*c, id);
+                    }
+                    if node.supports_action(accesskit::Action::Click) {
+                        self.clickable.insert(id);
+                    } else {
+                        self.clickable.remove(&id);
+                    }
                     self.all.insert(id, (node.role(), node.label().unwrap_or_default().to_string()));
                     if let Some(b) = node.bounds() {
                         let r = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
-                        if !node.is_hidden() { self.controls.insert(id, (node.role(), node.label().unwrap_or_default().to_string(), r)); }
+                        if !node.is_hidden() {
+                            self.controls.insert(id, (node.role(), node.label().unwrap_or_default().to_string(), r));
+                        }
                     }
                     if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
-                        self.nodes.insert(id, (label.to_string(), egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))));
-                    } else { self.nodes.remove(&id); }
+                        self.nodes.insert(
+                            id,
+                            (label.to_string(), egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))),
+                        );
+                    } else {
+                        self.nodes.remove(&id);
+                    }
                 }
             }
         }
         fn click(&mut self, label: &str) {
-            if !self.try_click(label) { panic!("no control named {label:?}; there are: {:?}", self.nodes.values().map(|v| &v.0).collect::<Vec<_>>()); }
+            if !self.try_click(label) {
+                panic!("no control named {label:?}; there are: {:?}", self.nodes.values().map(|v| &v.0).collect::<Vec<_>>());
+            }
         }
         fn try_click(&mut self, label: &str) -> bool {
             let names = [label, crate::tr(label)];
             let top_left = |a: &egui::Rect, b: &egui::Rect| (a.top(), a.left()).partial_cmp(&(b.top(), b.left())).unwrap();
             let exact = self.nodes.values().filter(|(l, _)| names.contains(&l.as_str())).map(|(_, r)| *r).min_by(top_left);
-            let Some(rect) = exact.or_else(|| self.nodes.values().filter(|(l, _)| names.iter().any(|n| l.starts_with(n))).map(|(_, r)| *r).min_by(top_left)) else { return false };
+            let Some(rect) = exact.or_else(|| self.nodes.values().filter(|(l, _)| names.iter().any(|n| l.starts_with(n))).map(|(_, r)| *r).min_by(top_left))
+            else {
+                return false;
+            };
             let p = rect.center();
             let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
             let touch = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: p, force: None };
             self.run(vec![egui::Event::PointerMoved(p)]);
-            if self.touch { self.run(vec![touch(egui::TouchPhase::Start), button(true)]); self.run(vec![touch(egui::TouchPhase::End), button(false)]); }
-            else { self.run(vec![button(true)]); self.run(vec![button(false)]); }
+            if self.touch {
+                self.run(vec![touch(egui::TouchPhase::Start), button(true)]);
+                self.run(vec![touch(egui::TouchPhase::End), button(false)]);
+            } else {
+                self.run(vec![button(true)]);
+                self.run(vec![button(false)]);
+            }
             self.run(vec![]);
             true
         }
@@ -250,8 +373,11 @@ mod clickthrough {
             let Some((tex, prims, ppp)) = &self.pixels else { return };
             let (w, h) = ((self.size.x * ppp).round() as usize, (self.size.y * ppp).round() as usize);
             let mut px = vec![self.app.clear_color(&self.ctx.global_style().visuals); w * h];
-            for p in prims { super::paint(&mut px, w, h, *ppp, p, tex); }
-            let bytes: Vec<u8> = px.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([255])).collect();
+            for p in prims {
+                super::paint(&mut px, w, h, *ppp, p, tex);
+            }
+            let bytes: Vec<u8> =
+                px.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([255])).collect();
             image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).unwrap();
         }
     }
@@ -281,7 +407,11 @@ mod clickthrough {
         h.click("?");
         h.click("Show the welcome tour");
         h.run(vec![]);
-        for _ in 0..10 { if h.nodes.values().any(|(l, _)| l == "Next") { h.click("Next"); } }
+        for _ in 0..10 {
+            if h.nodes.values().any(|(l, _)| l == "Next") {
+                h.click("Next");
+            }
+        }
         assert!(!h.nodes.values().any(|(l, _)| l == "Start with an empty notebook"), "only offered on the first start");
         h.click("Done");
         assert!(!h.app.st.modals.has_tour() && h.app.store.notebooks.len() == before);
@@ -335,7 +465,9 @@ mod clickthrough {
         key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
         let b = block(&h);
         assert_eq!(b.pos[1], y, "undo puts it back");
-        if typed { assert!(matches!(&b.kind, crate::model::Kind::Checklist { items } if items.iter().any(|i| i.1.contains("milk"))), "and keeps what was typed"); }
+        if typed {
+            assert!(matches!(&b.kind, crate::model::Kind::Checklist { items } if items.iter().any(|i| i.1.contains("milk"))), "and keeps what was typed");
+        }
         assert!(typed, "the harness typed into the checklist");
     }
 
@@ -345,14 +477,21 @@ mod clickthrough {
         for touch in [false, true] {
             let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, touch);
             h.app.st.p.ribbon_open = true; // touch screens start with it folded away
-            for _ in 0..3 { h.run(vec![]); }
+            for _ in 0..3 {
+                h.run(vec![]);
+            }
             // (the harness keeps a node it has seen at the old place while the toolbar was folded: the lowest is the live one)
             let top = |h: &Harness| h.nodes.values().filter(|(l, _)| l == "+ Page").map(|(_, r)| r.top()).reduce(f32::max).expect("the page list's + Page");
             let home = top(&h);
-            for tab in ["Insert", "AI", "Study ·", "View", "Draw"] { h.click(tab); assert_eq!(top(&h), home, "the {tab} tab (touch: {touch})"); }
+            for tab in ["Insert", "AI", "Study ·", "View", "Draw"] {
+                h.click(tab);
+                assert_eq!(top(&h), home, "the {tab} tab (touch: {touch})");
+            }
             for tool in [crate::Tool::Pen, crate::Tool::Eraser, crate::Tool::Highlighter, crate::Tool::Lasso, crate::Tool::Type] {
                 h.app.st.canvas.tool = tool;
-                for _ in 0..6 { h.run(vec![]); }
+                for _ in 0..6 {
+                    h.run(vec![]);
+                }
                 assert_eq!(top(&h), home, "with {tool:?} in hand (touch: {touch})");
             }
             (h.app.st.p.pressure, h.app.st.canvas.force, h.app.st.canvas.tool) = (true, Some(0.5), crate::Tool::Pen);
@@ -366,7 +505,9 @@ mod clickthrough {
         egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos: egui::pos2(x, y), force: None }
     }
 
-    fn page_blocks(h: &Harness) -> usize { h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.len() }
+    fn page_blocks(h: &Harness) -> usize {
+        h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.len()
+    }
 
     /// Adds a checklist block (one undo step) and leaves nothing being edited.
     fn insert_block(h: &mut Harness) {
@@ -383,9 +524,15 @@ mod clickthrough {
         use egui::TouchPhase::{End, Start};
         for (i, (x, y)) in pts.iter().enumerate() {
             h.run(vec![touch(i as u64 + 1, *x, *y, Start)]);
-            if i + 1 < pts.len() { for _ in 1..gap { h.run(vec![]); } }
+            if i + 1 < pts.len() {
+                for _ in 1..gap {
+                    h.run(vec![]);
+                }
+            }
         }
-        for _ in 0..hold { h.run(vec![]); }
+        for _ in 0..hold {
+            h.run(vec![]);
+        }
         h.run(pts.iter().enumerate().map(|(i, (x, y))| touch(i as u64 + 1, *x, *y, End)).collect());
         h.run(vec![]);
     }
@@ -403,7 +550,9 @@ mod clickthrough {
         tap(&mut h, &two, 1, 2);
         assert_eq!(page_blocks(&h), before, "a quick two-finger tap on the page undoes");
         assert!(h.app.st.canvas.tap_undone.is_some(), "the toast offers Redo");
-        for _ in 0..16 { h.run(vec![]); }
+        for _ in 0..16 {
+            h.run(vec![]);
+        }
         h.click("↷ Redo");
         assert_eq!(page_blocks(&h), before + 1, "the Redo button on the toast takes it back");
         tap(&mut h, &two, 1, 2);
@@ -474,14 +623,18 @@ mod clickthrough {
         v
     }
 
-    fn page_strokes(h: &Harness) -> Vec<crate::Stroke> { h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.clone() }
+    fn page_strokes(h: &Harness) -> Vec<crate::Stroke> {
+        h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.clone()
+    }
 
     /// A stylus stroke along y = 420 (one 6 px step per frame, 40 frames) while `fingers(frame)` adds finger events;
     /// returns the strokes it made.
     fn write_with_fingers(h: &mut Harness, fingers: impl Fn(usize) -> Vec<egui::Event>) -> Vec<crate::Stroke> {
         use egui::TouchPhase::{End, Move, Start};
         h.app.st.canvas.tool = crate::Tool::Pen;
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         let before = page_strokes(h).len();
         let (x0, y) = (500.0, 420.0);
         h.run(pen_touch(7, x0, y, Start));
@@ -580,7 +733,12 @@ mod clickthrough {
             egui::Event::PointerButton { pos: pt, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
         ]);
         h.run(vec![egui::Event::PointerMoved(pt + egui::vec2(40.0, 15.0))]);
-        h.run(vec![egui::Event::PointerButton { pos: pt + egui::vec2(40.0, 15.0), button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE }]);
+        h.run(vec![egui::Event::PointerButton {
+            pos: pt + egui::vec2(40.0, 15.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
         assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len(), strokes_before + 1, "Attempt 1 must create ink");
 
         // Esc must step back one layer at a time (editing -> selected -> search), and respect busy LockPrompt.
@@ -617,7 +775,9 @@ mod clickthrough {
         h.try_click("?");
         h.try_click("Show the welcome tour");
         h.run(vec![]);
-        for _ in 0..step { h.try_click("Next"); }
+        for _ in 0..step {
+            h.try_click("Next");
+        }
     }
 
     type Scene = (&'static str, fn(&mut Harness));
@@ -627,14 +787,40 @@ mod clickthrough {
     fn scenes() -> Vec<Scene> {
         vec![
             ("home", |_| {}),
-            ("nav", |h| { h.app.st.p.show_nav = true; }),
-            ("tab-insert", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; }),
-            ("tab-draw", |h| { h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Pen; h.app.st.p.ribbon_open = true; }),
-            ("tab-ai", |h| { h.app.st.tab = crate::Tab::Ai; h.app.st.p.ribbon_open = true; }),
-            ("tab-study", |h| { h.app.st.tab = crate::Tab::Study; h.app.st.p.ribbon_open = true; }),
-            ("tab-view", |h| { h.app.st.tab = crate::Tab::View; h.app.st.p.ribbon_open = true; }),
-            ("ai-pane", |h| { h.app.st.p.show_ai = true; h.app.st.p.show_nav = false; }),
-            ("set0", |h| settings(h, 0)), ("set1", |h| settings(h, 1)), ("set2", |h| settings(h, 2)), ("set3", |h| settings(h, 3)), ("set4", |h| settings(h, 4)), ("set5", |h| settings(h, 5)),
+            ("nav", |h| {
+                h.app.st.p.show_nav = true;
+            }),
+            ("tab-insert", |h| {
+                h.app.st.tab = crate::Tab::Insert;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-draw", |h| {
+                h.app.st.tab = crate::Tab::Draw;
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-ai", |h| {
+                h.app.st.tab = crate::Tab::Ai;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-study", |h| {
+                h.app.st.tab = crate::Tab::Study;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-view", |h| {
+                h.app.st.tab = crate::Tab::View;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("ai-pane", |h| {
+                h.app.st.p.show_ai = true;
+                h.app.st.p.show_nav = false;
+            }),
+            ("set0", |h| settings(h, 0)),
+            ("set1", |h| settings(h, 1)),
+            ("set2", |h| settings(h, 2)),
+            ("set3", |h| settings(h, 3)),
+            ("set4", |h| settings(h, 4)),
+            ("set5", |h| settings(h, 5)),
             ("google", |h| {
                 h.app.st.modals.open_settings(5);
                 h.app.st.sync_st.settings.via = crate::sync::Via::Google;
@@ -643,30 +829,66 @@ mod clickthrough {
                 std::mem::forget((tx, prx));
                 h.app.st.sync_st.google_rx = Some(("https://accounts.google.com/o/oauth2/v2/auth".into(), rx, ptx));
             }),
-            ("switcher", |h| { key(h, egui::Key::K, egui::Modifiers::COMMAND); h.run(vec![egui::Event::Text("fou".into())]); }),
-            ("commands", |h| { key(h, egui::Key::K, egui::Modifiers::COMMAND); h.run(vec![egui::Event::Text(">".into())]); }),
+            ("switcher", |h| {
+                key(h, egui::Key::K, egui::Modifiers::COMMAND);
+                h.run(vec![egui::Event::Text("fou".into())]);
+            }),
+            ("commands", |h| {
+                key(h, egui::Key::K, egui::Modifiers::COMMAND);
+                h.run(vec![egui::Event::Text(">".into())]);
+            }),
             ("search", |h| {
                 key(h, egui::Key::F, egui::Modifiers::COMMAND);
                 h.run(vec![]);
                 h.run(vec![egui::Event::Text("sine".into())]);
             }),
-            ("tour0", |h| tour(h, 0)), ("tour1", |h| tour(h, 1)), ("tour2", |h| tour(h, 2)), ("tour3", |h| tour(h, 3)), ("tour4", |h| tour(h, 4)),
-            ("help", |h| { h.app.st.modals.push(ActiveModal::Help); }),
-            ("shortcuts", |h| { h.app.st.modals.push(ActiveModal::Shortcuts); }),
-            ("bin", |h| { h.app.st.modals.push(ActiveModal::Trash); }),
+            ("tour0", |h| tour(h, 0)),
+            ("tour1", |h| tour(h, 1)),
+            ("tour2", |h| tour(h, 2)),
+            ("tour3", |h| tour(h, 3)),
+            ("tour4", |h| tour(h, 4)),
+            ("help", |h| {
+                h.app.st.modals.push(ActiveModal::Help);
+            }),
+            ("shortcuts", |h| {
+                h.app.st.modals.push(ActiveModal::Shortcuts);
+            }),
+            ("bin", |h| {
+                h.app.st.modals.push(ActiveModal::Trash);
+            }),
             ("history", |h| {
                 let p = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone();
                 let mut older = p.clone();
                 older.title = format!("{} (earlier)", p.title);
-                h.app.st.modals.push(ActiveModal::History { page: p.id, versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)], sel: 0 });
+                h.app.st.modals.push(ActiveModal::History {
+                    page: p.id,
+                    versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)],
+                    sel: 0,
+                });
             }),
-            ("table", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; h.run(vec![]); h.try_click("Table"); }),
-            ("checklist", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; h.run(vec![]); h.try_click("Checklist"); }),
+            ("table", |h| {
+                h.app.st.tab = crate::Tab::Insert;
+                h.app.st.p.ribbon_open = true;
+                h.run(vec![]);
+                h.try_click("Table");
+            }),
+            ("checklist", |h| {
+                h.app.st.tab = crate::Tab::Insert;
+                h.app.st.p.ribbon_open = true;
+                h.run(vec![]);
+                h.try_click("Checklist");
+            }),
             ("eq-edit", |h| {
-                let id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.iter().find(|b| matches!(b.kind, crate::model::Kind::Math { .. })).map(|b| b.id);
+                let id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+                    .blocks
+                    .iter()
+                    .find(|b| matches!(b.kind, crate::model::Kind::Math { .. }))
+                    .map(|b| b.id);
                 h.app.st.canvas.editing = id;
             }),
-            ("study", |h| { h.app.start_review(); }),
+            ("study", |h| {
+                h.app.start_review();
+            }),
             ("deck", |h| {
                 for (a, n) in h.app.store.notebooks.iter().enumerate() {
                     for (b, s) in n.sections.iter().enumerate() {
@@ -683,23 +905,59 @@ mod clickthrough {
                 let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
                 h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
             }),
-            ("mic", |h| { h.app.st.modals.push(ActiveModal::MicPrompt); }),
-            ("sync-ask", |h| { h.app.st.modals.push(ActiveModal::SyncAsk { pages: 14 }); }),
-            ("news", |h| { h.app.st.modals.push(ActiveModal::News); }),
+            ("mic", |h| {
+                h.app.st.modals.push(ActiveModal::MicPrompt);
+            }),
+            ("sync-ask", |h| {
+                h.app.st.modals.push(ActiveModal::SyncAsk { pages: 14 });
+            }),
+            ("news", |h| {
+                h.app.st.modals.push(ActiveModal::News);
+            }),
             ("share", |h| h.app.offer_share(vec![crate::share::Item::Link { url: "https://doc.rust-lang.org/".into(), title: "The Rust docs".into() }])),
-            ("crash", |h| { h.app.st.modals.push(ActiveModal::Crash { path: std::path::PathBuf::from("crash.txt"), text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION) }); }),
+            ("crash", |h| {
+                h.app.st.modals.push(ActiveModal::Crash {
+                    path: std::path::PathBuf::from("crash.txt"),
+                    text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION),
+                });
+            }),
             // menus and popups that open from a control
-            ("overflow", |h| { h.try_click("⋯"); }),
-            ("tab-chip", |h| { h.try_click("Home ▾"); }),
-            ("paper-menu", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; h.run(vec![]); h.try_click("Paper ▾"); }),
-            ("tab-eraser", |h| { h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Eraser; h.app.st.p.ribbon_open = true; }),
-            ("tab-highlighter", |h| { h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Highlighter; h.app.st.p.ribbon_open = true; }),
+            ("overflow", |h| {
+                h.try_click("⋯");
+            }),
+            ("tab-chip", |h| {
+                h.try_click("Home ▾");
+            }),
+            ("paper-menu", |h| {
+                h.app.st.tab = crate::Tab::Insert;
+                h.app.st.p.ribbon_open = true;
+                h.run(vec![]);
+                h.try_click("Paper ▾");
+            }),
+            ("tab-eraser", |h| {
+                h.app.st.tab = crate::Tab::Draw;
+                h.app.st.canvas.tool = crate::Tool::Eraser;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-highlighter", |h| {
+                h.app.st.tab = crate::Tab::Draw;
+                h.app.st.canvas.tool = crate::Tool::Highlighter;
+                h.app.st.p.ribbon_open = true;
+            }),
             ("tab-selection", |h| {
-                h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Lasso; h.app.st.p.ribbon_open = true;
+                h.app.st.tab = crate::Tab::Draw;
+                h.app.st.canvas.tool = crate::Tool::Lasso;
+                h.app.st.p.ribbon_open = true;
                 h.app.st.canvas.selected = h.app.page().strokes.iter().map(|s| s.id).take(1).collect();
             }),
-            ("tasks", |h| { h.app.st.p.show_nav = true; h.app.st.nav.tasks = true; }),
-            ("tag-filter", |h| { h.app.st.p.show_nav = true; h.app.st.nav.tag_filter = Some(crate::Tag::None); }),
+            ("tasks", |h| {
+                h.app.st.p.show_nav = true;
+                h.app.st.nav.tasks = true;
+            }),
+            ("tag-filter", |h| {
+                h.app.st.p.show_nav = true;
+                h.app.st.nav.tag_filter = Some(crate::Tag::None);
+            }),
         ]
     }
 
@@ -727,7 +985,9 @@ mod clickthrough {
             ("phfr", 360.0, 800.0, 2.0, false, true, false, "fr"),
         ];
         for (tag, w, hgt, ppp, dark, touch, hc, lang) in configs {
-            if !only.is_empty() && !only.split(',').any(|o| o == tag) { continue; }
+            if !only.is_empty() && !only.split(',').any(|o| o == tag) {
+                continue;
+            }
             for (name, scene) in &scenes {
                 let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), touch);
                 h.app.st.p.lang = lang.into();
@@ -735,10 +995,14 @@ mod clickthrough {
                 h.app.st.p.high_contrast = hc;
                 crate::apply_prefs(&h.ctx, &h.app.st.p);
                 crate::i18n::set(lang);
-                for _ in 0..3 { h.run(vec![]); }
+                for _ in 0..3 {
+                    h.run(vec![]);
+                }
                 scene(&mut h);
                 // 16 frames (~0.27 s) so egui's 0.2 s modal fade-in finishes cleanly before capturing.
-                for _ in 0..16 { h.run(vec![]); }
+                for _ in 0..16 {
+                    h.run(vec![]);
+                }
                 h.shot(&dir.join(format!("{tag}-{name}.png")));
             }
         }
@@ -749,15 +1013,15 @@ mod clickthrough {
     // ---- layout checks at the sizes we ship to: Galaxy Tab S11 and a phone, both ways round ----
 
     /// (name, width dp, height dp, pixels per dp): the Tab S11 is 2560x1600 px at 2.0, the phone 1079x2339 px at 2.625.
-    const DEVICES: [(&str, f32, f32, f32); 4] = [
-        ("tab-land", 1280.0, 800.0, 2.0), ("tab-port", 800.0, 1280.0, 2.0),
-        ("phone-port", 411.0, 891.0, 2.625), ("phone-land", 891.0, 411.0, 2.625),
-    ];
+    const DEVICES: [(&str, f32, f32, f32); 4] =
+        [("tab-land", 1280.0, 800.0, 2.0), ("tab-port", 800.0, 1280.0, 2.0), ("phone-port", 411.0, 891.0, 2.625), ("phone-land", 891.0, 411.0, 2.625)];
 
     /// A finger-and-stylus device showing the first page, as it is a few frames after the start.
     fn device(w: f32, h: f32, ppp: f32) -> Harness {
         let mut h = Harness::sized(egui::vec2(w, h), Some(ppp), true);
-        for _ in 0..30 { h.run(vec![]); }
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
         h
     }
 
@@ -771,7 +1035,23 @@ mod clickthrough {
 
     fn is_interactive(role: accesskit::Role) -> bool {
         use accesskit::Role::*;
-        matches!(role, Button | CheckBox | RadioButton | Switch | Link | Tab | Slider | SpinButton | ComboBox | TextInput | MultilineTextInput | SearchInput | MenuItem | DisclosureTriangle)
+        matches!(
+            role,
+            Button
+                | CheckBox
+                | RadioButton
+                | Switch
+                | Link
+                | Tab
+                | Slider
+                | SpinButton
+                | ComboBox
+                | TextInput
+                | MultilineTextInput
+                | SearchInput
+                | MenuItem
+                | DisclosureTriangle
+        )
     }
 
     /// The finger targets of the chrome on screen: the controls egui names (buttons, tabs, fields...) and anything
@@ -780,11 +1060,16 @@ mod clickthrough {
     /// and its rects are in page units.
     fn targets(h: &Harness) -> Vec<(String, egui::Rect)> {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
-        let part_of_a_control = |id: &accesskit::NodeId, r: &egui::Rect| h.controls.iter().any(|(o, (orole, _, or))| o != id && is_interactive(*orole) && or.contains_rect(*r));
-        let mut v: Vec<(String, egui::Rect)> = h.controls.iter()
+        let part_of_a_control =
+            |id: &accesskit::NodeId, r: &egui::Rect| h.controls.iter().any(|(o, (orole, _, or))| o != id && is_interactive(*orole) && or.contains_rect(*r));
+        let mut v: Vec<(String, egui::Rect)> = h
+            .controls
+            .iter()
             .filter(|(id, (role, _, r))| {
                 (is_interactive(*role) || (h.clickable.contains(*id) && !is_exempt(*role) && !part_of_a_control(id, r)))
-                    && r.is_positive() && screen.contains_rect(*r) && !on_the_page(h, **id)
+                    && r.is_positive()
+                    && screen.contains_rect(*r)
+                    && !on_the_page(h, **id)
             })
             .map(|(_, (role, label, r))| (format!("{role:?} {label:?}"), *r))
             .collect();
@@ -794,7 +1079,8 @@ mod clickthrough {
 
     /// Controls on screen that are smaller than `min` dp on a side, as "role label WxH @x,y".
     fn too_small(h: &Harness, min: f32) -> Vec<String> {
-        let mut v: Vec<String> = targets(h).into_iter()
+        let mut v: Vec<String> = targets(h)
+            .into_iter()
             .filter(|(_, r)| r.width() < min - 0.01 || r.height() < min - 0.01)
             .map(|(what, r)| format!("{what} {:.0}x{:.0} at {:.0},{:.0}", r.width(), r.height(), r.left(), r.top()))
             .collect();
@@ -813,19 +1099,24 @@ mod clickthrough {
                 let (dx, dy) = ((rb.left() - ra.right()).max(ra.left() - rb.right()), (rb.top() - ra.bottom()).max(ra.top() - rb.bottom()));
                 // side by side (they share some height) or stacked (they share some width), and close
                 let (beside, stacked) = (dy < 0.0 && dx > 0.01 && dx < gap - 0.01, dx < 0.0 && dy > 0.01 && dy < gap - 0.01);
-                if beside || stacked { v.push(format!("{a} | {b}: {:.1} dp", if beside { dx } else { dy })); }
+                if beside || stacked {
+                    v.push(format!("{a} | {b}: {:.1} dp", if beside { dx } else { dy }));
+                }
             }
         }
         v
     }
 
-
     /// Whether the control sits inside a block of the page (the canvas labels them `crate::canvas::PAGE_BLOCK`).
     fn on_the_page(h: &Harness, id: accesskit::NodeId) -> bool {
         let mut c = id;
-        if h.all.get(&c).is_some_and(|(_, l)| l == crate::canvas::PAGE_BLOCK) { return true; }
+        if h.all.get(&c).is_some_and(|(_, l)| l == crate::canvas::PAGE_BLOCK) {
+            return true;
+        }
         while let Some(p) = h.parent.get(&c) {
-            if h.all.get(p).is_some_and(|(_, l)| l == crate::canvas::PAGE_BLOCK) { return true; }
+            if h.all.get(p).is_some_and(|(_, l)| l == crate::canvas::PAGE_BLOCK) {
+                return true;
+            }
             c = *p;
         }
         false
@@ -840,21 +1131,35 @@ mod clickthrough {
         for (name, w, hgt, ppp) in DEVICES {
             let h = device(w, hgt, ppp);
             let sheet = h.app.st.canvas.sheet;
-            eprintln!("== {name}: touch_ui {} sheet {:?} = {:.0}% of the height; {} controls", h.app.st.nav.touch_ui, sheet, sheet.height() / hgt * 100.0, h.controls.len());
+            eprintln!(
+                "== {name}: touch_ui {} sheet {:?} = {:.0}% of the height; {} controls",
+                h.app.st.nav.touch_ui,
+                sheet,
+                sheet.height() / hgt * 100.0,
+                h.controls.len()
+            );
             let small = too_small(&h, MIN_TARGET);
             // one line per device, to compare the CI jobs of different systems at a glance
             eprintln!("LAYOUT {name}: canvas {:.1}% of the height, {} controls under {MIN_TARGET} dp", sheet.height() / hgt * 100.0, small.len());
-            for s in small { eprintln!("   {s}"); }
+            for s in small {
+                eprintln!("   {s}");
+            }
         }
         let only = std::env::var("LEAFNOTES_SCENES").unwrap_or_default();
         for (name, w, hgt, ppp) in DEVICES {
             for (scene, step) in scenes() {
-                if !only.is_empty() && !only.split(',').any(|o| o == scene) { continue; }
+                if !only.is_empty() && !only.split(',').any(|o| o == scene) {
+                    continue;
+                }
                 let h = in_scene(w, hgt, ppp, step);
                 let small = too_small(&h, MIN_TARGET);
                 eprintln!("SCENE {name}/{scene}: {} controls under {MIN_TARGET} dp", small.len());
-                for s in small { eprintln!("   {s}"); }
-                for s in crowded(&h, MIN_GAP) { eprintln!("   CROWDED {s}"); }
+                for s in small {
+                    eprintln!("   {s}");
+                }
+                for s in crowded(&h, MIN_GAP) {
+                    eprintln!("   CROWDED {s}");
+                }
             }
         }
     }
@@ -867,19 +1172,21 @@ mod clickthrough {
     /// A device with one scene brought up and settled.
     fn in_scene(w: f32, hgt: f32, ppp: f32, step: fn(&mut Harness)) -> Harness {
         let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), true);
-        for _ in 0..30 { h.run(vec![]); }
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
         step(&mut h);
         // 16 frames (~0.27 s): egui's 0.2 s fade-in of dialogs and menus is over
-        for _ in 0..16 { h.run(vec![]); }
+        for _ in 0..16 {
+            h.run(vec![]);
+        }
         h
     }
 
     /// What a phone or tablet must keep: the writing area's share of the screen height (70%, every device,
     /// keyboard closed).
     ///   (device, least canvas share)
-    const LAYOUT_FLOOR: [(&str, f32); 4] = [
-        ("tab-land", 0.70), ("tab-port", 0.70), ("phone-port", 0.70), ("phone-land", 0.70),
-    ];
+    const LAYOUT_FLOOR: [(&str, f32); 4] = [("tab-land", 0.70), ("tab-port", 0.70), ("phone-port", 0.70), ("phone-land", 0.70)];
 
     #[test]
     fn the_canvas_keeps_its_share_of_the_screen() {
@@ -890,15 +1197,24 @@ mod clickthrough {
             let share = h.app.st.canvas.sheet.height() / hgt;
             assert!(h.app.st.canvas.sheet.is_positive(), "{name}: no writing area was drawn");
             assert!(share >= least, "{name}: the writing area is {:.0}% of the screen height, down from the {:.0}% it must keep", share * 100.0, least * 100.0);
-            if hgt > w { eprintln!("{name}: canvas {:.0}% of the height (goal for portrait: 70%)", share * 100.0); }
+            if hgt > w {
+                eprintln!("{name}: canvas {:.0}% of the height (goal for portrait: 70%)", share * 100.0);
+            }
             // the toolbar open (it is closed by default on a phone) must not push the page under the floor either
             let mut h = device(w, hgt, ppp);
             h.app.st.p.ribbon_open = true;
-            for _ in 0..8 { h.run(vec![]); }
+            for _ in 0..8 {
+                h.run(vec![]);
+            }
             let open = h.app.st.canvas.sheet.height() / hgt;
             // a phone on its side is 411 dp tall: a 48 dp title row and a 44 dp tool strip alone take 22% of it
             let open_least = if hgt < 500.0 { 0.65 } else { least };
-            assert!(open >= open_least, "{name}: with the toolbar open the writing area is {:.0}% of the screen height, it must keep {:.0}%", open * 100.0, open_least * 100.0);
+            assert!(
+                open >= open_least,
+                "{name}: with the toolbar open the writing area is {:.0}% of the screen height, it must keep {:.0}%",
+                open * 100.0,
+                open_least * 100.0
+            );
         }
     }
 
@@ -911,7 +1227,9 @@ mod clickthrough {
             for (scene, step) in scenes() {
                 let h = in_scene(w, hgt, ppp, step);
                 assert!(h.app.st.nav.touch_ui, "{name}/{scene}: the finger layout is on");
-                for s in too_small(&h, MIN_TARGET) { bad.push(format!("{name}/{scene}: {s}")); }
+                for s in too_small(&h, MIN_TARGET) {
+                    bad.push(format!("{name}/{scene}: {s}"));
+                }
             }
         }
         assert!(bad.is_empty(), "{} controls under {MIN_TARGET} dp:\n  {}", bad.len(), bad.join("\n  "));
@@ -951,10 +1269,17 @@ mod clickthrough {
         let mut h = device(411.0, 891.0, 2.625);
         let pages = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len();
         h.click("⋯");
-        for item in ["🔍  Search all notes", "✦  Assistant", "↶  Undo", "↷  Redo", "☆  Add to favourites", "⋯  Page actions", "?  Help", "⚙  Settings"] {
-            assert!(h.nodes.values().any(|(l, _)| l == crate::tr(item) || l == item), "the ⋯ menu lacks {item:?}; it has {:?}", h.nodes.values().map(|v| &v.0).collect::<Vec<_>>());
+        for item in ["🔍  Search all notes", "✦  Assistant", "↶  Undo", "↷  Redo", "☆  Add to favourites", "⋯  Page actions", "?  Help", "⚙  Settings"]
+        {
+            assert!(
+                h.nodes.values().any(|(l, _)| l == crate::tr(item) || l == item),
+                "the ⋯ menu lacks {item:?}; it has {:?}",
+                h.nodes.values().map(|v| &v.0).collect::<Vec<_>>()
+            );
         }
-        for _ in 0..8 { h.run(vec![]); }
+        for _ in 0..8 {
+            h.run(vec![]);
+        }
         h.click("⚙  Settings");
         assert!(h.app.st.modals.has_settings(), "settings open from the menu");
         h.app.st.modals.toggle_settings(0);
@@ -965,7 +1290,9 @@ mod clickthrough {
         let before = pages(&h);
         h.click("⋯");
         h.click("⋯  Page actions");
-        for item in ["⧉  Duplicate page", "🕓  Page history…", "🗑  Delete page"] { assert!(h.nodes.values().any(|(l, _)| l == item), "the page actions lack {item:?}"); }
+        for item in ["⧉  Duplicate page", "🕓  Page history…", "🗑  Delete page"] {
+            assert!(h.nodes.values().any(|(l, _)| l == item), "the page actions lack {item:?}");
+        }
         h.click("⧉  Duplicate page");
         assert_eq!(pages(&h), before + 1, "a page action picked in the title bar menu is carried out");
     }
@@ -995,7 +1322,9 @@ mod clickthrough {
         h.run(vec![egui::Event::PointerMoved(p)]);
         h.run(vec![finger(egui::TouchPhase::Start), button(true)]);
         h.run(vec![finger(egui::TouchPhase::End), button(false)]);
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
     }
 
     fn control<'a>(h: &'a Harness, label: &str) -> Option<&'a (accesskit::Role, String, egui::Rect)> {
@@ -1010,14 +1339,25 @@ mod clickthrough {
             let handle = control(&h, "Show the toolbar").unwrap_or_else(|| panic!("{name}: no handle")).2;
             // what the finger could mean instead: named buttons and tabs, and the title field (the widest text field
             // above the writing area; unnamed ones belong to notes that are scrolled out of sight)
-            let clash: Vec<String> = h.controls.values()
-                .filter(|c| matches!(c.0, accesskit::Role::Button | accesskit::Role::Tab | accesskit::Role::ComboBox) && !c.1.is_empty() && c.1 != crate::tr("Show the toolbar") && c.2.intersects(handle))
-                .map(|c| format!("{:?} {:?} {:?}", c.0, c.1, c.2)).collect();
+            let clash: Vec<String> = h
+                .controls
+                .values()
+                .filter(|c| {
+                    matches!(c.0, accesskit::Role::Button | accesskit::Role::Tab | accesskit::Role::ComboBox)
+                        && !c.1.is_empty()
+                        && c.1 != crate::tr("Show the toolbar")
+                        && c.2.intersects(handle)
+                })
+                .map(|c| format!("{:?} {:?} {:?}", c.0, c.1, c.2))
+                .collect();
             assert!(clash.is_empty(), "{name}: the handle {handle:?} covers:\n  {}", clash.join("\n  "));
             let sheet = h.app.st.canvas.sheet;
-            let title = h.controls.values()
+            let title = h
+                .controls
+                .values()
                 .filter(|c| matches!(c.0, accesskit::Role::TextInput | accesskit::Role::MultilineTextInput) && c.2.top() < sheet.top())
-                .map(|c| c.2).max_by(|a, b| a.width().total_cmp(&b.width()))
+                .map(|c| c.2)
+                .max_by(|a, b| a.width().total_cmp(&b.width()))
                 .unwrap_or_else(|| panic!("{name}: no title field above the writing area"));
             assert!(!title.intersects(handle), "{name}: the handle {handle:?} sits on the title field {title:?}");
             // it hangs from the page column, not the middle of the screen
@@ -1049,9 +1389,18 @@ mod clickthrough {
         let p = control(&h, "Show the toolbar").unwrap().2.center();
         h.run(vec![egui::Event::PointerMoved(p)]);
         h.run(vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }]);
-        for dy in [8.0, 20.0, 34.0] { h.run(vec![egui::Event::PointerMoved(p + egui::vec2(0.0, dy))]); }
-        h.run(vec![egui::Event::PointerButton { pos: p + egui::vec2(0.0, 34.0), button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }]);
-        for _ in 0..3 { h.run(vec![]); }
+        for dy in [8.0, 20.0, 34.0] {
+            h.run(vec![egui::Event::PointerMoved(p + egui::vec2(0.0, dy))]);
+        }
+        h.run(vec![egui::Event::PointerButton {
+            pos: p + egui::vec2(0.0, 34.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        }]);
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.ribbon_open, "swiping down from the handle shows the toolbar");
         // the desktop layout is as it was: toolbar open, no handle
         let desktop = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
@@ -1079,8 +1428,12 @@ mod clickthrough {
         for (name, w, hgt) in [("phone-port", 411.0, 891.0), ("phone-land", 891.0, 411.0)] {
             let mut h = device(w, hgt, 2.625);
             h.app.st.p.ribbon_open = true;
-            for _ in 0..3 { h.run(vec![]); }
-            let cells: Vec<egui::Rect> = ["Type", "Pen", "Eraser", "Undo", "Insert", "More"].map(|l| control(&h, l).unwrap_or_else(|| panic!("{name}: no {l:?} in the strip")).2).to_vec();
+            for _ in 0..3 {
+                h.run(vec![]);
+            }
+            let cells: Vec<egui::Rect> = ["Type", "Pen", "Eraser", "Undo", "Insert", "More"]
+                .map(|l| control(&h, l).unwrap_or_else(|| panic!("{name}: no {l:?} in the strip")).2)
+                .to_vec();
             for (i, c) in cells.iter().enumerate() {
                 assert!(c.width() >= 44.0 && c.height() >= 44.0, "{name}: strip button {i} is {c:?}");
                 assert_eq!(c.top(), cells[0].top(), "{name}: one row");
@@ -1101,7 +1454,9 @@ mod clickthrough {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(411.0, 891.0, 2.625);
         h.app.st.p.ribbon_open = true;
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         let blocks = page_blocks(&h);
         let insert = control(&h, "Insert").unwrap().2;
         press_at(&mut h, insert.center());
@@ -1109,16 +1464,22 @@ mod clickthrough {
             assert!(h.nodes.values().any(|(l, _)| l == item), "Insert lacks {item:?}; it has {:?}", h.nodes.values().map(|v| &v.0).collect::<Vec<_>>());
         }
         h.click("▦  Table");
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         assert_eq!(page_blocks(&h), blocks + 1, "a table lands on the page");
         let more = control(&h, "More").unwrap().2;
         press_at(&mut h, more.center());
         assert!(h.app.st.nav.ribbon_sheet, "More opens the sheet");
         let shown = |h: &Harness, l: &str| h.nodes.values().any(|(n, _)| n == l);
-        for tab in ["Home", "Insert", "Draw", "AI", "View"] { assert!(shown(&h, tab), "the sheet has the {tab} tab"); }
+        for tab in ["Home", "Insert", "Draw", "AI", "View"] {
+            assert!(shown(&h, tab), "the sheet has the {tab} tab");
+        }
         assert!(shown(&h, "Select ink"), "and the tools of the open tab");
         h.click("Draw");
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         assert!(shown(&h, "Ink to text") && h.app.st.nav.ribbon_sheet, "another tab, same sheet");
         let screen = h.size;
         assert!(h.app.st.nav.ribbon_sheet && control(&h, "Ink to text").is_some_and(|c| c.2.bottom() <= screen.y), "the sheet sits on the screen");
@@ -1128,7 +1489,15 @@ mod clickthrough {
     }
 
     fn a_stroke() -> crate::Stroke {
-        crate::Stroke { id: 1, points: vec![[10.0, 10.0, 0.8], [40.0, 30.0, 0.8]], color: [30, 30, 30, 255], width: 2.0, highlighter: false, pen: crate::PenKind::Ballpoint, t: 0.0 }
+        crate::Stroke {
+            id: 1,
+            points: vec![[10.0, 10.0, 0.8], [40.0, 30.0, 0.8]],
+            color: [30, 30, 30, 255],
+            width: 2.0,
+            highlighter: false,
+            pen: crate::PenKind::Ballpoint,
+            t: 0.0,
+        }
     }
 
     #[test]
@@ -1137,7 +1506,9 @@ mod clickthrough {
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             h.app.st.p.ribbon_open = true;
-            for _ in 0..3 { h.run(vec![]); }
+            for _ in 0..3 {
+                h.run(vec![]);
+            }
             let page = h.app.st.canvas.sheet;
             h.app.st.canvas.current = Some(a_stroke());
             h.app.st.nav.was_inking = false;
@@ -1146,7 +1517,9 @@ mod clickthrough {
             h.app.st.canvas.current = None;
             h.run(vec![]);
             assert!(!h.app.st.p.ribbon_open, "{name}: the stroke ended: the toolbar folds away");
-            for _ in 0..3 { h.run(vec![]); }
+            for _ in 0..3 {
+                h.run(vec![]);
+            }
             assert_eq!(h.app.st.canvas.sheet, page, "{name}: and the page does not move (the toolbar only floated over it)");
             // switched off in Settings, it stays
             h.app.st.p.ribbon_autohide = false;
@@ -1164,7 +1537,9 @@ mod clickthrough {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         h.app.st.p.ribbon_open = true;
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         h.click("Insert");
         h.click("Checklist");
         assert!(h.app.st.canvas.editing.is_some() && h.app.st.p.ribbon_open, "starting a note keeps the toolbar");
@@ -1182,13 +1557,16 @@ mod clickthrough {
         // a stylus: touches that carry a pressure (the harness has no stylus of its own)
         h.app.st.canvas.tool = crate::Tool::Pen;
         h.app.st.p.ribbon_open = true;
-        for _ in 0..12 { h.run(vec![]); }
+        for _ in 0..12 {
+            h.run(vec![]);
+        }
         let page = h.app.st.canvas.sheet;
         let tools = control(&h, "Select ink").expect("the Home tab's tools").2;
         let strokes = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len();
         let before = strokes(&h);
         let at = |dx: f32, dy: f32| egui::pos2(page.center().x + dx, page.center().y + dy);
-        let button = |p: egui::Pos2, pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button =
+            |p: egui::Pos2, pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         let pen = |p: egui::Pos2, phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(9), phase, pos: p, force: Some(0.6) };
         h.run(vec![egui::Event::PointerMoved(at(0.0, 0.0))]);
         h.run(vec![pen(at(0.0, 0.0), egui::TouchPhase::Start), button(at(0.0, 0.0), true)]);
@@ -1200,7 +1578,9 @@ mod clickthrough {
         assert!(h.app.st.p.ribbon_open, "the toolbar stays while the stroke is being drawn");
         assert_eq!(control(&h, "Select ink").map(|c| c.2), Some(tools), "and does not slide under the pen");
         h.run(vec![pen(at(84.0, 6.0), egui::TouchPhase::End), button(at(84.0, 6.0), false)]);
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         assert_eq!(strokes(&h), before + 1, "the stroke was written");
         assert!(!h.app.st.p.ribbon_open, "the toolbar folded away when the pen lifted");
     }
@@ -1219,21 +1599,41 @@ mod clickthrough {
         let (tex, prims, ppp) = h.pixels.as_ref().expect("a harness with pixels");
         let (w, hgt) = ((h.size.x * ppp).round() as usize, (h.size.y * ppp).round() as usize);
         let mut px = vec![[0.0; 4]; w * hgt];
-        for p in prims { super::paint(&mut px, w, hgt, *ppp, p, tex); }
+        for p in prims {
+            super::paint(&mut px, w, hgt, *ppp, p, tex);
+        }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        for c in &px[((top * ppp).ceil() as usize).min(hgt) * w..] { c.map(|v| (v * 255.0).round() as i32).hash(&mut hasher); }
+        for c in &px[((top * ppp).ceil() as usize).min(hgt) * w..] {
+            c.map(|v| (v * 255.0).round() as i32).hash(&mut hasher);
+        }
         hasher.finish()
     }
 
     /// What the person sees of the page: where two of its points are, where the page starts, and (below the toolbar and
     /// its shadow, which are what the other states differ by) every pixel.
     #[derive(PartialEq, Debug)]
-    struct PageView { title_row: Option<egui::Rect>, a: egui::Pos2, b: egui::Pos2, sheet: egui::Rect, below: u64 }
+    struct PageView {
+        title_row: Option<egui::Rect>,
+        a: egui::Pos2,
+        b: egui::Pos2,
+        sheet: egui::Rect,
+        below: u64,
+    }
 
     fn page_view(h: &Harness, bar_bottom: f32) -> PageView {
-        let title_row = h.controls.values().filter(|c| c.0 == accesskit::Role::MultilineTextInput && c.2.bottom() <= h.app.st.canvas.sheet.top() + 1.0 && c.2.top() >= 0.0)
-            .map(|c| c.2).max_by(|a, b| a.width().total_cmp(&b.width()));
-        PageView { title_row, a: on_screen(h, [120.0, 260.0]), b: on_screen(h, [300.0, 610.0]), sheet: h.app.st.canvas.sheet, below: picture_below(h, bar_bottom) }
+        let title_row = h
+            .controls
+            .values()
+            .filter(|c| c.0 == accesskit::Role::MultilineTextInput && c.2.bottom() <= h.app.st.canvas.sheet.top() + 1.0 && c.2.top() >= 0.0)
+            .map(|c| c.2)
+            .max_by(|a, b| a.width().total_cmp(&b.width()));
+        PageView {
+            title_row,
+            a: on_screen(h, [120.0, 260.0]),
+            b: on_screen(h, [300.0, 610.0]),
+            sheet: h.app.st.canvas.sheet,
+            below: picture_below(h, bar_bottom),
+        }
     }
 
     #[test]
@@ -1250,7 +1650,11 @@ mod clickthrough {
                     let (id, size) = (page.id, h.app.st.canvas.sheet.size());
                     h.app.st.canvas.views.insert(id, egui::Rect::from_min_size(egui::pos2(0.0, scroll), size));
                 }
-                let settle = |h: &mut Harness| for _ in 0..8 { h.run(vec![]); };
+                let settle = |h: &mut Harness| {
+                    for _ in 0..8 {
+                        h.run(vec![]);
+                    }
+                };
                 h.app.st.p.ribbon_open = true;
                 settle(&mut h);
                 let bar = h.app.toolbar_rect(&h.ctx).unwrap_or_else(|| panic!("{name}: the open toolbar is somewhere"));
@@ -1304,7 +1708,9 @@ mod clickthrough {
             let mut h = device(w, hgt, ppp);
             h.app.st.canvas.tool = crate::Tool::Pen;
             h.app.st.p.ribbon_open = true;
-            for _ in 0..12 { h.run(vec![]); }
+            for _ in 0..12 {
+                h.run(vec![]);
+            }
             let page = h.app.st.canvas.sheet;
             let bar = h.app.toolbar_rect(&h.ctx).unwrap_or_else(|| panic!("{name}: no toolbar"));
             // the first line, written just under the toolbar
@@ -1316,14 +1722,19 @@ mod clickthrough {
             h.run(vec![egui::Event::PointerMoved(at(0.0, 0.0))]);
             h.run(vec![pen(at(0.0, 0.0), egui::TouchPhase::Start), button(at(0.0, 0.0), true)]);
             let path: Vec<egui::Pos2> = (1..8).map(|i| at(i as f32 * 12.0, (i as f32).sin() * 10.0)).collect();
-            for p in &path { h.run(vec![egui::Event::PointerMoved(*p), pen(*p, egui::TouchPhase::Move)]); }
+            for p in &path {
+                h.run(vec![egui::Event::PointerMoved(*p), pen(*p, egui::TouchPhase::Move)]);
+            }
             let end = *path.last().unwrap();
             // where the ink is on the screen while the pen is still down (and the toolbar is still there)
-            let wet_page: Vec<[f32; 2]> = h.app.st.canvas.current.as_ref().unwrap_or_else(|| panic!("{name}: the pen is down")).points.iter().map(|q| [q[0], q[1]]).collect();
+            let wet_page: Vec<[f32; 2]> =
+                h.app.st.canvas.current.as_ref().unwrap_or_else(|| panic!("{name}: the pen is down")).points.iter().map(|q| [q[0], q[1]]).collect();
             let wet: Vec<egui::Pos2> = wet_page.iter().map(|q| on_screen(&h, *q)).collect();
             assert!(wet.len() >= 4, "{name}: {} points so far", wet.len());
             h.run(vec![pen(end, egui::TouchPhase::End), button(end, false)]);
-            for _ in 0..8 { h.run(vec![]); }
+            for _ in 0..8 {
+                h.run(vec![]);
+            }
             assert!(!h.app.st.p.ribbon_open, "{name}: the pen lifted: the toolbar folded");
             let written = strokes(&h);
             assert_eq!(written.len(), before + 1, "{name}: the line was written");
@@ -1337,7 +1748,11 @@ mod clickthrough {
             }
             // and the line that was kept ends where the pen lifted (it is smoothed a little, so a few dp)
             let last = line.points.last().unwrap();
-            assert!(on_screen(&h, [last[0], last[1]]).distance(end) < 6.0, "{name}: the line ends at {:?}, the pen lifted at {end:?}", on_screen(&h, [last[0], last[1]]));
+            assert!(
+                on_screen(&h, [last[0], last[1]]).distance(end) < 6.0,
+                "{name}: the line ends at {:?}, the pen lifted at {end:?}",
+                on_screen(&h, [last[0], last[1]])
+            );
             assert_eq!(h.app.st.canvas.sheet, page, "{name}: the page did not move");
         }
     }
@@ -1351,7 +1766,9 @@ mod clickthrough {
             // ⛶ with the toolbar open and folded: the page ends up in the same place
             let mut open = device(w, hgt, ppp);
             open.app.st.p.ribbon_open = true;
-            for _ in 0..6 { open.run(vec![]); }
+            for _ in 0..6 {
+                open.run(vec![]);
+            }
             assert_eq!(open.app.st.canvas.sheet, page, "{name}: the open toolbar does not push the page");
             writing(&mut folded);
             writing(&mut open);
@@ -1372,10 +1789,14 @@ mod clickthrough {
         let mut h = device(411.0, 891.0, 2.625);
         h.app.st.p.ribbon_open = true;
         h.size = egui::vec2(411.0, 400.0); // the keyboard took the screen: a "short" window
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.ribbon_open, "a short window does not decide for the person in compact chrome");
         h.size = egui::vec2(411.0, 891.0);
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.ribbon_open);
     }
 
@@ -1388,7 +1809,9 @@ mod clickthrough {
         h.run(vec![egui::Event::Text("ZZ".into())]);
         h.run(vec![]);
         h.run(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         let title = &h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].title;
         assert!(title.contains("ZZ"), "typed into the title field: {title:?}");
     }
@@ -1401,7 +1824,9 @@ mod clickthrough {
             let page = h.app.st.canvas.sheet;
             h.app.st.say("Exported to the Documents folder.");
             h.app.st.canvas.tap_undone = Some((crate::now_f(), false));
-            for _ in 0..16 { h.run(vec![]); }
+            for _ in 0..16 {
+                h.run(vec![]);
+            }
             let chip = h.nodes.values().find(|(l, _)| l == "↷ Redo").unwrap_or_else(|| panic!("the message pill shows at {w}x{hgt}")).1;
             assert!(page.intersects(chip), "the pill floats over the page at {w}x{hgt}: {chip:?} in {page:?}");
             assert_eq!(h.app.st.canvas.sheet, page, "the page does not jump when a message appears at {w}x{hgt}");
@@ -1420,11 +1845,15 @@ mod clickthrough {
             h.app.st.audio.player = Some(crate::audio::Player::silent(id, 95.0));
             h.app.st.audio.player_page = Some((pid, "Lecture".into()));
         }
-        for _ in 0..12 { h.run(vec![]); }
+        for _ in 0..12 {
+            h.run(vec![]);
+        }
         id
     }
 
-    fn node(h: &Harness, label: &str) -> Option<egui::Rect> { h.controls.values().find(|(_, l, _)| l == label).map(|v| v.2) }
+    fn node(h: &Harness, label: &str) -> Option<egui::Rect> {
+        h.controls.values().find(|(_, l, _)| l == label).map(|v| v.2)
+    }
 
     #[test]
     fn a_lecture_recording_is_a_pill_that_costs_the_page_nothing() {
@@ -1445,14 +1874,23 @@ mod clickthrough {
             assert!(h.app.st.audio.recorder.is_none() && node(&h, "Stop").is_none(), "{name}: not recording, so no recording indicator");
 
             h.click("Show playback controls");
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             assert_eq!(h.app.st.canvas.sheet, page, "{name}: opened, it still floats over the page");
-            for label in ["-10", "+10", "Speed", "Hide playback controls"] { assert!(node(&h, label).is_some(), "{name}: open pill lacks {label:?}"); }
+            for label in ["-10", "+10", "Speed", "Hide playback controls"] {
+                assert!(node(&h, label).is_some(), "{name}: open pill lacks {label:?}");
+            }
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
-            assert!(h.controls.values().filter(|(_, l, _)| ["-10", "+10", "Speed", "⋯"].contains(&l.as_str())).all(|(_, _, r)| screen.contains_rect(*r)), "{name}: the open pill fits on the screen");
+            assert!(
+                h.controls.values().filter(|(_, l, _)| ["-10", "+10", "Speed", "⋯"].contains(&l.as_str())).all(|(_, _, r)| screen.contains_rect(*r)),
+                "{name}: the open pill fits on the screen"
+            );
             assert_eq!(too_small(&h, MIN_TARGET).len(), small, "{name}: and the open pill has no small controls either");
             h.click("Hide playback controls");
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             assert!(node(&h, "-10").is_none(), "{name}: the chevron folds it again");
         }
     }
@@ -1486,7 +1924,9 @@ mod clickthrough {
             lecture(&mut h, true);
             h.app.st.audio.player.as_ref().unwrap().set_playing(true);
             assert!(h.app.new_page(None));
-            for _ in 0..12 { h.run(vec![]); }
+            for _ in 0..12 {
+                h.run(vec![]);
+            }
             let page = h.app.st.canvas.sheet;
             assert_ne!(h.app.page().id, first);
             let title = node(&h, "Lecture").unwrap_or_else(|| panic!("{name}: the pill names the page the audio is from"));
@@ -1495,11 +1935,15 @@ mod clickthrough {
             h.click("Pause");
             assert!(!h.app.st.audio.player.as_ref().unwrap().playing(), "{name}: pause works from the other page");
             h.click("Lecture");
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             assert_eq!(h.app.page().id, first, "{name}: the title takes you back to the page");
             h.app.st.audio.player_page = Some((first + 1, "Elsewhere".into()));
             h.app.st.audio.player.as_ref().unwrap().set_playing(true);
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             h.click("Close");
             assert!(h.app.st.audio.player.is_none(), "{name}: ✕ ends it");
         }
@@ -1509,7 +1953,9 @@ mod clickthrough {
     fn the_desktop_layout_keeps_its_audio_bar() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
-        for _ in 0..20 { h.run(vec![]); }
+        for _ in 0..20 {
+            h.run(vec![]);
+        }
         let page = h.app.st.canvas.sheet;
         lecture(&mut h, false);
         assert!(h.app.st.canvas.sheet.top() > page.top() + 20.0, "the bar under the title is there");
@@ -1528,7 +1974,9 @@ mod clickthrough {
             // what the old full-width bar costs: the page's top edge with and without a recording, finger layout, compact chrome off
             let mut old = device(w, hgt, ppp);
             old.app.st.p.compact_chrome = false;
-            for _ in 0..4 { old.run(vec![]); }
+            for _ in 0..4 {
+                old.run(vec![]);
+            }
             let bare = old.app.st.canvas.sheet;
             lecture(&mut old, false);
             let cost_before = old.app.st.canvas.sheet.top() - bare.top();
@@ -1538,12 +1986,16 @@ mod clickthrough {
             h.shot(&dir.join(format!("{name}-pill.png")));
             let (collapsed, shift) = (h.app.st.audio.pill_lift - 20.0, h.app.st.canvas.sheet.top() - page.top());
             h.click("Show playback controls");
-            for _ in 0..8 { h.run(vec![]); }
+            for _ in 0..8 {
+                h.run(vec![]);
+            }
             h.shot(&dir.join(format!("{name}-pill-open.png")));
             h.click("Hide playback controls");
             h.app.st.audio.player.as_ref().unwrap().set_playing(true);
             h.app.new_page(None);
-            for _ in 0..12 { h.run(vec![]); }
+            for _ in 0..12 {
+                h.run(vec![]);
+            }
             h.shot(&dir.join(format!("{name}-pill-mini.png")));
             eprintln!("LECTURE {name}: old bar cost the page {cost_before:.0} dp, the pill is {collapsed:.0} dp tall and moves the page by {shift:.0} dp; canvas {:.1}% of the height", page.height() / hgt * 100.0);
         }
@@ -1580,7 +2032,9 @@ mod clickthrough {
         assert_eq!((sheet.toolbar, sheet.sheet, sheet.headless), (Some(2), true, true));
         assert!(ShotOpts::parse(&args("x --toolbar nonsense")).is_err());
         assert_eq!(ShotOpts::parse(&args("x --size 411x891")).unwrap().toolbar, None, "folded unless asked");
-        for bad in ["x --size", "x --size 411", "x --size 0x500", "x --size axb", "x --size 99999x500", "x --ppp", "x --ppp 0", "x --ppp fast", "x --ppp --touch"] {
+        for bad in
+            ["x --size", "x --size 411", "x --size 0x500", "x --size axb", "x --size 99999x500", "x --ppp", "x --ppp 0", "x --ppp fast", "x --ppp --touch"]
+        {
             assert!(ShotOpts::parse(&args(bad)).is_err(), "{bad:?} should be refused");
         }
     }
@@ -1598,7 +2052,9 @@ mod clickthrough {
 
     /// (name, id, how to open it): every dialog the app has.
     fn dialogs() -> Vec<(&'static str, &'static str, Open)> {
-        fn page(h: &Harness) -> crate::Page { h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone() }
+        fn page(h: &Harness) -> crate::Page {
+            h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone()
+        }
         vec![
             ("settings", "settings", |h| h.app.st.modals.open_settings(0)),
             ("settings-ai", "settings", |h| h.app.st.modals.open_settings(3)),
@@ -1612,9 +2068,16 @@ mod clickthrough {
                 let p = page(h);
                 let mut older = p.clone();
                 older.title = format!("{} (earlier)", p.title);
-                h.app.st.modals.push(ActiveModal::History { page: p.id, versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)], sel: 0 });
+                h.app.st.modals.push(ActiveModal::History {
+                    page: p.id,
+                    versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)],
+                    sel: 0,
+                });
             }),
-            ("compare", "compare", |h| { let id = page(h).id; h.app.st.modals.push(ActiveModal::Compare { orig: id, copy: id }); }),
+            ("compare", "compare", |h| {
+                let id = page(h).id;
+                h.app.st.modals.push(ActiveModal::Compare { orig: id, copy: id });
+            }),
             ("lock", "lock-section", |h| {
                 let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
                 h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
@@ -1624,17 +2087,36 @@ mod clickthrough {
             ("news", "news", |h| h.app.st.modals.push(ActiveModal::News)),
             ("tour", "tour", |h| h.app.st.modals.push(ActiveModal::Tour { step: 0, fresh: true })),
             ("tour-last", "tour", |h| h.app.st.modals.push(ActiveModal::Tour { step: 4, fresh: true })),
-            ("crash", "crash", |h| h.app.st.modals.push(ActiveModal::Crash { path: std::path::PathBuf::from("crash.txt"), text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION) })),
+            ("crash", "crash", |h| {
+                h.app.st.modals.push(ActiveModal::Crash {
+                    path: std::path::PathBuf::from("crash.txt"),
+                    text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION),
+                })
+            }),
             ("study", "study", |h| h.app.start_review()),
-            ("ink-review", "ink-review", |h| h.app.st.modals.push(ActiveModal::InkReview(crate::InkReview { math: true, page: 1, strokes: vec![], at: [0.0; 2], width: 300.0, text: "\\frac{a}{b}".into() }))),
+            ("ink-review", "ink-review", |h| {
+                h.app.st.modals.push(ActiveModal::InkReview(crate::InkReview {
+                    math: true,
+                    page: 1,
+                    strokes: vec![],
+                    at: [0.0; 2],
+                    width: 300.0,
+                    text: "\\frac{a}{b}".into(),
+                }))
+            }),
             ("transcribe", "transcribe-ask", |h| h.app.st.modals.push(ActiveModal::TranscribeAsk { rec_id: 1 })),
             ("drop-pdf", "drop-pdf", |h| h.app.st.modals.push(ActiveModal::DropPdf { path: std::path::PathBuf::from("lecture.pdf") })),
-            ("share", "share", |h| h.app.offer_share(vec![
-                crate::share::Item::Link { url: "https://doc.rust-lang.org/std/vec/struct.Vec.html".into(), title: "Vec in std::vec - Rust".into() },
-                crate::share::Item::Text("Some words that were selected on a page".into()),
-                crate::share::Item::Image { path: std::path::PathBuf::from("photo.png"), name: "photo.png".into() },
-            ])),
-            ("restore", "restore-ask", |h| { let s = h.app.store.clone(); h.app.st.modals.push(ActiveModal::RestoreAsk { path: std::path::PathBuf::from("backup.json"), parsed: Some(s) }); }),
+            ("share", "share", |h| {
+                h.app.offer_share(vec![
+                    crate::share::Item::Link { url: "https://doc.rust-lang.org/std/vec/struct.Vec.html".into(), title: "Vec in std::vec - Rust".into() },
+                    crate::share::Item::Text("Some words that were selected on a page".into()),
+                    crate::share::Item::Image { path: std::path::PathBuf::from("photo.png"), name: "photo.png".into() },
+                ])
+            }),
+            ("restore", "restore-ask", |h| {
+                let s = h.app.store.clone();
+                h.app.st.modals.push(ActiveModal::RestoreAsk { path: std::path::PathBuf::from("backup.json"), parsed: Some(s) });
+            }),
         ]
     }
 
@@ -1648,7 +2130,9 @@ mod clickthrough {
         crate::chrome::sheet::Fit::new(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size), h.app.st.bars, h.app.st.nav.phone).room
     }
 
-    fn dialog_rect(h: &Harness, id: &str) -> Option<egui::Rect> { h.ctx.memory(|m| m.area_rect(egui::Id::unique(id))) }
+    fn dialog_rect(h: &Harness, id: &str) -> Option<egui::Rect> {
+        h.ctx.memory(|m| m.area_rect(egui::Id::unique(id)))
+    }
 
     #[test]
     fn every_dialog_fits_the_room_on_every_device_with_and_without_the_keyboard() {
@@ -1660,11 +2144,18 @@ mod clickthrough {
                     let mut h = device(w, hgt, ppp);
                     set_bars(&mut h, bottom, if open_kb { kb } else { 0.0 });
                     open(&mut h);
-                    for _ in 0..24 { h.run(vec![]); }
+                    for _ in 0..24 {
+                        h.run(vec![]);
+                    }
                     let label = format!("{name} on {dev} {}", if open_kb { "with the keyboard" } else { "without it" });
-                    let Some(r) = dialog_rect(&h, id) else { bad.push(format!("{label}: not on screen")); continue };
+                    let Some(r) = dialog_rect(&h, id) else {
+                        bad.push(format!("{label}: not on screen"));
+                        continue;
+                    };
                     let room = room(&h);
-                    if !room.expand(1.0).contains_rect(r) { bad.push(format!("{label}: {r:?} sticks out of the room {room:?}")); }
+                    if !room.expand(1.0).contains_rect(r) {
+                        bad.push(format!("{label}: {r:?} sticks out of the room {room:?}"));
+                    }
                     if h.app.st.nav.phone {
                         if (r.left() - room.left()).abs() > 1.0 || (r.right() - room.right()).abs() > 1.0 || (r.bottom() - room.bottom()).abs() > 1.0 {
                             bad.push(format!("{label}: a phone gets a full-width sheet standing on the keyboard, this is {r:?} in {room:?}"));
@@ -1693,18 +2184,35 @@ mod clickthrough {
     fn field_visible(h: &Harness, id: egui::Id) -> Result<(), String> {
         let Some(f) = h.ctx.read_response(id) else { return Err("the field isn't drawn".into()) };
         let (seen, room) = (f.interact_rect, room(h));
-        if !seen.is_positive() || seen.height() < (f.rect.height() - 1.0).min(44.0) { return Err(format!("only {seen:?} of the field {:?} is in the scroll area", f.rect)); }
-        if !room.expand(1.0).contains_rect(seen) { return Err(format!("the field {seen:?} is outside the room {room:?} (under the keyboard)")); }
+        if !seen.is_positive() || seen.height() < (f.rect.height() - 1.0).min(44.0) {
+            return Err(format!("only {seen:?} of the field {:?} is in the scroll area", f.rect));
+        }
+        if !room.expand(1.0).contains_rect(seen) {
+            return Err(format!("the field {seen:?} is outside the room {room:?} (under the keyboard)"));
+        }
         Ok(())
     }
 
     /// Scroll the dialog with the mouse wheel until the field is in view, like a person would before tapping it.
     fn scroll_to_field(h: &mut Harness, dialog: &str, id: egui::Id) {
         for _ in 0..80 {
-            if field_visible(h, id).is_ok() { return; }
+            if field_visible(h, id).is_ok() {
+                return;
+            }
             let at = dialog_rect(h, dialog).map_or(egui::pos2(300.0, 300.0), |d| d.center());
-            h.run(vec![egui::Event::PointerMoved(at), egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -30.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
-            for _ in 0..12 { h.run(vec![]); } // let it glide to a stop before looking
+            h.run(vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -30.0),
+                    modifiers: Default::default(),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                },
+            ]);
+            for _ in 0..12 {
+                h.run(vec![]);
+            } // let it glide to a stop before looking
         }
     }
 
@@ -1718,18 +2226,32 @@ mod clickthrough {
                 let first = if keyboard_first { kb } else { BAR };
                 set_bars(&mut h, first, if keyboard_first { kb } else { 0.0 });
                 open(&mut h);
-                for _ in 0..24 { h.run(vec![]); }
+                for _ in 0..24 {
+                    h.run(vec![]);
+                }
                 let field = field_of(&h);
                 scroll_to_field(&mut h, dialog, field);
-                for _ in 0..20 { h.run(vec![]); } // the scrolling glides
+                for _ in 0..20 {
+                    h.run(vec![]);
+                } // the scrolling glides
                 let label = format!("{what} on {dev}, {}", if keyboard_first { "keyboard up before the tap" } else { "keyboard comes up after the tap" });
-                if let Err(e) = field_visible(&h, field) { bad.push(format!("{label}: can't even reach it before the tap: {e}")); continue; }
+                if let Err(e) = field_visible(&h, field) {
+                    bad.push(format!("{label}: can't even reach it before the tap: {e}"));
+                    continue;
+                }
                 let f = h.ctx.read_response(field).unwrap();
                 tap_at(&mut h, f.rect.center());
-                if !h.ctx.memory(|m| m.has_focus(field)) { bad.push(format!("{label}: the tap didn't focus the field")); continue; }
+                if !h.ctx.memory(|m| m.has_focus(field)) {
+                    bad.push(format!("{label}: the tap didn't focus the field"));
+                    continue;
+                }
                 set_bars(&mut h, kb, kb);
-                for _ in 0..30 { h.run(vec![]); }
-                if let Err(e) = field_visible(&h, field) { bad.push(format!("{label}: {e}")); }
+                for _ in 0..30 {
+                    h.run(vec![]);
+                }
+                if let Err(e) = field_visible(&h, field) {
+                    bad.push(format!("{label}: {e}"));
+                }
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n  "));
@@ -1739,16 +2261,26 @@ mod clickthrough {
     #[test]
     fn a_field_in_settings_stays_above_the_keyboard() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        focus_check(|h| h.app.st.modals.open_settings(3), "settings", |_| egui::Id::unique(("settings-field", "ai-prompts")), "Settings ▸ AI ▸ your own prompts");
+        focus_check(
+            |h| h.app.st.modals.open_settings(3),
+            "settings",
+            |_| egui::Id::unique(("settings-field", "ai-prompts")),
+            "Settings ▸ AI ▸ your own prompts",
+        );
     }
 
     #[test]
     fn a_field_in_the_lock_dialog_stays_above_the_keyboard() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        focus_check(|h| {
-            let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
-            h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
-        }, "lock-section", |h| egui::Id::unique(("lock-again", h.app.store.notebooks[h.app.nb].sections[h.app.sec].id)), "Lock ▸ password again");
+        focus_check(
+            |h| {
+                let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
+                h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
+            },
+            "lock-section",
+            |h| egui::Id::unique(("lock-again", h.app.store.notebooks[h.app.nb].sections[h.app.sec].id)),
+            "Lock ▸ password again",
+        );
     }
 
     /// On a phone every button in a dialog is a 48 dp target.
@@ -1760,19 +2292,32 @@ mod clickthrough {
             let behind: Vec<(String, egui::Rect)> = {
                 let mut b = device(w, hgt, ppp);
                 set_bars(&mut b, BAR, 0.0);
-                for _ in 0..24 { b.run(vec![]); }
+                for _ in 0..24 {
+                    b.run(vec![]);
+                }
                 b.controls.values().map(|(_, l, r)| (l.clone(), *r)).collect()
             };
             for (name, id, open) in dialogs() {
                 let mut h = device(w, hgt, ppp);
                 set_bars(&mut h, BAR, 0.0);
                 open(&mut h);
-                for _ in 0..24 { h.run(vec![]); }
+                for _ in 0..24 {
+                    h.run(vec![]);
+                }
                 let Some(d) = dialog_rect(&h, id) else { continue };
                 for (role, label, r) in h.controls.values() {
                     // what the page already has behind the dialog is not the dialog's
-                    if behind.iter().any(|(l, br)| l == label && br == r) { continue; }
-                    if matches!(role, accesskit::Role::Button | accesskit::Role::Tab) && d.contains_rect(*r) && r.is_positive() && d.intersects(*r) && r.height() < 47.5 && r.min.y >= d.min.y && r.max.y <= d.max.y - 1.0 {
+                    if behind.iter().any(|(l, br)| l == label && br == r) {
+                        continue;
+                    }
+                    if matches!(role, accesskit::Role::Button | accesskit::Role::Tab)
+                        && d.contains_rect(*r)
+                        && r.is_positive()
+                        && d.intersects(*r)
+                        && r.height() < 47.5
+                        && r.min.y >= d.min.y
+                        && r.max.y <= d.max.y - 1.0
+                    {
                         small.push(format!("{name} on {dev}: {role:?} {label:?} {:.0}x{:.0}", r.width(), r.height()));
                     }
                 }
@@ -1793,13 +2338,19 @@ mod clickthrough {
         std::fs::create_dir_all(&dir).unwrap();
         for ((dev, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
             for (name, _, open) in dialogs() {
-                if !["settings-ai", "lock", "switcher", "bin", "help", "ink-review", "share"].contains(&name) { continue; }
+                if !["settings-ai", "lock", "switcher", "bin", "help", "ink-review", "share"].contains(&name) {
+                    continue;
+                }
                 for open_kb in [false, true] {
                     let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), true);
-                    for _ in 0..30 { h.run(vec![]); }
+                    for _ in 0..30 {
+                        h.run(vec![]);
+                    }
                     set_bars(&mut h, if open_kb { kb } else { BAR }, if open_kb { kb } else { 0.0 });
                     open(&mut h);
-                    for _ in 0..30 { h.run(vec![]); }
+                    for _ in 0..30 {
+                        h.run(vec![]);
+                    }
                     h.shot(&dir.join(format!("{dev}-{name}-{}.png", if open_kb { "kb" } else { "nokb" })));
                 }
             }
@@ -1812,16 +2363,27 @@ mod clickthrough {
     fn dialogs_do_not_scroll_where_there_is_room() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut bad = vec![];
-        let screens = [("laptop", 1280.0, 800.0, 1.5, false), ("window", 900.0, 700.0, 1.0, false), ("tab-land", 1280.0, 800.0, 2.0, true), ("tab-port", 800.0, 1280.0, 2.0, true)];
+        let screens = [
+            ("laptop", 1280.0, 800.0, 1.5, false),
+            ("window", 900.0, 700.0, 1.0, false),
+            ("tab-land", 1280.0, 800.0, 2.0, true),
+            ("tab-port", 800.0, 1280.0, 2.0, true),
+        ];
         for (dev, w, hgt, ppp, touch) in screens {
             for (name, id, open) in dialogs() {
                 let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), touch);
-                for _ in 0..30 { h.run(vec![]); }
+                for _ in 0..30 {
+                    h.run(vec![]);
+                }
                 set_bars(&mut h, BAR, 0.0);
                 open(&mut h);
-                for _ in 0..24 { h.run(vec![]); }
+                for _ in 0..24 {
+                    h.run(vec![]);
+                }
                 if let Some(over) = crate::chrome::sheet::overflow(&h.ctx, egui::Id::unique(id)) {
-                    if over > 1.0 { bad.push(format!("{name} on {dev}: {over:.0} dp of it are out of sight (dialog {:?})", dialog_rect(&h, id))); }
+                    if over > 1.0 {
+                        bad.push(format!("{name} on {dev}: {over:.0} dp of it are out of sight (dialog {:?})", dialog_rect(&h, id)));
+                    }
                 }
             }
         }
@@ -1833,7 +2395,9 @@ mod clickthrough {
     /// Writing mode on, and a few frames for the layout to settle.
     fn writing(h: &mut Harness) {
         h.app.set_writing_mode(true);
-        for _ in 0..6 { h.run(vec![]); }
+        for _ in 0..6 {
+            h.run(vec![]);
+        }
     }
 
     fn finger(p: egui::Pos2, phase: egui::TouchPhase) -> egui::Event {
@@ -1854,7 +2418,9 @@ mod clickthrough {
             h.run(vec![egui::Event::PointerMoved(p), finger(p, egui::TouchPhase::Move)]);
         }
         h.run(vec![finger(p, egui::TouchPhase::End), button(p, false)]);
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
     }
 
     #[test]
@@ -1867,21 +2433,41 @@ mod clickthrough {
             writing(&mut h);
             let page = h.app.st.canvas.sheet;
             let share = page.height() / hgt;
-            assert!(page.top() < before.top() && page.bottom() >= before.bottom() && page.width() >= before.width(), "{name}: the page grew: {before:?} to {page:?}");
+            assert!(
+                page.top() < before.top() && page.bottom() >= before.bottom() && page.width() >= before.width(),
+                "{name}: the page grew: {before:?} to {page:?}"
+            );
             assert!(share >= 0.85, "{name}: the page is {:.0}% of the screen height, not (nearly) all of it", share * 100.0);
             let left = h.controls.values().filter(|c| is_interactive(c.0)).count();
             assert!(left < controls, "{name}: fewer controls on screen ({controls} before, {left} now)");
-            for gone in ["Show the toolbar", "Play", "Pause"] { assert!(control(&h, gone).is_none(), "{name}: {gone:?} is hidden"); }
+            for gone in ["Show the toolbar", "Play", "Pause"] {
+                assert!(control(&h, gone).is_none(), "{name}: {gone:?} is hidden");
+            }
             let handle = control(&h, "Show the bars").unwrap_or_else(|| panic!("{name}: no handle")).2;
             assert!(handle.height() >= 40.0 - 0.01 && handle.width() >= 40.0, "{name}: the handle is a 40 dp target: {handle:?}");
             assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size).contains_rect(handle), "{name}: and on the screen");
             // it covers no button, tab or the title field
-            let clash: Vec<String> = h.controls.values()
-                .filter(|c| matches!(c.0, accesskit::Role::Button | accesskit::Role::Tab | accesskit::Role::ComboBox) && !c.1.is_empty() && c.1 != crate::tr("Show the bars") && c.1 != crate::tr("Swipe down to show the bars") && c.2.intersects(handle))
-                .map(|c| c.1.clone()).collect();
+            let clash: Vec<String> = h
+                .controls
+                .values()
+                .filter(|c| {
+                    matches!(c.0, accesskit::Role::Button | accesskit::Role::Tab | accesskit::Role::ComboBox)
+                        && !c.1.is_empty()
+                        && c.1 != crate::tr("Show the bars")
+                        && c.1 != crate::tr("Swipe down to show the bars")
+                        && c.2.intersects(handle)
+                })
+                .map(|c| c.1.clone())
+                .collect();
             assert!(clash.is_empty(), "{name}: the handle covers {clash:?}");
             // the title field is the widest text field above the writing area (unnamed ones belong to notes scrolled out of sight)
-            if let Some(title) = h.controls.values().filter(|c| c.0 == accesskit::Role::MultilineTextInput && c.2.bottom() <= page.top() + 1.0 && c.2.top() >= 0.0).map(|c| c.2).max_by(|a, b| a.width().total_cmp(&b.width())) {
+            if let Some(title) = h
+                .controls
+                .values()
+                .filter(|c| c.0 == accesskit::Role::MultilineTextInput && c.2.bottom() <= page.top() + 1.0 && c.2.top() >= 0.0)
+                .map(|c| c.2)
+                .max_by(|a, b| a.width().total_cmp(&b.width()))
+            {
                 assert!(title.width() > 150.0 && !title.intersects(handle), "{name}: the handle is not on the title field: {title:?} vs {handle:?}");
             }
         }
@@ -1930,19 +2516,25 @@ mod clickthrough {
         let land = h.app.st.canvas.sheet;
         // the tablet is turned: still writing, still full screen, the handle is where it should be
         h.size = egui::vec2(800.0, 1280.0);
-        for _ in 0..8 { h.run(vec![]); }
+        for _ in 0..8 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.writing_mode, "turning the tablet does not end writing mode");
         let port = h.app.st.canvas.sheet;
         assert!(port.height() / 1280.0 >= 0.85 && port.width() >= 760.0, "portrait: the page fills the screen: {port:?}");
         let handle = control(&h, "Show the bars").expect("the handle in portrait").2;
         assert!((handle.center().x - port.center().x).abs() < 12.0, "centred on the page: {handle:?} / {port:?}");
         h.size = egui::vec2(1280.0, 800.0);
-        for _ in 0..8 { h.run(vec![]); }
+        for _ in 0..8 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.writing_mode && h.app.st.canvas.sheet == land, "and back to landscape: {:?} vs {land:?}", h.app.st.canvas.sheet);
         assert!(!h.app.st.p.show_nav && !h.app.st.p.show_ai, "no notebook pane sneaks in on the wide screen");
         // leaving it in landscape brings the wide layout's notebook pane back
         h.app.set_writing_mode(false);
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.show_nav, "the notebooks are back on the wide screen");
     }
 
@@ -1964,20 +2556,28 @@ mod clickthrough {
         let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
         for (size, wide) in [(egui::vec2(1280.0, 800.0), true), (egui::vec2(800.0, 1280.0), false)] {
             let mut h = Harness::sized(size, Some(2.0), false);
-            for _ in 0..20 { h.run(vec![]); }
+            for _ in 0..20 {
+                h.run(vec![]);
+            }
             assert_eq!(h.app.st.p.show_nav, wide, "{size:?}: the notebook pane follows the width");
             h.app.set_writing_mode(true);
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             // what save_now writes, read back by a fresh app (wm_saved lives in memory only)
             let saved: crate::Prefs = serde_json::from_str(&serde_json::to_string(&h.app.st.p).unwrap()).unwrap();
             assert!(saved.writing_mode && !saved.show_nav, "saved while writing: the panes are hidden");
             let mut h = Harness::sized(size, Some(2.0), false);
             h.app.st.p = saved;
             assert!(h.app.st.nav.wm_saved.is_none(), "a restart forgets what writing mode hid");
-            for _ in 0..20 { h.run(vec![]); }
+            for _ in 0..20 {
+                h.run(vec![]);
+            }
             assert!(h.app.st.p.writing_mode && !h.app.st.p.show_nav, "{size:?}: it starts in writing mode");
             h.run(vec![key(egui::Key::Escape)]);
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             assert!(!h.app.st.p.writing_mode, "Esc ends writing mode");
             assert_eq!(h.app.st.p.show_nav, wide, "{size:?}: the notebook pane is back exactly where the layout has room for it");
             assert!(!h.app.st.p.show_ai);
@@ -1988,24 +2588,38 @@ mod clickthrough {
     fn esc_f11_and_the_focus_button_toggle_writing_mode_on_the_desktop() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
-        for _ in 0..20 { h.run(vec![]); }
+        for _ in 0..20 {
+            h.run(vec![]);
+        }
         let (page, nav) = (h.app.st.canvas.sheet, h.app.st.p.show_nav);
         assert!(nav, "the notebook pane is open on a wide window");
         let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
         h.click("View");
         h.click("Focus");
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.writing_mode && !h.app.st.p.show_nav, "the Focus button hides every bar, the notebook pane too");
-        assert!(h.app.st.canvas.sheet.left() < page.left() && h.app.st.canvas.sheet.top() < page.top(), "the page took the room: {page:?} to {:?}", h.app.st.canvas.sheet);
+        assert!(
+            h.app.st.canvas.sheet.left() < page.left() && h.app.st.canvas.sheet.top() < page.top(),
+            "the page took the room: {page:?} to {:?}",
+            h.app.st.canvas.sheet
+        );
         h.run(vec![key(egui::Key::Escape)]);
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(!h.app.st.p.writing_mode && h.app.st.p.show_nav, "Esc ends it and the notebooks are back");
         assert_eq!(h.app.st.canvas.sheet, page, "exactly as it was");
         h.run(vec![key(egui::Key::F11)]);
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.p.writing_mode, "F11 starts it");
         h.run(vec![key(egui::Key::F11)]);
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(!h.app.st.p.writing_mode, "and ends it");
         // asking for a pane (here what Ctrl+F or the notebook shortcut do) is a way out too, never a hidden request
         writing(&mut h);
@@ -2038,11 +2652,14 @@ mod clickthrough {
             let mut h = device(w, hgt, ppp);
             let (pid, id) = (h.app.page().id, crate::new_id());
             h.app.st.audio.recorder = Some((crate::audio::Recorder::silent(&std::env::temp_dir().join(format!("{id}.wav"))), pid, id, crate::now_f() - 65.0));
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             assert!(control(&h, "Stop recording").is_none(), "{name}: with the bars up, the title bar shows the recording, not a pill");
             writing(&mut h);
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
-            let (stop, mark) = (control(&h, "Stop recording").unwrap_or_else(|| panic!("{name}: no stop button")).2, control(&h, "Mark this moment").unwrap().2);
+            let (stop, mark) =
+                (control(&h, "Stop recording").unwrap_or_else(|| panic!("{name}: no stop button")).2, control(&h, "Mark this moment").unwrap().2);
             assert!(h.app.st.canvas.sheet.contains_rect(stop) && screen.contains_rect(mark), "{name}: the pill floats over the page: {stop:?}");
             assert!(stop.width() >= 44.0 && stop.height() >= 44.0 && mark.width() >= 44.0 && mark.height() >= 44.0, "{name}: both are finger targets");
             assert!(h.nodes.values().any(|(l, _)| l == "Recording 01:05"), "{name}: the running time is on it");
@@ -2051,7 +2668,9 @@ mod clickthrough {
             h.click("Mark this moment");
             assert_eq!(h.app.page().blocks.len(), blocks + 1, "{name}: ⚑ drops a marked note");
             h.click("Stop recording");
-            for _ in 0..3 { h.run(vec![]); }
+            for _ in 0..3 {
+                h.run(vec![]);
+            }
             assert!(h.app.st.audio.recorder.is_none() && h.app.page().recordings.len() == 1, "{name}: ■ stops it and keeps the recording");
             assert!(control(&h, "Stop recording").is_none(), "{name}: and the pill is gone");
             assert!(control(&h, "Play").is_some(), "{name}: the finished recording is the playback pill");
@@ -2069,13 +2688,17 @@ mod clickthrough {
             assert!(h.app.st.canvas.sheet.contains_rect(play), "{name}: playback stays a pill in writing mode, as on the touch layout");
             let (pid, id) = (h.app.page().id, crate::new_id());
             h.app.st.audio.recorder = Some((crate::audio::Recorder::silent(&std::env::temp_dir().join(format!("{id}.wav"))), pid, id, crate::now_f()));
-            for _ in 0..6 { h.run(vec![]); }
+            for _ in 0..6 {
+                h.run(vec![]);
+            }
             let (stop, play) = (control(&h, "Stop recording").unwrap().2, control(&h, "Play").unwrap().2);
             assert!(!stop.intersects(play) && play.left() >= stop.right(), "{name}: the two pills sit side by side: {stop:?} / {play:?}");
             assert!(h.app.st.canvas.sheet.contains_rect(play), "{name}: both on the page");
             // opened up, the playback pill stacks above the recording pill instead of running off the screen
             h.click("Show playback controls");
-            for _ in 0..4 { h.run(vec![]); }
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
             let stop = control(&h, "Stop recording").unwrap().2;
             for label in ["-10", "+10", "Speed", "⋯", "Hide playback controls"] {
@@ -2091,7 +2714,9 @@ mod clickthrough {
     fn desktop_writing_mode_keeps_the_lecture_audio_as_a_pill() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
-        for _ in 0..20 { h.run(vec![]); }
+        for _ in 0..20 {
+            h.run(vec![]);
+        }
         lecture(&mut h, false);
         assert!(control(&h, "Play").is_none() || h.app.st.audio.pill_lift == 0.0, "the bar under the title, not a pill, with the bars up");
         writing(&mut h);
@@ -2113,7 +2738,9 @@ mod clickthrough {
         assert!(h.app.status_toast(), "a warning still gets through");
         // and the toast row is drawn without the bars: the undo chip of a two-finger tap
         h.app.st.canvas.tap_undone = Some((crate::now_f(), false));
-        for _ in 0..8 { h.run(vec![]); }
+        for _ in 0..8 {
+            h.run(vec![]);
+        }
         assert!(h.nodes.values().any(|(l, _)| l == "↷ Redo"), "toasts still float over the page");
     }
 
@@ -2130,13 +2757,17 @@ mod clickthrough {
         let mut h = device(1280.0, 800.0, 2.0);
         let t0 = h.t + 1.0;
         // off by default: hours of typing change nothing
-        for k in 0..10 { tick(&mut h, t0 + k as f64 * 15.0, true); }
+        for k in 0..10 {
+            tick(&mut h, t0 + k as f64 * 15.0, true);
+        }
         assert!(!h.app.st.p.writing_mode, "never unless asked for");
 
         h.app.st.p.writing_auto_secs = 60;
         let t0 = h.t + 1.0;
         tick(&mut h, t0, true);
-        for k in 1..4 { tick(&mut h, t0 + k as f64 * 15.0, true); }
+        for k in 1..4 {
+            tick(&mut h, t0 + k as f64 * 15.0, true);
+        }
         assert!(!h.app.st.p.writing_mode, "45 seconds of writing is not 60");
         // a long pause starts the count again
         tick(&mut h, t0 + 80.0, false);
@@ -2153,7 +2784,9 @@ mod clickthrough {
         h.app.st.canvas.current = None;
         tick(&mut h, t0 + 146.0, false);
         assert!(h.app.st.p.writing_mode, "a minute of writing, and the bars go away when the pen lifts");
-        for _ in 0..4 { h.run(vec![]); }
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
         assert!(control(&h, "Show the bars").is_some());
 
         // leaving by hand does not bounce straight back in
@@ -2178,15 +2811,24 @@ mod clickthrough {
             h.shot(&dir.join(format!("{name}-bars.png")));
             lecture(&mut h, true);
             writing(&mut h);
-            for _ in 0..8 { h.run(vec![]); }
+            for _ in 0..8 {
+                h.run(vec![]);
+            }
             h.shot(&dir.join(format!("{name}-writing-playback.png")));
             let (pid, id) = (h.app.page().id, crate::new_id());
             h.app.st.audio.recorder = Some((crate::audio::Recorder::silent(&std::env::temp_dir().join(format!("{id}.wav"))), pid, id, crate::now_f() - 754.0));
-            for _ in 0..8 { h.run(vec![]); }
+            for _ in 0..8 {
+                h.run(vec![]);
+            }
             h.shot(&dir.join(format!("{name}-writing-recording.png")));
             let _ = h.app.st.audio.recorder.take();
             let page = h.app.st.canvas.sheet;
-            eprintln!("WRITING {name}: page {:.1}% of the height (was {:.1}%), {:.1}% of the width", page.height() / hgt * 100.0, before.height() / hgt * 100.0, page.width() / w * 100.0);
+            eprintln!(
+                "WRITING {name}: page {:.1}% of the height (was {:.1}%), {:.1}% of the width",
+                page.height() / hgt * 100.0,
+                before.height() / hgt * 100.0,
+                page.width() / w * 100.0
+            );
         }
     }
 
@@ -2200,19 +2842,29 @@ mod clickthrough {
         h.app.st.bars = [0.0, kb, 0.0, 0.0];
         h.app.st.ai.base_url = "https://api.anthropic.com".into();
         h.app.st.modals.open_settings(3);
-        for _ in 0..20 { h.run(vec![]); }
+        for _ in 0..20 {
+            h.run(vec![]);
+        }
         h
     }
 
-    fn key_in(h: &Harness) -> String { h.app.st.ai.keys.get("api.anthropic.com").cloned().unwrap_or_default() }
+    fn key_in(h: &Harness) -> String {
+        h.app.st.ai.keys.get("api.anthropic.com").cloned().unwrap_or_default()
+    }
 
-    fn is_input(role: accesskit::Role) -> bool { matches!(role, accesskit::Role::TextInput | accesskit::Role::PasswordInput) }
+    fn is_input(role: accesskit::Role) -> bool {
+        matches!(role, accesskit::Role::TextInput | accesskit::Role::PasswordInput)
+    }
 
     /// The key box, found through its Show / Hide button (the only one on the page): the box right above it.
     /// (The address box above that has its own Paste and Clear.)
     fn key_box(h: &Harness) -> Option<egui::Rect> {
         let show = h.controls.values().find(|(_, l, _)| l == "👁 Show" || l == "👁 Hide").map(|c| c.2)?;
-        h.controls.values().filter(|(role, _, r)| is_input(*role) && r.bottom() <= show.top() + 1.0 && (r.left() - show.left()).abs() < 400.0).map(|c| c.2).max_by(|a, b| a.bottom().partial_cmp(&b.bottom()).unwrap())
+        h.controls
+            .values()
+            .filter(|(role, _, r)| is_input(*role) && r.bottom() <= show.top() + 1.0 && (r.left() - show.left()).abs() < 400.0)
+            .map(|c| c.2)
+            .max_by(|a, b| a.bottom().partial_cmp(&b.bottom()).unwrap())
     }
 
     /// The button called `label` that belongs to the key box.
@@ -2224,19 +2876,40 @@ mod clickthrough {
     /// The address box (above the key box).
     fn address_box(h: &Harness) -> Option<egui::Rect> {
         let key = key_box(h)?;
-        h.controls.values().filter(|(role, _, r)| is_input(*role) && r.bottom() <= key.top() && (r.left() - key.left()).abs() < 1.0).map(|c| c.2).max_by(|a, b| a.bottom().partial_cmp(&b.bottom()).unwrap())
+        h.controls
+            .values()
+            .filter(|(role, _, r)| is_input(*role) && r.bottom() <= key.top() && (r.left() - key.left()).abs() < 1.0)
+            .map(|c| c.2)
+            .max_by(|a, b| a.bottom().partial_cmp(&b.bottom()).unwrap())
     }
 
     /// Scroll Settings (with the wheel over it) until the key box and its buttons are inside the scrolling area.
     fn reach_the_key(h: &mut Harness) {
         for _ in 0..40 {
-            let area = h.controls.values().filter(|(role, _, r)| *role == accesskit::Role::ScrollBar && r.width() <= 6.0 && r.height() > 100.0).map(|c| c.2).max_by(|a, b| a.left().partial_cmp(&b.left()).unwrap()); // the page's bar is the right-most (the tab list has one too)
+            let area = h
+                .controls
+                .values()
+                .filter(|(role, _, r)| *role == accesskit::Role::ScrollBar && r.width() <= 6.0 && r.height() > 100.0)
+                .map(|c| c.2)
+                .max_by(|a, b| a.left().partial_cmp(&b.left()).unwrap()); // the page's bar is the right-most (the tab list has one too)
             let (Some(area), Some(key)) = (area, key_box(h)) else { return };
             let buttons = key_button(h, "📋 Paste").map_or(key, |b| b.union(key));
-            let dy = if buttons.bottom() > area.bottom() { -50.0 } else if buttons.top() < area.top() { 50.0 } else { return };
+            let dy = if buttons.bottom() > area.bottom() {
+                -50.0
+            } else if buttons.top() < area.top() {
+                50.0
+            } else {
+                return;
+            };
             let p = egui::pos2(key.center().x.min(area.left() - 10.0), area.center().y);
             h.run(vec![egui::Event::PointerMoved(p)]);
-            h.run(vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, dy), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
+            h.run(vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, dy),
+                modifiers: Default::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            }]);
             h.run(vec![]);
         }
     }
@@ -2247,7 +2920,9 @@ mod clickthrough {
         h.run(vec![egui::Event::PointerMoved(p)]);
         h.run(vec![touch(egui::TouchPhase::Start), button(true)]);
         h.run(vec![touch(egui::TouchPhase::End), button(false)]);
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
     }
 
     fn tap_key_button(h: &mut Harness, label: &str) {
@@ -2258,7 +2933,8 @@ mod clickthrough {
 
     /// Where the box, its buttons and its check line are, for a failure message.
     fn dump(h: &Harness) -> String {
-        let mut v: Vec<String> = h.controls.values().map(|(role, l, r)| format!("{role:?} {l:?} {:.0}x{:.0} at {:.0},{:.0}", r.width(), r.height(), r.left(), r.top())).collect();
+        let mut v: Vec<String> =
+            h.controls.values().map(|(role, l, r)| format!("{role:?} {l:?} {:.0}x{:.0} at {:.0},{:.0}", r.width(), r.height(), r.left(), r.top())).collect();
         v.sort();
         v.extend(h.texts.values().map(|t| format!("text {t:?}")));
         v.join("\n  ")
@@ -2280,7 +2956,9 @@ mod clickthrough {
             tap_key_button(&mut h, "👁 Show");
             let key = key_box(&h).expect("a key box");
             finger_tap(&mut h, key.center());
-            for _ in 0..30 { h.run(vec![]); }
+            for _ in 0..30 {
+                h.run(vec![]);
+            }
             h.shot(&dir.join(format!("{name}-shown-keyboard.png")));
         }
     }
@@ -2368,7 +3046,9 @@ mod clickthrough {
             reach_the_key(&mut h);
             let before = key_box(&h).unwrap_or_else(|| panic!("{name}: no key box\n  {}", dump(&h)));
             finger_tap(&mut h, before.center());
-            for _ in 0..30 { h.run(vec![]); }
+            for _ in 0..30 {
+                h.run(vec![]);
+            }
             let after = key_box(&h).unwrap_or_else(|| panic!("{name}: key box gone\n  {}", dump(&h)));
             assert!(visible.contains_rect(after), "{name}: the key box {after:?} is hidden by the keyboard (visible {visible:?})\n  {}", dump(&h));
             let paste = key_button(&h, "📋 Paste");
@@ -2381,18 +3061,27 @@ mod clickthrough {
     use crate::model::Kind;
     use crate::share::{Dest, Item};
 
-    fn shared_link(title: &str) -> Item { Item::Link { url: "https://doc.rust-lang.org/std/vec/struct.Vec.html".into(), title: title.into() } }
+    fn shared_link(title: &str) -> Item {
+        Item::Link { url: "https://doc.rust-lang.org/std/vec/struct.Vec.html".into(), title: title.into() }
+    }
 
     /// Something is shared into the running app, a few frames later the picker is up.
     fn share(h: &mut Harness, items: Vec<Item>) {
         h.app.offer_share(items);
-        for _ in 0..6 { h.run(vec![]); }
+        for _ in 0..6 {
+            h.run(vec![]);
+        }
     }
 
-    fn picker_open(h: &Harness) -> bool { matches!(h.app.st.modals.top(), Some(ActiveModal::Share(_))) }
+    fn picker_open(h: &Harness) -> bool {
+        matches!(h.app.st.modals.top(), Some(ActiveModal::Share(_)))
+    }
 
     fn draft(h: &Harness) -> &crate::share::ShareDraft {
-        match h.app.st.modals.top() { Some(ActiveModal::Share(d)) => d, _ => panic!("the share picker is not open") }
+        match h.app.st.modals.top() {
+            Some(ActiveModal::Share(d)) => d,
+            _ => panic!("the share picker is not open"),
+        }
     }
 
     fn names(h: &Harness) -> Vec<String> {
@@ -2406,11 +3095,23 @@ mod clickthrough {
     /// Tap a control of the picker by its name (the same names are in the notebook pane behind it).
     fn try_pick(h: &mut Harness, label: &str) -> bool {
         // a dialog settles over a frame or two after its contents changed: aim at where the control is by then
-        for _ in 0..3 { h.run(vec![]); }
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
         let d = dialog_rect(h, "share").expect("the picker is not on screen");
-        let Some(r) = h.nodes.values().filter(|(l, r)| l == label && d.contains_rect(*r)).map(|(_, r)| *r).min_by(|a, b| (a.top(), a.left()).partial_cmp(&(b.top(), b.left())).unwrap()) else { return false };
+        let Some(r) = h
+            .nodes
+            .values()
+            .filter(|(l, r)| l == label && d.contains_rect(*r))
+            .map(|(_, r)| *r)
+            .min_by(|a, b| (a.top(), a.left()).partial_cmp(&(b.top(), b.left())).unwrap())
+        else {
+            return false;
+        };
         // a mouse press on a mouse layout, a touch on a finger layout (as `try_click` does)
-        if h.touch { tap_at(h, r.center()); } else {
+        if h.touch {
+            tap_at(h, r.center());
+        } else {
             let p = r.center();
             let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
             h.run(vec![egui::Event::PointerMoved(p)]);
@@ -2422,16 +3123,30 @@ mod clickthrough {
     }
 
     fn pick(h: &mut Harness, label: &str) {
-        if !try_pick(h, label) { panic!("no {label:?} in the picker; it shows {:?}", names(h)); }
+        if !try_pick(h, label) {
+            panic!("no {label:?} in the picker; it shows {:?}", names(h));
+        }
     }
 
     fn page_by(h: &Harness, title: &str) -> crate::Page {
-        h.app.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).find(|p| p.title == title).unwrap_or_else(|| panic!("no page {title:?}")).clone()
+        h.app
+            .store
+            .notebooks
+            .iter()
+            .flat_map(|n| &n.sections)
+            .flat_map(|s| &s.pages)
+            .find(|p| p.title == title)
+            .unwrap_or_else(|| panic!("no page {title:?}"))
+            .clone()
     }
 
-    fn open_page(h: &mut Harness) -> crate::Page { h.app.page().clone() }
+    fn open_page(h: &mut Harness) -> crate::Page {
+        h.app.page().clone()
+    }
 
-    fn title_field(h: &Harness) -> Option<egui::Rect> { h.ctx.read_response(egui::Id::unique("share-title")).map(|r| r.rect) }
+    fn title_field(h: &Harness) -> Option<egui::Rect> {
+        h.ctx.read_response(egui::Id::unique("share-title")).map(|r| r.rect)
+    }
 
     #[test]
     fn a_share_asks_where_to_put_it_and_starts_on_the_page_that_is_open() {
@@ -2465,7 +3180,9 @@ mod clickthrough {
         let page = page_by(&h, "App ideas");
         assert_eq!(page.blocks.len(), before + 1);
         match &page.blocks.last().unwrap().kind {
-            Kind::Link { url, title } => assert_eq!((url.as_str(), title.as_str()), ("https://doc.rust-lang.org/std/vec/struct.Vec.html", "Vec in std::vec - Rust")),
+            Kind::Link { url, title } => {
+                assert_eq!((url.as_str(), title.as_str()), ("https://doc.rust-lang.org/std/vec/struct.Vec.html", "Vec in std::vec - Rust"))
+            }
             _ => panic!("a link block was expected"),
         }
         assert_eq!(open_page(&mut h).id, page.id, "the app shows where it went");
@@ -2498,7 +3215,9 @@ mod clickthrough {
         let mut h = Harness::new();
         share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
         pick(&mut h, "＋  New page here");
-        for _ in 0..6 { h.run(vec![]); }
+        for _ in 0..6 {
+            h.run(vec![]);
+        }
         let field = title_field(&h).expect("the title field");
         finger_tap(&mut h, field.center());
         h.run(vec![egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND }]);
@@ -2521,7 +3240,11 @@ mod clickthrough {
         // go somewhere else entirely, then share again
         h.app.go_to(1, 0, 0);
         share(&mut h, vec![shared_link("Two")]);
-        assert_eq!(draft(&h).dest, Some(Dest { nb: h.app.store.notebooks[0].id, sec: quick, page: None }), "\"new page here\" in Quick Notes, not the open page");
+        assert_eq!(
+            draft(&h).dest,
+            Some(Dest { nb: h.app.store.notebooks[0].id, sec: quick, page: None }),
+            "\"new page here\" in Quick Notes, not the open page"
+        );
         pick(&mut h, "Cancel");
         // an existing page is remembered too, and survives a restart (the setting is saved with the others)
         share(&mut h, vec![shared_link("Three")]);
@@ -2553,7 +3276,11 @@ mod clickthrough {
             image::RgbaImage::new(8, 8).save(&png).unwrap();
             share(&mut h, vec![Item::Image { path: png.clone(), name: "photo.png".into() }, shared_link("x")]);
             assert!(picker_open(&h) && png.exists());
-            if how == "Esc" { key(&mut h, egui::Key::Escape, egui::Modifiers::NONE) } else { pick(&mut h, how) }
+            if how == "Esc" {
+                key(&mut h, egui::Key::Escape, egui::Modifiers::NONE)
+            } else {
+                pick(&mut h, how)
+            }
             h.run(vec![]);
             assert!(!picker_open(&h), "{how} closes it");
             assert!(!png.exists(), "{how}: the copy of the picture is deleted");
@@ -2677,22 +3404,39 @@ mod clickthrough {
             let mut h = device(w, hgt, ppp);
             set_bars(&mut h, kb, kb);
             share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
-            for _ in 0..24 { h.run(vec![]); }
+            for _ in 0..24 {
+                h.run(vec![]);
+            }
             let room = room(&h);
             // Add is reachable (scrolling the sheet if the room is short) and is a full-size target
             let mut add = node(&h, "Add");
             for _ in 0..12 {
-                if add.is_some_and(|r| room.expand(1.0).contains_rect(r)) { break; }
+                if add.is_some_and(|r| room.expand(1.0).contains_rect(r)) {
+                    break;
+                }
                 let p = room.center();
-                h.run(vec![egui::Event::PointerMoved(p), egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -200.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
-                for _ in 0..12 { h.run(vec![]); }
+                h.run(vec![
+                    egui::Event::PointerMoved(p),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -200.0),
+                        modifiers: Default::default(),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                    },
+                ]);
+                for _ in 0..12 {
+                    h.run(vec![]);
+                }
                 add = node(&h, "Add");
             }
             let add = add.unwrap_or_else(|| panic!("{name}: no Add button"));
             assert!(room.expand(1.0).contains_rect(add), "{name}: Add {add:?} can't be reached above the keyboard {room:?}");
             assert!(add.width() >= 43.9 && add.height() >= 43.9, "{name}: Add is {:.0}x{:.0}", add.width(), add.height());
             for label in ["Cancel", "＋  New page here"] {
-                if let Some(r) = node(&h, label) { assert!(r.height() >= 43.9, "{name}: {label} is {:.0} high", r.height()); }
+                if let Some(r) = node(&h, label) {
+                    assert!(r.height() >= 43.9, "{name}: {label} is {:.0} high", r.height());
+                }
             }
         }
     }
@@ -2700,7 +3444,9 @@ mod clickthrough {
     /// The picker for a new page, which has the one field the keyboard comes up for.
     fn picker_for_a_new_page(h: &mut Harness) {
         h.app.offer_share(vec![shared_link("Vec in std::vec - Rust")]);
-        if let Some(d) = h.app.st.modals.share_mut() { d.dest = d.dest.map(|x| Dest { page: None, ..x }); }
+        if let Some(d) = h.app.st.modals.share_mut() {
+            d.dest = d.dest.map(|x| Dest { page: None, ..x });
+        }
     }
 
     #[test]
@@ -2715,11 +3461,15 @@ mod clickthrough {
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
-            for _ in 0..24 { h.run(vec![]); }
+            for _ in 0..24 {
+                h.run(vec![]);
+            }
             let (rect, add) = (dialog_rect(&h, "share").unwrap(), node(&h, "Add").unwrap());
             for label in ["Ideas", "＋  New page here", "Quick Notes", "Lectures"] {
                 pick(&mut h, label);
-                for _ in 0..24 { h.run(vec![]); }
+                for _ in 0..24 {
+                    h.run(vec![]);
+                }
                 assert_eq!((dialog_rect(&h, "share"), node(&h, "Add")), (Some(rect), Some(add)), "{name}: choosing {label:?} moved the dialog or its buttons");
             }
         }
@@ -2727,12 +3477,19 @@ mod clickthrough {
 
     // ---- focus: a tap outside a text field lets go of it (softkb.rs then hides the keyboard) ----
 
-    fn focused(h: &Harness) -> Option<egui::Id> { h.ctx.memory(|m| m.focused()) }
+    fn focused(h: &Harness) -> Option<egui::Id> {
+        h.ctx.memory(|m| m.focused())
+    }
 
     /// What the Android soft keyboard does: `softkb::Ctl` driven by the real app's frames, the way `app/frame.rs` drives it,
     /// with a keyboard that is up after a show and down after a hide (or Back).
     #[derive(Default)]
-    struct Keyboard { ctl: crate::softkb::Ctl, up: bool, shows: u32, hides: u32 }
+    struct Keyboard {
+        ctl: crate::softkb::Ctl,
+        up: bool,
+        shows: u32,
+        hides: u32,
+    }
 
     impl Keyboard {
         fn run(&mut self, h: &mut Harness, events: Vec<egui::Event>) {
@@ -2746,11 +3503,21 @@ mod clickthrough {
                 tapped: crate::softkb::tap_on_field(&h.ctx, focus),
                 visible: self.up,
             });
-            if out.show.is_some() { self.up = true; self.shows += 1; }
-            if out.hide { self.up = false; self.hides += 1; }
+            if out.show.is_some() {
+                self.up = true;
+                self.shows += 1;
+            }
+            if out.hide {
+                self.up = false;
+                self.hides += 1;
+            }
         }
 
-        fn frames(&mut self, h: &mut Harness, n: usize) { for _ in 0..n { self.run(h, vec![]); } }
+        fn frames(&mut self, h: &mut Harness, n: usize) {
+            for _ in 0..n {
+                self.run(h, vec![]);
+            }
+        }
 
         fn tap(&mut self, h: &mut Harness, p: egui::Pos2) {
             let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -2763,14 +3530,18 @@ mod clickthrough {
         }
 
         /// The system's Back: it hides the keyboard, the field keeps its focus.
-        fn back(&mut self) { self.up = false; }
+        fn back(&mut self) {
+            self.up = false;
+        }
     }
 
     /// A touch device on an empty first page, nothing focused, with the settings as they start (never touched).
     fn fresh_page() -> Harness {
         let mut h = device(800.0, 1280.0, 2.0);
         h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.clear();
-        for _ in 0..5 { h.run(vec![]); }
+        for _ in 0..5 {
+            h.run(vec![]);
+        }
         assert!(h.app.st.nav.touch_ui && focused(&h).is_none());
         assert_eq!(h.app.st.p.click_to_type_choice, None, "nobody has chosen yet");
         h
@@ -2786,7 +3557,8 @@ mod clickthrough {
     /// Where a field is on screen (a widget's rect is in its layer's own coordinates, and the page is a transformed layer).
     /// (Not `read_response`: it re-runs the interaction, and after a click elsewhere that drops the field's focus.)
     fn rect_of(h: &Harness, id: egui::Id) -> egui::Rect {
-        let (layer, rect) = h.ctx.viewport(|v| v.this_pass.widgets.get(id).or_else(|| v.prev_pass.widgets.get(id)).map(|w| (w.layer_id, w.rect))).expect("the field is drawn");
+        let (layer, rect) =
+            h.ctx.viewport(|v| v.this_pass.widgets.get(id).or_else(|| v.prev_pass.widgets.get(id)).map(|w| (w.layer_id, w.rect))).expect("the field is drawn");
         h.ctx.layer_transform_to_global(layer).unwrap_or_default() * rect
     }
 
@@ -2819,7 +3591,7 @@ mod clickthrough {
         kb.frames(&mut h, 20);
         assert_eq!((page_blocks(&h), h.app.st.canvas.editing.is_some(), kb.up), (1, true, true), "the Text button makes a note and opens the keyboard");
         kb.run(&mut h, vec![egui::Event::Text("hello".into())]); // (an empty note is dropped when the cursor leaves it)
-        // a tap on empty paper only drops the cursor, as before
+                                                                 // a tap on empty paper only drops the cursor, as before
         kb.tap(&mut h, elsewhere);
         assert_eq!((page_blocks(&h), focused(&h), kb.up), (1, None, false));
         kb.tap(&mut h, spot);
@@ -2865,7 +3637,9 @@ mod clickthrough {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.clear();
-        for _ in 0..5 { h.run(vec![]); }
+        for _ in 0..5 {
+            h.run(vec![]);
+        }
         assert!(!h.app.st.nav.touch_ui && h.app.st.p.click_to_type_choice.is_none());
         let p = h.app.st.canvas.sheet.left_top() + egui::vec2(150.0, 200.0);
         let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -3005,8 +3779,12 @@ mod clickthrough {
         let page = h.app.pg;
         let (nb, sec) = (h.app.nb, h.app.sec);
         h.app.store.notebooks[nb].sections[sec].pages[page].blocks.push(crate::model::Block {
-            id: 9001, pos: [0.0, 600.0], width: 600.0, tag: Default::default(),
-            kind: crate::model::Kind::Image { file: "lecture-page1.png".into() }, t: 0.0,
+            id: 9001,
+            pos: [0.0, 600.0],
+            width: 600.0,
+            tag: Default::default(),
+            kind: crate::model::Kind::Image { file: "lecture-page1.png".into() },
+            t: 0.0,
         });
         kb.frames(&mut h, 10);
         start_note(&mut h, &mut kb, sheet.left_top() + egui::vec2(150.0, 100.0));
@@ -3025,7 +3803,9 @@ mod clickthrough {
     fn a_mouse_click_on_empty_paper_while_typing_still_starts_a_note() {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
-        for _ in 0..30 { h.run(vec![]); }
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
         h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.clear();
         h.run(vec![]);
         let sheet = h.app.st.canvas.sheet;
@@ -3034,8 +3814,12 @@ mod clickthrough {
             h.run(vec![egui::Event::PointerMoved(p)]);
             h.run(vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }]);
             h.run(vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }]);
-            for _ in 0..5 { h.run(vec![]); }
-            if k == 0 { h.run(vec![egui::Event::Text("hi".into())]); }
+            for _ in 0..5 {
+                h.run(vec![]);
+            }
+            if k == 0 {
+                h.run(vec![egui::Event::Text("hi".into())]);
+            }
         }
         assert_eq!(page_blocks(&h), 2, "with a mouse a click on empty paper is a new note, as before");
     }
@@ -3060,7 +3844,10 @@ mod clickthrough {
             kb.run(&mut h, vec![touch(egui::TouchPhase::Start), button(true)]);
             kb.run(&mut h, vec![touch(egui::TouchPhase::End), button(false)]);
             assert!(focused(&h).is_some() && focused(&h) != before, "switch {k}: the tapped field has focus right away");
-            for _ in 0..20 { kb.run(&mut h, vec![]); assert!(focused(&h).is_some(), "switch {k}: no frame without focus"); }
+            for _ in 0..20 {
+                kb.run(&mut h, vec![]);
+                assert!(focused(&h).is_some(), "switch {k}: no frame without focus");
+            }
         }
         assert_eq!((kb.hides, kb.up, kb.shows), (0, true, 4), "the keyboard restarts for each field and is never hidden in between");
         assert_ne!(focused(&h), Some(server_id));

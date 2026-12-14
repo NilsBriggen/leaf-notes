@@ -1,8 +1,8 @@
 //! WebDAV remote (Nextcloud…): `LeafNotes/` on the server, Basic auth.
 use super::remote::{agent, Got, Put, Remote};
-use super::LIBRARY_FILE;
 use super::settings::SyncSettings;
 use super::url::validate_http_url;
+use super::LIBRARY_FILE;
 use crate::tf;
 use std::io::Read;
 use std::path::Path;
@@ -19,10 +19,7 @@ impl DavRemote {
         let url = s.url.trim().trim_end_matches('/');
         validate_http_url(url, s.allow_lan_http)?;
         let agent = agent(quick);
-        let auth = format!(
-            "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", s.user.trim(), s.password))
-        );
+        let auth = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", s.user.trim(), s.password)));
         let r = DavRemote { agent, dir: format!("{url}/LeafNotes/"), auth };
         r.mkcol("")?;
         r.mkcol("files/")?;
@@ -30,18 +27,9 @@ impl DavRemote {
         Ok(r)
     }
 
-    fn dav(
-        &self,
-        method: &str,
-        path: &str,
-        headers: &[(&str, &str)],
-        body: Option<Vec<u8>>,
-    ) -> Result<ureq::http::Response<ureq::Body>, String> {
+    fn dav(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Result<ureq::http::Response<ureq::Body>, String> {
         let DavRemote { agent, dir, auth } = self;
-        let mut b = ureq::http::Request::builder()
-            .method(method)
-            .uri(format!("{dir}{path}"))
-            .header("authorization", auth.as_str());
+        let mut b = ureq::http::Request::builder().method(method).uri(format!("{dir}{path}")).header("authorization", auth.as_str());
         for (k, v) in headers {
             b = b.header(*k, *v);
         }
@@ -76,12 +64,7 @@ impl Remote for DavRemote {
             304 => Ok(Got::Same),
             200 => {
                 let tag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-                let b = resp
-                    .body_mut()
-                    .with_config()
-                    .limit(1 << 31)
-                    .read_to_vec()
-                    .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
+                let b = resp.body_mut().with_config().limit(1 << 31).read_to_vec().map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
                 Ok(Got::Data(b, tag))
             }
             s => Err(tf!("The sync server answered {s} when reading the notes.", s = s)),
@@ -96,9 +79,7 @@ impl Remote for DavRemote {
         };
         let resp = self.dav("PUT", LIBRARY_FILE, &h, Some(bytes.to_vec()))?;
         match resp.status().as_u16() {
-            200..=299 => Ok(Put::Done(
-                resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string(),
-            )),
+            200..=299 => Ok(Put::Done(resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string())),
             412 => Ok(Put::Changed),
             s => Err(tf!("The sync server answered {s} when saving the notes.", s = s)),
         }
@@ -110,12 +91,7 @@ impl Remote for DavRemote {
         match resp.status().as_u16() {
             404 => Ok(None),
             200 => {
-                let b = resp
-                    .body_mut()
-                    .with_config()
-                    .limit(1 << 28)
-                    .read_to_vec()
-                    .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
+                let b = resp.body_mut().with_config().limit(1 << 28).read_to_vec().map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
                 Ok(Some(b))
             }
             s => Err(tf!("The sync server answered {s} when reading the notes.", s = s)),

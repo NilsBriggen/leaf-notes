@@ -11,9 +11,7 @@ pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
 pub(crate) use audio_pill::{audio_pill, recording_pill};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
-pub(crate) use ink::{
-    ink_input, paint_stroke, seg_width, selection_bounds, selection_handles, smooth_passes, trail,
-};
+pub(crate) use ink::{ink_input, paint_stroke, seg_width, selection_bounds, selection_handles, smooth_passes, trail};
 pub(crate) use popup::Popup;
 
 use crate::chrome::format_date;
@@ -48,9 +46,7 @@ pub(crate) fn outline(page: &Page) -> Vec<(f32, String)> {
                 .filter(|(_, l)| matches!(rich::classify(l).0, rich::LineKind::Heading(_)))
                 .map(|(i, l)| (b.pos[1] + i as f32 * 22.0, l.trim_start_matches(['#', ' ']).to_string()))
                 .collect(),
-            Kind::Image { file } => printout_page_num(file)
-                .map(|n| vec![(b.pos[1] + 30.0, tf!("Page {n}", n = n))])
-                .unwrap_or_default(),
+            Kind::Image { file } => printout_page_num(file).map(|n| vec![(b.pos[1] + 30.0, tf!("Page {n}", n = n))]).unwrap_or_default(),
             _ => vec![],
         })
         .filter(|(_, t)| !t.trim().is_empty())
@@ -79,33 +75,51 @@ pub(crate) fn page_menu(ui: &mut egui::Ui, page: &Page, st: &mut St, linked_from
         ui.label(RichText::new(tr("↩ Linked from")).size(10.5).weak());
         for (title, at) in linked_from {
             let t = if title.trim().is_empty() { tr("Untitled page") } else { title.as_str() };
-            if ui.button(t).clicked() { action = Some(PageAction::Go(at.0, at.1, at.2)); ui.close(); }
+            if ui.button(t).clicked() {
+                action = Some(PageAction::Go(at.0, at.1, at.2));
+                ui.close();
+            }
         }
         ui.separator();
     }
-        if ui.button(tr("⧉  Duplicate page")).clicked() { action = Some(PageAction::Duplicate); ui.close(); }
-        if ui.button(tr("🕓  Page history…")).clicked() { action = Some(PageAction::History); ui.close(); }
-        if ui.button(tr("⎘  Copy as Markdown")).clicked() { action = Some(PageAction::Copy); ui.close(); }
-        if crate::export::printout_source(page, &|id| st.canvas.heights.get(&id).copied()).is_some() {
-            if ui.button(tr("⇩  Export printout with notes (PDF)…")).tip("The original PDF pages, with your ink and typed notes on top").clicked() {
-                action = Some(PageAction::Pdf(false));
-                ui.close();
-            }
-            if ui.button(tr("⇩  Export whole page as PDF…")).clicked() {
-                action = Some(PageAction::Pdf(true));
-                ui.close();
-            }
-        } else if ui.button(tr("⇩  Export as PDF…")).tip("Just the part of the page you wrote on, with the title, on A4 pages").clicked() {
+    if ui.button(tr("⧉  Duplicate page")).clicked() {
+        action = Some(PageAction::Duplicate);
+        ui.close();
+    }
+    if ui.button(tr("🕓  Page history…")).clicked() {
+        action = Some(PageAction::History);
+        ui.close();
+    }
+    if ui.button(tr("⎘  Copy as Markdown")).clicked() {
+        action = Some(PageAction::Copy);
+        ui.close();
+    }
+    if crate::export::printout_source(page, &|id| st.canvas.heights.get(&id).copied()).is_some() {
+        if ui.button(tr("⇩  Export printout with notes (PDF)…")).tip("The original PDF pages, with your ink and typed notes on top").clicked() {
+            action = Some(PageAction::Pdf(false));
+            ui.close();
+        }
+        if ui.button(tr("⇩  Export whole page as PDF…")).clicked() {
             action = Some(PageAction::Pdf(true));
             ui.close();
         }
-        if ui.button(tr("⇪  Export as Markdown…")).clicked() { action = Some(PageAction::Export); ui.close(); }
-        if page.kind == PageKind::Deck && ui.button(tr("▶  Study this deck")).clicked() { action = Some(PageAction::Study); ui.close(); }
-        ui.separator();
-        if ui.button(RichText::new(tr("🗑  Delete page")).color(crate::chrome::danger_color(ui))).clicked() {
-            action = Some(PageAction::Delete);
-            ui.close();
-        }
+    } else if ui.button(tr("⇩  Export as PDF…")).tip("Just the part of the page you wrote on, with the title, on A4 pages").clicked() {
+        action = Some(PageAction::Pdf(true));
+        ui.close();
+    }
+    if ui.button(tr("⇪  Export as Markdown…")).clicked() {
+        action = Some(PageAction::Export);
+        ui.close();
+    }
+    if page.kind == PageKind::Deck && ui.button(tr("▶  Study this deck")).clicked() {
+        action = Some(PageAction::Study);
+        ui.close();
+    }
+    ui.separator();
+    if ui.button(RichText::new(tr("🗑  Delete page")).color(crate::chrome::danger_color(ui))).clicked() {
+        action = Some(PageAction::Delete);
+        ui.close();
+    }
     action
 }
 
@@ -142,9 +156,7 @@ pub(crate) const PAGE_BLOCK: &str = "Page block";
 
 /// True if `file` is a rendered PDF printout page (`<stem>-page<N>.png`).
 pub(crate) fn printout_page_num(file: &str) -> Option<u32> {
-    file.strip_suffix(".png")
-        .and_then(|f| f.rsplit_once("-page"))
-        .and_then(|(_, n)| n.parse::<u32>().ok())
+    file.strip_suffix(".png").and_then(|f| f.rsplit_once("-page")).and_then(|(_, n)| n.parse::<u32>().ok())
 }
 
 pub(crate) fn page_view(
@@ -171,7 +183,10 @@ pub(crate) fn page_view(
                 ui.horizontal_wrapped(|ui| {
                     if !touch {
                         if !st.nav.nav_back.is_empty()
-                            && ui.add(crate::touch::button(RichText::new("◂").size(12.0)).frame_when_inactive(false)).tip("Back to the page before (Alt+←)").clicked()
+                            && ui
+                                .add(crate::touch::button(RichText::new("◂").size(12.0)).frame_when_inactive(false))
+                                .tip("Back to the page before (Alt+←)")
+                                .clicked()
                         {
                             action = Some(PageAction::Nav(true));
                         }
@@ -193,7 +208,10 @@ pub(crate) fn page_view(
                         ui.label(RichText::new(tr("↩ Linked from")).size(11.0).weak());
                         for (title, at) in backlinks {
                             let t = if title.trim().is_empty() { tr("Untitled page") } else { title.as_str() };
-                            if ui.add(crate::touch::button(RichText::new(t).size(11.0).color(accent(ui))).corner_radius(9).min_tap(Vec2::new(0.0, 18.0))).clicked() {
+                            if ui
+                                .add(crate::touch::button(RichText::new(t).size(11.0).color(accent(ui))).corner_radius(9).min_tap(Vec2::new(0.0, 18.0)))
+                                .clicked()
+                            {
                                 action = Some(PageAction::Go(at.0, at.1, at.2));
                             }
                         }
@@ -258,11 +276,11 @@ pub(crate) fn page_view(
                         }
                         let star = ui
                             .add(
-                                crate::touch::button(
-                                    RichText::new(if fav { "★" } else { "☆" })
-                                        .size(18.0)
-                                        .color(if fav { Color32::from_rgb(234, 179, 8) } else { ui.visuals().weak_text_color() }),
-                                )
+                                crate::touch::button(RichText::new(if fav { "★" } else { "☆" }).size(18.0).color(if fav {
+                                    Color32::from_rgb(234, 179, 8)
+                                } else {
+                                    ui.visuals().weak_text_color()
+                                }))
                                 .frame_when_inactive(false),
                             )
                             .tip(if fav { "Remove from favourites" } else { "Add to favourites" });
@@ -271,7 +289,9 @@ pub(crate) fn page_view(
                         }
                         egui::Popup::menu(&m).show(|ui| {
                             let more: &[(String, (usize, usize, usize))] = if st.nav.compact || st.p.writing_mode { backlinks } else { &[] };
-                            if let Some(a) = page_menu(ui, page, st, more) { action = Some(a); }
+                            if let Some(a) = page_menu(ui, page, st, more) {
+                                action = Some(a);
+                            }
                         });
                     });
                 });
@@ -298,10 +318,9 @@ pub(crate) fn page_view(
                 st.say("The page title is up here. Ink goes on the paper below the line.");
             }
             let r = ui.available_rect_before_wrap();
-            let mut sheet = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
-                Pos2::new(r.left() - ml as f32, r.top()),
-                Pos2::new(r.right() + 12.0, r.bottom() - 10.0),
-            )));
+            let mut sheet = ui.new_child(
+                egui::UiBuilder::new().max_rect(Rect::from_min_max(Pos2::new(r.left() - ml as f32, r.top()), Pos2::new(r.right() + 12.0, r.bottom() - 10.0))),
+            );
             ui.advance_cursor_after_rect(r);
             let ui = &mut sheet;
             let avail = ui.available_size();
@@ -309,12 +328,8 @@ pub(crate) fn page_view(
             st.canvas.rect = Some(outer);
             st.canvas.sheet = outer;
             let mut view = st.canvas.views.get(&page.id).copied().unwrap_or(Rect::from_min_size(Pos2::ZERO, avail));
-            let content_right = page
-                .blocks
-                .iter()
-                .map(|b| b.pos[0] + b.width)
-                .chain(page.strokes.iter().flat_map(|s| s.points.iter().map(|p| p[0])))
-                .fold(0.0, f32::max);
+            let content_right =
+                page.blocks.iter().map(|b| b.pos[0] + b.width).chain(page.strokes.iter().flat_map(|s| s.points.iter().map(|p| p[0]))).fold(0.0, f32::max);
             let mut scale = st.canvas.scales.get(&page.id).copied().unwrap_or_else(|| {
                 if avail.x < 600.0 && content_right > avail.x - 12.0 {
                     (avail.x / (content_right + 16.0)).clamp(0.42, 1.0)
@@ -382,8 +397,17 @@ pub(crate) fn page_view(
                 if capture_failed {
                     if let Some(c) = st.canvas.capture.take() {
                         (st.p.show_nav, st.p.show_ai, st.p.ribbon_open) = c.keep;
-                        if let Some(v) = c.view { st.canvas.views.insert(c.page, v); }
-                        match c.scale { Some(sc) => { st.canvas.scales.insert(c.page, sc); } None => { st.canvas.scales.remove(&c.page); } }
+                        if let Some(v) = c.view {
+                            st.canvas.views.insert(c.page, v);
+                        }
+                        match c.scale {
+                            Some(sc) => {
+                                st.canvas.scales.insert(c.page, sc);
+                            }
+                            None => {
+                                st.canvas.scales.remove(&c.page);
+                            }
+                        }
                         st.say("⚠ PDF export failed because the screenshot was interrupted.");
                     }
                 }
@@ -449,10 +473,7 @@ pub(crate) fn page_view(
                 }
             }
             st.canvas.canvas_avail = avail;
-            egui::Scene::new()
-                .zoom_range(0.3..=4.0)
-                .max_inner_size(Vec2::splat(75_000.0))
-                .show(ui, &mut view, |ui| canvas(ui, page, st));
+            egui::Scene::new().zoom_range(0.3..=4.0).max_inner_size(Vec2::splat(75_000.0)).show(ui, &mut view, |ui| canvas(ui, page, st));
             view = view.translate(Vec2::new((-view.left()).max(0.0), (-view.top()).max(0.0)));
             // Subtle right-edge scroll indicator when page content extends below the visible canvas.
             if st.canvas.capture.is_none() && avail.y > 80.0 {
@@ -504,14 +525,22 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let hc = crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed);
     let clip = ui.clip_rect();
     let line = if hc {
-        if dark { Color32::from_gray(115) } else { Color32::from_gray(140) }
+        if dark {
+            Color32::from_gray(115)
+        } else {
+            Color32::from_gray(140)
+        }
     } else if dark {
         Color32::from_gray(52)
     } else {
         Color32::from_rgb(220, 232, 240)
     };
     let margin_col = if hc {
-        if dark { Color32::from_rgb(220, 120, 120) } else { Color32::from_rgb(175, 45, 45) }
+        if dark {
+            Color32::from_rgb(220, 120, 120)
+        } else {
+            Color32::from_rgb(175, 45, 45)
+        }
     } else if dark {
         Color32::from_rgb(90, 50, 50)
     } else {
@@ -551,7 +580,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         }
         Paper::Music => {
             let staff = if hc {
-                if dark { Color32::from_gray(145) } else { Color32::from_gray(100) }
+                if dark {
+                    Color32::from_gray(145)
+                } else {
+                    Color32::from_gray(100)
+                }
             } else if dark {
                 Color32::from_gray(78)
             } else {
@@ -584,7 +617,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let auto_pen = st.canvas.tool == Tool::Type && !st.p.draw_finger && (st.p.pen_detect || st.canvas.input == Input::Pen);
     let to_page = ui.ctx().layer_transform_from_global(ui.layer_id()).unwrap_or_default();
     let pressed_at = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.button_pressed(egui::PointerButton::Primary))).map(|q| to_page * q);
-    if auto_pen && st.canvas.input == Input::Pen && !egui::Popup::is_any_open(ui.ctx()) && pressed_at.is_some_and(|p| ui.clip_rect().contains(p) && rect.contains(p)) {
+    if auto_pen
+        && st.canvas.input == Input::Pen
+        && !egui::Popup::is_any_open(ui.ctx())
+        && pressed_at.is_some_and(|p| ui.clip_rect().contains(p) && rect.contains(p))
+    {
         st.canvas.tool = Tool::Pen;
         st.canvas.editing = None;
         st.say("✏ Picked up your pen. Choose Type in the toolbar to type again.");
@@ -608,13 +645,10 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let clicked = bg.clicked() || paper_click.is_some();
     let click_pos = paper_click.or_else(|| bg.interact_pointer_pos());
     let typing = st.canvas.tool == Tool::Type || st.canvas.ink_pass;
-    let heard = (clicked && typing && st.audio.listen && !page.recordings.is_empty())
-        .then_some(click_pos)
-        .flatten()
-        .and_then(|p| {
-            let q = p - o.to_vec2();
-            page.strokes.iter().find(|s| s.points.iter().any(|v| (v[0] - q.x).hypot(v[1] - q.y) < 12.0)).map(|s| s.t)
-        });
+    let heard = (clicked && typing && st.audio.listen && !page.recordings.is_empty()).then_some(click_pos).flatten().and_then(|p| {
+        let q = p - o.to_vec2();
+        page.strokes.iter().find(|s| s.points.iter().any(|v| (v[0] - q.x).hypot(v[1] - q.y) < 12.0)).map(|s| s.t)
+    });
     if let Some(t) = heard {
         jump_to(page, st, t);
     } else if clicked && typing && st.canvas.typing_at_start {
@@ -661,7 +695,8 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         } else {
             "Click anywhere to type, or pick the pen to write. Type / for tables, maths and more."
         });
-        let g = ui.painter().layout(hint.to_string(), FontId::proportional(14.0), ui.visuals().weak_text_color(), (ui.clip_rect().right() - o.x - 56.0).max(160.0));
+        let g =
+            ui.painter().layout(hint.to_string(), FontId::proportional(14.0), ui.visuals().weak_text_color(), (ui.clip_rect().right() - o.x - 56.0).max(160.0));
         ui.painter().galley(o + Vec2::new(28.0, 24.0), g, ui.visuals().weak_text_color());
     }
     let later = playback_moment(page, st);
@@ -709,7 +744,8 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                         Kind::Math { src } => format!("${src}$"),
                         k => k.summary(),
                     };
-                    let (f, back) = text.split_once("::").map_or((text.trim().to_string(), String::new()), |(f, b)| (f.trim().to_string(), b.trim().to_string()));
+                    let (f, back) =
+                        text.split_once("::").map_or((text.trim().to_string(), String::new()), |(f, b)| (f.trim().to_string(), b.trim().to_string()));
                     st.canvas.make_card = Some((f, back));
                 }
                 BlockAction::Changed => changed = true,
@@ -813,12 +849,7 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     if let Some(r) = selection_bounds(page, &st.canvas.selected).filter(|_| st.canvas.capture.is_none()) {
         let r = r.translate(o.to_vec2()).expand(6.0);
         let acc = accent(ui);
-        for side in [
-            [r.left_top(), r.right_top()],
-            [r.right_top(), r.right_bottom()],
-            [r.right_bottom(), r.left_bottom()],
-            [r.left_bottom(), r.left_top()],
-        ] {
+        for side in [[r.left_top(), r.right_top()], [r.right_top(), r.right_bottom()], [r.right_bottom(), r.left_bottom()], [r.left_bottom(), r.left_top()]] {
             painter.add(egui::Shape::dashed_line(&side, EStroke::new(1.2, acc), 5.0, 4.0));
         }
         painter.text(
@@ -830,12 +861,7 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         );
     }
     if st.canvas.lasso.len() > 1 {
-        painter.add(egui::Shape::dashed_line(
-            &st.canvas.lasso.iter().map(|p| *p + o.to_vec2()).collect::<Vec<_>>(),
-            EStroke::new(1.5, accent(ui)),
-            6.0,
-            4.0,
-        ));
+        painter.add(egui::Shape::dashed_line(&st.canvas.lasso.iter().map(|p| *p + o.to_vec2()).collect::<Vec<_>>(), EStroke::new(1.5, accent(ui)), 6.0, 4.0));
     }
     if st.canvas.tool != Tool::Type && !st.canvas.ink_pass {
         ink_input(ui, rect, page, st);
@@ -860,11 +886,14 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
         let r = ui
             .horizontal(|ui| {
-                let r = crate::chrome::sheet::Reveal::reveal(ui.add_enabled(
-                    !busy,
-                    egui::TextEdit::singleline(&mut st.locks.unlock_pw).password(!show).hint_text(tr("Password")).desired_width(250.0),
-                ));
-                if ui.add_enabled(!busy, crate::touch::button(if show { "🙈" } else { "👁" }).frame_when_inactive(false)).tip(if show { "Hide the password" } else { "Show the password" }).clicked() {
+                let r = crate::chrome::sheet::Reveal::reveal(
+                    ui.add_enabled(!busy, egui::TextEdit::singleline(&mut st.locks.unlock_pw).password(!show).hint_text(tr("Password")).desired_width(250.0)),
+                );
+                if ui
+                    .add_enabled(!busy, crate::touch::button(if show { "🙈" } else { "👁" }).frame_when_inactive(false))
+                    .tip(if show { "Hide the password" } else { "Show the password" })
+                    .clicked()
+                {
                     show ^= true;
                 }
                 r
@@ -886,7 +915,8 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
                 ui.spinner();
                 ui.label(tr("Unlocking…"));
             });
-        } else if ui.add(crate::touch::button(RichText::new(tr("Unlock")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(140.0, 34.0))).clicked() {
+        } else if ui.add(crate::touch::button(RichText::new(tr("Unlock")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(140.0, 34.0))).clicked()
+        {
             go = true;
         }
     });
@@ -900,13 +930,21 @@ pub(crate) fn open_path(p: &std::path::Path) {
 
 pub(crate) fn open_path_named(p: &std::path::Path, name: &str) {
     #[cfg(target_os = "linux")]
-    { let _ = name; let _ = std::process::Command::new("xdg-open").arg(p).spawn(); }
+    {
+        let _ = name;
+        let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+    }
     #[cfg(windows)]
-    { let _ = name; let _ = std::process::Command::new("explorer").arg(p).spawn(); }
+    {
+        let _ = name;
+        let _ = std::process::Command::new("explorer").arg(p).spawn();
+    }
     #[cfg(target_os = "android")]
     crate::droid::open(p, name);
     #[cfg(not(any(target_os = "linux", windows, target_os = "android")))]
-    { let _ = (p, name); }
+    {
+        let _ = (p, name);
+    }
 }
 
 #[cfg(test)]

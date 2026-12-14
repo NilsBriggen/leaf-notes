@@ -5,7 +5,6 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
-
 /// Three-way merge of whole notebooks. Lists of things with an `id` merge item by item in O(N);
 /// a page changed on both sides in the same spot is kept twice ("… (other device)").
 pub fn merge(base: &Store, local: &Store, remote: &Store) -> Result<Store, String> {
@@ -21,8 +20,7 @@ pub fn merge(base: &Store, local: &Store, remote: &Store) -> Result<Store, Strin
         return Ok(s);
     }
     let v = mv(&b, &l, &r, false, None).unwrap_or(l);
-    let mut s: Store = serde_json::from_value(v)
-        .map_err(|e| tf!("Couldn't combine the changes ({e}); nothing was changed.", e = e))?;
+    let mut s: Store = serde_json::from_value(v).map_err(|e| tf!("Couldn't combine the changes ({e}); nothing was changed.", e = e))?;
     tidy(&mut s);
     dedupe(&mut s);
     Ok(s)
@@ -57,24 +55,14 @@ fn rescue_locked(s: &mut Store) {
         while i < n.sections.len() {
             let sec = &mut n.sections[i];
             if sec.lock.is_some() && sec.pages.iter().any(|p| p.kind != PageKind::Locked) {
-                let mut pages: Vec<Page> = std::mem::take(&mut sec.pages)
-                    .into_iter()
-                    .filter(|p| p.kind != PageKind::Locked)
-                    .collect();
+                let mut pages: Vec<Page> = std::mem::take(&mut sec.pages).into_iter().filter(|p| p.kind != PageKind::Locked).collect();
                 sec.pages = vec![sec.placeholder()];
                 for p in &mut pages {
                     p.id = new_id();
                     p.other_of = None;
                     reid_page_contents(p);
                 }
-                let copy = Section {
-                    id: new_id(),
-                    name: format!("{} (other device)", sec.name),
-                    color: sec.color,
-                    pages,
-                    lock: None,
-                    locked_files: vec![],
-                };
+                let copy = Section { id: new_id(), name: format!("{} (other device)", sec.name), color: sec.color, pages, lock: None, locked_files: vec![] };
                 n.sections.insert(i + 1, copy);
                 i += 1;
             }
@@ -148,13 +136,7 @@ fn mv(b: &Value, l: &Value, r: &Value, strict: bool, field: Option<&str>) -> Res
         }
         (Value::Array(la), Value::Array(ra)) if ids(la) && ids(ra) => {
             let empty = vec![];
-            Ok(Value::Array(merge_ids(
-                b.as_array().filter(|a| ids(a)).unwrap_or(&empty),
-                la,
-                ra,
-                strict,
-                field,
-            )?))
+            Ok(Value::Array(merge_ids(b.as_array().filter(|a| ids(a)).unwrap_or(&empty), la, ra, strict, field)?))
         }
         // `Store::trash` list (no numeric `id`s): keep what either side added, drop what either side removed.
         (Value::Array(la), Value::Array(ra)) if !strict && field == Some("trash") => {
@@ -195,13 +177,7 @@ fn ids(a: &[Value]) -> bool {
 }
 
 /// Linear-time O(|l| + |r|) three-way merge for ID-keyed arrays (notebooks, sections, pages, blocks, strokes, cards, recordings).
-fn merge_ids(
-    b: &[Value],
-    l: &[Value],
-    r: &[Value],
-    strict: bool,
-    field: Option<&str>,
-) -> Result<Vec<Value>, ()> {
+fn merge_ids(b: &[Value], l: &[Value], r: &[Value], strict: bool, field: Option<&str>) -> Result<Vec<Value>, ()> {
     let bm: HashMap<u64, &Value> = b.iter().filter_map(|v| Some((id_of(v)?, v))).collect();
     let rm: HashMap<u64, &Value> = r.iter().filter_map(|v| Some((id_of(v)?, v))).collect();
     let lm: HashMap<u64, &Value> = l.iter().filter_map(|v| Some((id_of(v)?, v))).collect();
@@ -221,7 +197,9 @@ fn merge_ids(
                     kept.push(lv.clone());
                     kept_ids.insert(i);
                     let copy = section_copy(rv);
-                    if let Some(cid) = id_of(&copy) { kept_ids.insert(cid); }
+                    if let Some(cid) = id_of(&copy) {
+                        kept_ids.insert(cid);
+                    }
                     kept.push(copy);
                     continue;
                 }
@@ -235,7 +213,9 @@ fn merge_ids(
                             kept.push(lv.clone());
                             kept_ids.insert(i);
                             let copy = conflict_copy(rv);
-                            if let Some(cid) = id_of(&copy) { kept_ids.insert(cid); }
+                            if let Some(cid) = id_of(&copy) {
+                                kept_ids.insert(cid);
+                            }
                             kept.push(copy);
                         }
                     }

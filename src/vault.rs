@@ -25,10 +25,14 @@ const ARGON2_P_COST: u32 = 1;
 pub struct Key([u8; 32]);
 
 impl Key {
-    pub fn as_bytes(&self) -> &[u8; 32] { &self.0 }
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
-fn b64() -> base64::engine::GeneralPurpose { base64::engine::general_purpose::STANDARD }
+fn b64() -> base64::engine::GeneralPurpose {
+    base64::engine::general_purpose::STANDARD
+}
 
 fn random<const N: usize>() -> Result<[u8; N], String> {
     let mut b = [0u8; N];
@@ -51,21 +55,13 @@ pub fn derive_key(password: &str, salt_b64: &str, v: u8) -> Result<Key, String> 
     let mut k = [0u8; 32];
     match v {
         V_PBKDF2 => {
-            ring::pbkdf2::derive(
-                ring::pbkdf2::PBKDF2_HMAC_SHA256,
-                NonZeroU32::new(PBKDF2_ROUNDS).expect("non-zero"),
-                &salt,
-                password.as_bytes(),
-                &mut k,
-            );
+            ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, NonZeroU32::new(PBKDF2_ROUNDS).expect("non-zero"), &salt, password.as_bytes(), &mut k);
             Ok(Key(k))
         }
         V_ARGON2 => {
-            let params = Params::new(ARGON2_M_KIB, ARGON2_T_COST, ARGON2_P_COST, Some(32))
-                .map_err(|e| e.to_string())?;
+            let params = Params::new(ARGON2_M_KIB, ARGON2_T_COST, ARGON2_P_COST, Some(32)).map_err(|e| e.to_string())?;
             let a2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-            a2.hash_password_into(password.as_bytes(), &salt, &mut k)
-                .map_err(|e| e.to_string())?;
+            a2.hash_password_into(password.as_bytes(), &salt, &mut k).map_err(|e| e.to_string())?;
             Ok(Key(k))
         }
         _ => Err("This locked section was encrypted by a newer version of Leaf Notes.".into()),
@@ -78,7 +74,9 @@ pub fn key(password: &str, salt_b64: &str) -> Result<Key, String> {
 }
 
 /// A new 128-bit salt (once per locked section).
-pub fn new_salt() -> Result<String, String> { Ok(b64().encode(random::<16>()?)) }
+pub fn new_salt() -> Result<String, String> {
+    Ok(b64().encode(random::<16>()?))
+}
 
 /// Encrypt pages under `key` (`v = 1` with fresh nonce and AAD binding `section_id + salt + v`).
 pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lock, String> {
@@ -86,8 +84,7 @@ pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lo
     let nonce = random::<12>()?;
     let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
     let aad = aad_v1(section_id, salt, V_ARGON2);
-    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&aad), &mut *data)
-        .map_err(|_| "encryption failed".to_string())?;
+    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&aad), &mut *data).map_err(|_| "encryption failed".to_string())?;
     Ok(Lock { v: V_ARGON2, salt: salt.to_string(), nonce: b64().encode(nonce), data: b64().encode(&*data) })
 }
 
@@ -97,8 +94,7 @@ pub fn seal_v0_for_test(key: &Key, salt: &str, pages: &[Page]) -> Result<Lock, S
     let mut data = Zeroizing::new(serde_json::to_vec(pages).map_err(|e| e.to_string())?);
     let nonce = random::<12>()?;
     let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
-    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut *data)
-        .map_err(|_| "encryption failed".to_string())?;
+    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut *data).map_err(|_| "encryption failed".to_string())?;
     Ok(Lock { v: V_PBKDF2, salt: salt.to_string(), nonce: b64().encode(nonce), data: b64().encode(&*data) })
 }
 
@@ -111,8 +107,7 @@ pub fn open(key: &Key, section_id: u64, lock: &Lock) -> Result<Vec<Page>, String
     let mut data = Zeroizing::new(b64().decode(&lock.data).map_err(|_| "damaged lock")?);
     let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key")?);
     let aad_buf = if lock.v == V_ARGON2 { aad_v1(section_id, &lock.salt, lock.v) } else { Vec::new() };
-    let plain = k.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(&aad_buf[..]), &mut data)
-        .map_err(|_| "wrong password".to_string())?;
+    let plain = k.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(&aad_buf[..]), &mut data).map_err(|_| "wrong password".to_string())?;
     serde_json::from_slice(plain).map_err(|e| e.to_string())
 }
 

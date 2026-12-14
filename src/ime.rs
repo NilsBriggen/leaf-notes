@@ -29,7 +29,9 @@ pub struct Msg {
 /// Parse what `ImeView.take()` returned: a JSON array of messages. Anything unreadable is dropped.
 pub fn parse(json: &str) -> Vec<Msg> {
     let json = json.trim();
-    if json.is_empty() { return Vec::new(); }
+    if json.is_empty() {
+        return Vec::new();
+    }
     serde_json::from_str(json).unwrap_or_default()
 }
 
@@ -45,7 +47,9 @@ pub struct Bridge {
 impl Bridge {
     /// A composition is open: the keyboard has sent text it may still replace.
     #[cfg(test)]
-    pub fn composing(&self) -> bool { !self.preedit.is_empty() }
+    pub fn composing(&self) -> bool {
+        !self.preedit.is_empty()
+    }
 
     /// egui events for these messages, in order.
     pub fn events(&mut self, msgs: Vec<Msg>) -> Vec<Event> {
@@ -99,10 +103,14 @@ impl Bridge {
     }
 
     /// The text field lost focus to another one: the old composition can't be continued.
-    pub fn forget(&mut self) { self.preedit.clear(); }
+    pub fn forget(&mut self) {
+        self.preedit.clear();
+    }
 }
 
-fn enter() -> [Event; 2] { press(Key::Enter) }
+fn enter() -> [Event; 2] {
+    press(Key::Enter)
+}
 
 fn press(key: Key) -> [Event; 2] {
     let ev = |pressed| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: Modifiers::NONE };
@@ -118,7 +126,9 @@ fn arrows(key: Key, n: usize) -> impl Iterator<Item = Event> {
 mod tests {
     use super::*;
 
-    fn msg(k: &str, t: &str) -> Msg { Msg { k: k.into(), t: t.into(), b: 0, a: 0 } }
+    fn msg(k: &str, t: &str) -> Msg {
+        Msg { k: k.into(), t: t.into(), b: 0, a: 0 }
+    }
 
     #[test]
     fn parses_what_the_java_side_writes() {
@@ -142,10 +152,13 @@ mod tests {
         let mut b = Bridge::default();
         let ev = b.events(vec![msg("preedit", "he"), msg("preedit", "hel")]);
         assert!(b.composing());
-        assert_eq!(ev, vec![
-            Event::Ime(ImeEvent::Preedit { text: "he".into(), active_range_chars: None }),
-            Event::Ime(ImeEvent::Preedit { text: "hel".into(), active_range_chars: None }),
-        ]);
+        assert_eq!(
+            ev,
+            vec![
+                Event::Ime(ImeEvent::Preedit { text: "he".into(), active_range_chars: None }),
+                Event::Ime(ImeEvent::Preedit { text: "hel".into(), active_range_chars: None }),
+            ]
+        );
         let ev = b.events(vec![msg("commit", "hello ")]);
         assert!(!b.composing());
         assert_eq!(ev, vec![Event::Ime(ImeEvent::Commit("hello ".into()))]);
@@ -171,10 +184,13 @@ mod tests {
     fn re_composing_a_word_replaces_it_instead_of_adding_it_again() {
         let mut b = Bridge::default();
         let ev = b.events(vec![Msg { k: "recompose".into(), t: "Welt".into(), b: 4, a: 0 }]);
-        assert_eq!(ev, vec![
-            Event::Ime(ImeEvent::DeleteSurrounding { before_chars: 4, after_chars: 0 }),
-            Event::Ime(ImeEvent::Preedit { text: "Welt".into(), active_range_chars: None }),
-        ]);
+        assert_eq!(
+            ev,
+            vec![
+                Event::Ime(ImeEvent::DeleteSurrounding { before_chars: 4, after_chars: 0 }),
+                Event::Ime(ImeEvent::Preedit { text: "Welt".into(), active_range_chars: None }),
+            ]
+        );
         assert!(b.composing());
         // nothing to take up: nothing happens
         assert!(b.events(vec![Msg { k: "recompose".into(), t: String::new(), b: 0, a: 0 }]).is_empty());
@@ -252,7 +268,8 @@ mod tests {
     /// The real egui text field, driven the way `raw_input_hook` drives it: a word is composing, then a tap.
     #[test]
     fn a_tap_while_composing_keeps_the_word_in_a_real_text_field() {
-        for tap_pos in [egui::pos2(5.0, 5.0), egui::pos2(700.0, 500.0)] { // inside the field, and far outside it
+        for tap_pos in [egui::pos2(5.0, 5.0), egui::pos2(700.0, 500.0)] {
+            // inside the field, and far outside it
             let ctx = egui::Context::default();
             let mut b = Bridge::default();
             let mut text = String::from("Hello ");

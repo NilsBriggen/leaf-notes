@@ -26,7 +26,11 @@ pub(crate) fn want_focus(st: &mut St, r: &egui::Response) {
 /// Theme-aware danger colour (high contrast aware).
 pub(crate) fn danger_color(ui: &egui::Ui) -> Color32 {
     if crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed) {
-        if ui.visuals().dark_mode { Color32::from_rgb(255, 110, 100) } else { Color32::from_rgb(175, 25, 20) }
+        if ui.visuals().dark_mode {
+            Color32::from_rgb(255, 110, 100)
+        } else {
+            Color32::from_rgb(175, 25, 20)
+        }
     } else if ui.visuals().dark_mode {
         Color32::from_rgb(240, 105, 95)
     } else {
@@ -37,7 +41,11 @@ pub(crate) fn danger_color(ui: &egui::Ui) -> Color32 {
 /// Theme-aware warning colour (high contrast aware).
 pub(crate) fn warn_color(ui: &egui::Ui) -> Color32 {
     if crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed) {
-        if ui.visuals().dark_mode { Color32::from_rgb(255, 195, 70) } else { Color32::from_rgb(140, 75, 0) }
+        if ui.visuals().dark_mode {
+            Color32::from_rgb(255, 195, 70)
+        } else {
+            Color32::from_rgb(140, 75, 0)
+        }
     } else if ui.visuals().dark_mode {
         Color32::from_rgb(245, 175, 65)
     } else {
@@ -57,7 +65,13 @@ pub(crate) fn rbtn(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -
     } else if r.hovered() {
         ui.painter().rect_filled(rect, 6.0, v.widgets.hovered.weak_bg_fill);
     }
-    let col = if !ui.is_enabled() { v.weak_text_color() } else if selected { acc } else { v.text_color() };
+    let col = if !ui.is_enabled() {
+        v.weak_text_color()
+    } else if selected {
+        acc
+    } else {
+        v.text_color()
+    };
     ui.painter().text(rect.center_top() + Vec2::new(0.0, 17.0), Align2::CENTER_CENTER, icon, FontId::proportional(18.0), col);
     ui.painter().text(
         rect.center_bottom() - Vec2::new(0.0, 10.0),
@@ -81,7 +95,9 @@ pub(crate) fn focus_ring(ui: &egui::Ui, r: &egui::Response, rect: Rect, radius: 
 /// A two-or-more-way switch drawn as one pill (like the tabs): returns the option clicked.
 pub(crate) fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], selected: usize) -> Option<usize> {
     let font = FontId::proportional(13.0);
-    let w = crate::touch::tap(options.iter().map(|(l, _)| ui.painter().layout_no_wrap(tr(l).to_string(), font.clone(), Color32::WHITE).size().x).fold(0.0, f32::max) + 22.0);
+    let w = crate::touch::tap(
+        options.iter().map(|(l, _)| ui.painter().layout_no_wrap(tr(l).to_string(), font.clone(), Color32::WHITE).size().x).fold(0.0, f32::max) + 22.0,
+    );
     let h = ui.spacing().interact_size.y.max(26.0);
     let (track, _) = ui.allocate_exact_size(Vec2::new(w * options.len() as f32 + 6.0, h), Sense::hover());
     let v = ui.visuals().clone();
@@ -102,15 +118,23 @@ pub(crate) fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], selected: u
             ui.painter().rect_filled(r, (h - 6.0) / 2.0, v.widgets.hovered.weak_bg_fill);
         }
         ui.painter().text(r.center(), Align2::CENTER_CENTER, &label, font.clone(), if i == selected { accent(ui) } else { v.text_color() });
-        if resp.tip(*tip).clicked() { picked = Some(i); }
+        if resp.tip(*tip).clicked() {
+            picked = Some(i);
+        }
     }
     picked
 }
 
 /// Pen colours a tap away (black, blue, red, green, purple, orange, brown, grey).
 pub(crate) const PEN_COLORS: [[u8; 4]; 8] = [
-    [30, 30, 30, 255], [37, 99, 235, 255], [220, 38, 38, 255], [22, 163, 74, 255],
-    [124, 58, 237, 255], [234, 88, 12, 255], [120, 72, 40, 255], [107, 114, 128, 255],
+    [30, 30, 30, 255],
+    [37, 99, 235, 255],
+    [220, 38, 38, 255],
+    [22, 163, 74, 255],
+    [124, 58, 237, 255],
+    [234, 88, 12, 255],
+    [120, 72, 40, 255],
+    [107, 114, 128, 255],
 ];
 
 /// A small round colour button (outlined in dark mode so dark swatches stay visible).
@@ -131,7 +155,9 @@ pub(crate) fn swatch(ui: &mut egui::Ui, c: [u8; 4], selected: bool) -> egui::Res
 
 /// The last colours picked by hand, newest first (four kept).
 pub(crate) fn remember_color(v: &mut Vec<[u8; 4]>, c: [u8; 4]) {
-    if PEN_COLORS.contains(&c) { return; }
+    if PEN_COLORS.contains(&c) {
+        return;
+    }
     v.retain(|x| *x != c);
     v.insert(0, c);
     v.truncate(4);
@@ -159,7 +185,13 @@ pub(crate) fn group(ui: &mut egui::Ui, caption: &str, divider: bool, add: impl F
     let h = (ui.spacing().interact_size.y * 2.0 + 6.0).max(52.0);
     let captions = ui.spacing().interact_size.y < 30.0; // the touch ribbon leaves them out
     ui.vertical(|ui| {
-        let r = ui.horizontal(|ui| { ui.set_min_height(h); add(ui); }).response.rect;
+        let r = ui
+            .horizontal(|ui| {
+                ui.set_min_height(h);
+                add(ui);
+            })
+            .response
+            .rect;
         if captions {
             let g = ui.painter().layout_no_wrap(caption.to_string(), FontId::proportional(10.5), ui.visuals().weak_text_color());
             let (cr, _) = ui.allocate_exact_size(Vec2::new(r.width().max(g.size().x + 8.0), 13.0), Sense::hover());
@@ -190,8 +222,12 @@ pub(crate) fn format_date(secs: u64, time: bool) -> String {
 }
 
 /// The date without its year, in the reading language, for page titles.
-pub(crate) fn short_date(secs: u64) -> String { without_year(&format_date(secs, false)) }
-fn without_year(d: &str) -> String { d.rsplit_once(' ').map_or(d.to_string(), |(a, _)| a.trim_end_matches(',').to_string()) }
+pub(crate) fn short_date(secs: u64) -> String {
+    without_year(&format_date(secs, false))
+}
+fn without_year(d: &str) -> String {
+    d.rsplit_once(' ').map_or(d.to_string(), |(a, _)| a.trim_end_matches(',').to_string())
+}
 
 /// This device's offset from UTC in seconds at that moment (summer time included).
 pub(crate) fn local_offset(secs: u64) -> i64 {
@@ -200,7 +236,9 @@ pub(crate) fn local_offset(secs: u64) -> i64 {
     unsafe {
         let t = secs as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
-        if !libc::localtime_r(&t, &mut tm).is_null() { return tm.tm_gmtoff as i64; }
+        if !libc::localtime_r(&t, &mut tm).is_null() {
+            return tm.tm_gmtoff as i64;
+        }
     }
     #[cfg(windows)]
     // SAFETY: GetTimeZoneInformation only fills the struct it is given
@@ -208,10 +246,15 @@ pub(crate) fn local_offset(secs: u64) -> i64 {
         use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
         let mut tz: TIME_ZONE_INFORMATION = std::mem::zeroed();
         let r = GetTimeZoneInformation(&mut tz);
-        if r != u32::MAX { return -((tz.Bias + if r == 2 { tz.DaylightBias } else { tz.StandardBias }) as i64) * 60; }
+        if r != u32::MAX {
+            return -((tz.Bias + if r == 2 { tz.DaylightBias } else { tz.StandardBias }) as i64) * 60;
+        }
     }
     #[allow(unreachable_code)]
-    { let _ = secs; 0 }
+    {
+        let _ = secs;
+        0
+    }
 }
 
 fn format_utc(secs: u64, time: bool) -> String {
@@ -235,7 +278,9 @@ fn format_utc(secs: u64, time: bool) -> String {
         "fr" => format!("{} {d} {} {y}", tr(wd).to_lowercase(), tr(mo).to_lowercase()),
         _ => format!("{wd}, {mo} {d}, {y}"),
     };
-    if time { s += &format!("  ·  {:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60); }
+    if time {
+        s += &format!("  ·  {:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60);
+    }
     s
 }
 
@@ -244,7 +289,9 @@ pub(crate) fn due_day(text: &str) -> Option<i64> {
     let at = text.find('@')?;
     let d = text.get(at + 1..at + 11)?;
     let (y, m, day) = (d.get(0..4)?.parse::<i64>().ok()?, d.get(5..7)?.parse::<i64>().ok()?, d.get(8..10)?.parse::<i64>().ok()?);
-    if !(1..=12).contains(&m) || !(1..=31).contains(&day) || d.as_bytes()[4] != b'-' { return None; }
+    if !(1..=12).contains(&m) || !(1..=31).contains(&day) || d.as_bytes()[4] != b'-' {
+        return None;
+    }
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -257,9 +304,17 @@ pub(crate) struct DragPage(pub u64, pub usize);
 
 /// The Ctrl+K list's commands (in `run_command`'s order).
 pub(crate) const COMMANDS: [&str; 11] = [
-    "New page", "New deck", "Review due cards", "All tasks", "Settings",
-    "Recently deleted", "Page history", "Keyboard shortcuts", "Dark mode on/off",
-    "Export page as PDF", "New lecture",
+    "New page",
+    "New deck",
+    "Review due cards",
+    "All tasks",
+    "Settings",
+    "Recently deleted",
+    "Page history",
+    "Keyboard shortcuts",
+    "Dark mode on/off",
+    "Export page as PDF",
+    "New lecture",
 ];
 
 /// A Ctrl+K row: (score, title, notebook › section, where it is — or a command or "create").
@@ -302,10 +357,15 @@ pub(crate) fn shuffle(v: &mut [usize]) {
 /// "just now", "5 min ago", "3 h ago"…
 pub(crate) fn ago(t: u64) -> String {
     let d = now_secs().saturating_sub(t);
-    if d < 60 { tr("just now").into() }
-    else if d < 3600 { tf!("{n} min ago", n = d / 60) }
-    else if d < 86_400 { tf!("{n} h ago", n = d / 3600) }
-    else { tf!("{n} days ago", n = d / 86_400) }
+    if d < 60 {
+        tr("just now").into()
+    } else if d < 3600 {
+        tf!("{n} min ago", n = d / 60)
+    } else if d < 86_400 {
+        tf!("{n} h ago", n = d / 3600)
+    } else {
+        tf!("{n} days ago", n = d / 86_400)
+    }
 }
 
 pub(crate) fn heading(ui: &mut egui::Ui, text: &str) {
@@ -323,7 +383,10 @@ pub(crate) fn row(ui: &mut egui::Ui, title: &str, desc: &str, control: impl FnOn
             ui.label(RichText::new(title).size(14.0).color(ui.visuals().strong_text_color()));
             ui.label(RichText::new(desc).size(12.0).weak());
             ui.add_space(2.0);
-            ui.horizontal_wrapped(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); control(ui) });
+            ui.horizontal_wrapped(|ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                control(ui)
+            });
             return;
         }
         ui.horizontal(|ui| {
@@ -333,7 +396,10 @@ pub(crate) fn row(ui: &mut egui::Ui, title: &str, desc: &str, control: impl FnOn
                 ui.label(RichText::new(desc).size(12.0).weak());
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.horizontal_wrapped(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); control(ui) });
+                ui.horizontal_wrapped(|ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    control(ui)
+                });
             });
         });
     });
@@ -356,12 +422,17 @@ pub(crate) fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     // the switch is drawn 42x24; on a finger layout its hit rect grows around it to 44 dp
     let (hit, mut r) = ui.allocate_exact_size(crate::touch::tap_size(Vec2::new(42.0, 24.0)), Sense::click());
     let rect = Rect::from_center_size(hit.center(), Vec2::new(42.0, 24.0));
-    if r.clicked() { *on = !*on; r.mark_changed(); }
+    if r.clicked() {
+        *on = !*on;
+        r.mark_changed();
+    }
     let t = ui.ctx().animate_bool_responsive(r.id, *on);
     let v = ui.visuals();
     let track = if *on { accent_base() } else { v.widgets.inactive.weak_bg_fill.gamma_multiply(if v.dark_mode { 1.6 } else { 0.92 }) };
     ui.painter().rect_filled(rect, 12.0, track);
-    if !*on { ui.painter().rect_stroke(rect, 12.0, v.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside); }
+    if !*on {
+        ui.painter().rect_stroke(rect, 12.0, v.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+    }
     let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, t);
     ui.painter().circle_filled(Pos2::new(x, rect.center().y + 0.5), 9.5, Color32::from_black_alpha(30));
     ui.painter().circle_filled(Pos2::new(x, rect.center().y), 9.0, Color32::WHITE);
@@ -393,8 +464,12 @@ pub(crate) fn nav_item(
     if let Some((rpanel, rid, buf)) = &mut st.nav.rename {
         if *rpanel == panel && *rid == id {
             let r = ui.add(egui::TextEdit::singleline(buf).desired_width(f32::INFINITY).id(egui::Id::unique(("rename", panel, id))));
-            if !r.has_focus() && !r.lost_focus() { r.request_focus(); }
-            if r.lost_focus() { st.nav.commit_rename = true; }
+            if !r.has_focus() && !r.lost_focus() {
+                r.request_focus();
+            }
+            if r.lost_focus() {
+                st.nav.commit_rename = true;
+            }
             return r;
         }
     }
@@ -427,8 +502,12 @@ pub(crate) fn nav_item(
         painter.galley(Pos2::new(x, y - g.size().y / 2.0), g, color);
     };
     line(name, font, if selected { v.strong_text_color() } else { v.text_color() }, top);
-    if let Some(s) = sub { line(&s, FontId::proportional(11.5), v.weak_text_color(), rect.top() + 36.0); }
-    if r.double_clicked() { st.nav.rename = Some((panel, id, name.to_string())); }
+    if let Some(s) = sub {
+        line(&s, FontId::proportional(11.5), v.weak_text_color(), rect.top() + 36.0);
+    }
+    if r.double_clicked() {
+        st.nav.rename = Some((panel, id, name.to_string()));
+    }
     focus_ring(ui, &r, rect, 10.0);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
     r
@@ -450,8 +529,12 @@ pub(crate) fn pen_icon(ui: &mut egui::Ui, col: Color32, selected: bool, kind: Op
 /// Draw a writing instrument standing upright with its tip at `tip`; 1.0 scale is about 44 px tall.
 fn draw_pen(p: &egui::Painter, tip: Pos2, scale: f32, kind: Option<PenKind>, col: Color32) {
     let at = |x: f32, y: f32| tip + Vec2::new(x, y) * scale;
-    let poly = |pts: &[(f32, f32)], fill: Color32| { p.add(egui::Shape::convex_polygon(pts.iter().map(|q| at(q.0, q.1)).collect(), fill, EStroke::NONE)); };
-    let rect = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32, fill: Color32| { p.rect_filled(Rect::from_min_max(at(x0, y0), at(x1, y1)), r * scale, fill); };
+    let poly = |pts: &[(f32, f32)], fill: Color32| {
+        p.add(egui::Shape::convex_polygon(pts.iter().map(|q| at(q.0, q.1)).collect(), fill, EStroke::NONE));
+    };
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32, fill: Color32| {
+        p.rect_filled(Rect::from_min_max(at(x0, y0), at(x1, y1)), r * scale, fill);
+    };
     let metal = Color32::from_rgb(196, 201, 207);
     let gold = Color32::from_rgb(214, 178, 92);
     let dark = Color32::from_rgb(55, 60, 66);

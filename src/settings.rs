@@ -19,19 +19,29 @@ impl NotesApp {
         // keys, passwords and addresses get finger-sized boxes and buttons on a touch screen
         let touch = self.st.nav.touch_ui;
         let fit = chrome::sheet::Fit::of(ctx, &self.st);
-        let spec = chrome::sheet::Spec::new(if narrow { f32::MAX } else { (fit.room.width() - 80.0).clamp(560.0, 800.0) }).margin(if narrow { 12 } else { 22 }).no_scroll();
+        let spec = chrome::sheet::Spec::new(if narrow { f32::MAX } else { (fit.room.width() - 80.0).clamp(560.0, 800.0) })
+            .margin(if narrow { 12 } else { 22 })
+            .no_scroll();
         let modal = chrome::sheet::modal(ctx, fit, egui::Id::unique("settings"), spec, |ui, max_h| {
             // everything below the title scrolls on its own; what's left of the room after the title row is its height.
             // With the keyboard up on a phone on its side there is next to no room: no title row then, the close
             // button leads the tabs instead and the page gets all the height.
             let tight = max_h < 240.0;
-            let head = if tight { 4.0 } else if fit.phone { 92.0 } else { 58.0 };
+            let head = if tight {
+                4.0
+            } else if fit.phone {
+                92.0
+            } else {
+                58.0
+            };
             let size = Vec2::new(fit.width(&spec), (max_h - head).clamp(40.0, 560.0));
             if !tight {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Settings")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
+                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                            open = false;
+                        }
                     });
                 });
                 ui.add_space(10.0);
@@ -465,21 +475,40 @@ impl NotesApp {
                 }));
             });
         });
-        if modal.should_close() { open = false; }
-        if test { self.test_ai(); }
-        if let Some(f) = restore { self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None }); }
-        if let Some(path) = backup_to {
-            let r = serde_json::to_vec_pretty(&self.sealed().unwrap_or_else(|| self.store.clone())).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()));
-            if r.is_ok() { crate::shared(&path); }
-            self.st.say(match r { Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)), Err(e) => tf!("⚠ Backup failed: {e}", e = e) });
+        if modal.should_close() {
+            open = false;
         }
-        if !import.is_empty() { self.import_markdown(import); }
-        if !pdfs.is_empty() { self.import_pdfs(pdfs); }
+        if test {
+            self.test_ai();
+        }
+        if let Some(f) = restore {
+            self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None });
+        }
+        if let Some(path) = backup_to {
+            let r = serde_json::to_vec_pretty(&self.sealed().unwrap_or_else(|| self.store.clone()))
+                .map_err(|e| e.to_string())
+                .and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()));
+            if r.is_ok() {
+                crate::shared(&path);
+            }
+            self.st.say(match r {
+                Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)),
+                Err(e) => tf!("⚠ Backup failed: {e}", e = e),
+            });
+        }
+        if !import.is_empty() {
+            self.import_markdown(import);
+        }
+        if !pdfs.is_empty() {
+            self.import_pdfs(pdfs);
+        }
         if self.st.p != before {
             apply_prefs(ctx, &self.st.p);
             self.st.dirty = true;
         }
-        if !open { self.st.dirty = true; }
+        if !open {
+            self.st.dirty = true;
+        }
         open
     }
 
@@ -492,24 +521,53 @@ impl NotesApp {
             ui.add_space(6.0);
             ui.label(tf!("The sync location already has notes ({pages} pages), and this device has its own. How should this device join?", pages = pages));
             ui.add_space(12.0);
-            if ui.add(crate::touch::button(RichText::new(tr("Combine both")).size(14.0).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::Merge)); }
+            if ui
+                .add(
+                    crate::touch::button(RichText::new(tr("Combine both")).size(14.0).color(Color32::WHITE))
+                        .fill(accent_base())
+                        .min_tap(Vec2::new(ui.available_width(), 36.0))
+                        .corner_radius(10),
+                )
+                .clicked()
+            {
+                choice = Some(Some(sync::First::Merge));
+            }
             ui.label(RichText::new(tr("Every notebook from both sides, on every device")).size(11.5).weak());
             ui.add_space(6.0);
-            if ui.add(crate::touch::button(RichText::new(tr("Use only the synced notes")).size(14.0)).min_tap(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::UseShared)); }
+            if ui
+                .add(
+                    crate::touch::button(RichText::new(tr("Use only the synced notes")).size(14.0))
+                        .min_tap(Vec2::new(ui.available_width(), 36.0))
+                        .corner_radius(10),
+                )
+                .clicked()
+            {
+                choice = Some(Some(sync::First::UseShared));
+            }
             ui.label(RichText::new(tr("This device's current notes are saved to a backup file first")).size(11.5).weak());
             ui.add_space(6.0);
-            if ui.add(crate::touch::button(tr("Not now — turn sync off")).frame_when_inactive(false)).clicked() { choice = Some(None); }
+            if ui.add(crate::touch::button(tr("Not now — turn sync off")).frame_when_inactive(false)).clicked() {
+                choice = Some(None);
+            }
         });
         let Some(c) = choice else { return true };
         match c {
-            None => { self.st.sync_st.settings.via = sync::Via::Off; self.st.dirty = true; self.st.say("Sync is off."); }
+            None => {
+                self.st.sync_st.settings.via = sync::Via::Off;
+                self.st.dirty = true;
+                self.st.say("Sync is off.");
+            }
             Some(first) => {
                 if first == sync::First::UseShared {
                     let path = data_dir().join(format!("before-sync-{}.json", now_secs()));
                     let notes = self.sealed().unwrap_or_else(|| self.store.clone());
-                    match serde_json::to_vec(&notes).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string())) {
+                    match serde_json::to_vec(&notes).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()))
+                    {
                         Ok(()) => self.st.say(tf!("This device's notes were saved to {path}", path = path.display())),
-                        Err(e) => { self.st.say(tf!("⚠ Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e)); return false; }
+                        Err(e) => {
+                            self.st.say(tf!("⚠ Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e));
+                            return false;
+                        }
                     }
                 }
                 self.start_sync(Some(first));
@@ -522,19 +580,39 @@ impl NotesApp {
 /// "Recordings 1.1 GB · Pictures 80 MB · …" for the files folder and the notes themselves (cached a few seconds).
 fn storage_summary(dir: &std::path::Path) -> String {
     thread_local! { static CACHE: std::cell::RefCell<(f64, String)> = const { std::cell::RefCell::new((-100.0, String::new())) }; }
-    if let Some(s) = CACHE.with(|c| { let c = c.borrow(); (now_f() - c.0 < 5.0).then(|| c.1.clone()) }) { return s; }
+    if let Some(s) = CACHE.with(|c| {
+        let c = c.borrow();
+        (now_f() - c.0 < 5.0).then(|| c.1.clone())
+    }) {
+        return s;
+    }
     let mut sizes = [0u64; 4];
     for e in std::fs::read_dir(dir.join("files")).into_iter().flatten().flatten() {
         let len = e.metadata().map(|m| m.len()).unwrap_or(0);
         let name = e.file_name().to_string_lossy().to_lowercase();
-        let k = if name.ends_with(".wav") || name.ends_with(".wav.part") { 0 } else if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|x| name.ends_with(x)) { 1 } else { 2 };
+        let k = if name.ends_with(".wav") || name.ends_with(".wav.part") {
+            0
+        } else if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|x| name.ends_with(x)) {
+            1
+        } else {
+            2
+        };
         sizes[k] += len;
     }
     for sub in ["pages", "history"] {
-        for e in std::fs::read_dir(dir.join(sub)).into_iter().flatten().flatten() { sizes[3] += e.metadata().map(|m| m.len()).unwrap_or(0); }
+        for e in std::fs::read_dir(dir.join(sub)).into_iter().flatten().flatten() {
+            sizes[3] += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
     }
-    let mb = |b: u64| if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{:.0} MB", (b as f64 / (1u64 << 20) as f64).ceil()) };
-    let s = tf!("Recordings {a} · Pictures {b} · PDFs and files {c} · Notes and history {d}", a = mb(sizes[0]), b = mb(sizes[1]), c = mb(sizes[2]), d = mb(sizes[3]));
+    let mb =
+        |b: u64| if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{:.0} MB", (b as f64 / (1u64 << 20) as f64).ceil()) };
+    let s = tf!(
+        "Recordings {a} · Pictures {b} · PDFs and files {c} · Notes and history {d}",
+        a = mb(sizes[0]),
+        b = mb(sizes[1]),
+        c = mb(sizes[2]),
+        d = mb(sizes[3])
+    );
     CACHE.with(|c| *c.borrow_mut() = (now_f(), s.clone()));
     s
 }
@@ -552,7 +630,11 @@ fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32, touch: bool)
         if fields::secret_field(ui, &mut key, &field).changed() {
             a.set_key(&host, key.clone());
         }
-        let note = if key.trim().is_empty() && a.local() { tr("No key needed for a server on this computer or home network.").to_string() } else { tf!("Key is sent to {host}", host = host) };
+        let note = if key.trim().is_empty() && a.local() {
+            tr("No key needed for a server on this computer or home network.").to_string()
+        } else {
+            tf!("Key is sent to {host}", host = host)
+        };
         ui.label(RichText::new(note).size(11.5).weak());
     });
 }
@@ -560,9 +642,15 @@ fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32, touch: bool)
 /// The id of a settings text field is its name, not its place in the layout. egui numbers widgets by how many came before
 /// them, so a field whose neighbours change (a warning appearing above it, the phone and the wide layout switching, a
 /// section opening) would otherwise become a different widget, lose focus, and take the soft keyboard down with it.
-fn field_id(name: &str) -> egui::Id { egui::Id::unique(("settings-field", name)) }
+fn field_id(name: &str) -> egui::Id {
+    egui::Id::unique(("settings-field", name))
+}
 
-fn text_field<'a>(name: &str, text: &'a mut String) -> egui::TextEdit<'a> { egui::TextEdit::singleline(text).id(field_id(name)) }
+fn text_field<'a>(name: &str, text: &'a mut String) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(text).id(field_id(name))
+}
 
 /// A settings field: scrolled to the middle of the settings page when it gains focus or the keyboard takes room under it.
-fn add_edit(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response { ui.add(edit).reveal() }
+fn add_edit(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
+    ui.add(edit).reveal()
+}

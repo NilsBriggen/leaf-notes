@@ -17,13 +17,14 @@ pub fn printout_source(page: &Page, heights: &dyn Fn(u64) -> Option<f32>) -> Opt
         let Some((stem, n)) = file.strip_suffix(".png").and_then(|f| f.rsplit_once("-page")) else { continue };
         let Ok(n) = n.parse::<u32>() else { continue };
         let pdf = format!("{stem}.pdf");
-        if !safe_name(&pdf) { continue; }
-        if found.as_ref().is_some_and(|f| f.0 != pdf) { continue; }
+        if !safe_name(&pdf) {
+            continue;
+        }
+        if found.as_ref().is_some_and(|f| f.0 != pdf) {
+            continue;
+        }
         let h = heights(b.id).unwrap_or(b.width * 1.294);
-        found
-            .get_or_insert_with(|| (pdf, vec![]))
-            .1
-            .push((n, Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, h))));
+        found.get_or_insert_with(|| (pdf, vec![])).1.push((n, Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, h))));
     }
     found
 }
@@ -75,10 +76,7 @@ fn winansi(s: &str) -> Vec<u8> {
 /// `"<name>_files"` next to it. Built per-block so literal `"[image]"` text inside a note is never corrupted.
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn markdown_with_files(page: &Page, files: &Path, out: &Path) -> Result<(), String> {
-    let dir_name = format!(
-        "{}_files",
-        out.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
-    );
+    let dir_name = format!("{}_files", out.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
     let dir = out.with_file_name(&dir_name);
     let mut parts: Vec<String> = vec![];
     if !page.title.trim().is_empty() {
@@ -90,12 +88,7 @@ pub fn markdown_with_files(page: &Page, files: &Path, out: &Path) -> Result<(), 
         }
     } else {
         let mut blocks: Vec<&Block> = page.blocks.iter().collect();
-        blocks.sort_by(|a, b| {
-            (a.pos[1] / 40.0)
-                .floor()
-                .total_cmp(&(b.pos[1] / 40.0).floor())
-                .then(a.pos[0].total_cmp(&b.pos[0]))
-        });
+        blocks.sort_by(|a, b| (a.pos[1] / 40.0).floor().total_cmp(&(b.pos[1] / 40.0).floor()).then(a.pos[0].total_cmp(&b.pos[0])));
         for b in blocks {
             match &b.kind {
                 Kind::Text { text, heading } => {
@@ -115,10 +108,7 @@ pub fn markdown_with_files(page: &Page, files: &Path, out: &Path) -> Result<(), 
                     }
                 }
                 Kind::Checklist { items } => {
-                    let s: Vec<String> = items
-                        .iter()
-                        .map(|(d, t)| format!("- [{}] {t}", if *d { "x" } else { " " }))
-                        .collect();
+                    let s: Vec<String> = items.iter().map(|(d, t)| format!("- [{}] {t}", if *d { "x" } else { " " })).collect();
                     if !s.is_empty() {
                         parts.push(s.join("\n"));
                     }
@@ -145,11 +135,7 @@ pub fn markdown_with_files(page: &Page, files: &Path, out: &Path) -> Result<(), 
                         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                         std::fs::copy(files.join(file), dir.join(file)).is_ok()
                     };
-                    parts.push(if copied {
-                        format!("![](<{dir_name}/{file}>)")
-                    } else {
-                        "[picture]".to_string()
-                    });
+                    parts.push(if copied { format!("![](<{dir_name}/{file}>)") } else { "[picture]".to_string() });
                 }
                 Kind::File { file, name, .. } => {
                     let copied = safe_name(file) && files.join(file).exists() && {
@@ -157,11 +143,7 @@ pub fn markdown_with_files(page: &Page, files: &Path, out: &Path) -> Result<(), 
                         std::fs::copy(files.join(file), dir.join(file)).is_ok()
                     };
                     let label = if name.trim().is_empty() { file.as_str() } else { name.as_str() };
-                    parts.push(if copied {
-                        format!("[{label}](<{dir_name}/{file}>)")
-                    } else {
-                        format!("[file: {label}]")
-                    });
+                    parts.push(if copied { format!("[{label}](<{dir_name}/{file}>)") } else { format!("[file: {label}]") });
                 }
             }
         }
@@ -180,15 +162,7 @@ pub fn markdown_with_files(page: &Page, files: &Path, out: &Path) -> Result<(), 
 
 /// How many characters of the page's typed notes the printout export can't print (they come out as '?').
 pub fn unprintable(page: &Page) -> usize {
-    page.blocks
-        .iter()
-        .map(|b| {
-            note_text(&b.kind)
-                .chars()
-                .filter(|c| !c.is_control() && winansi(&c.to_string()) == b"?" && *c != '?')
-                .count()
-        })
-        .sum()
+    page.blocks.iter().map(|b| note_text(&b.kind).chars().filter(|c| !c.is_control() && winansi(&c.to_string()) == b"?" && *c != '?').count()).sum()
 }
 
 /// Plain text of a note for printing over a printout (Markdown markers removed, full Code & Table preserved).
@@ -210,11 +184,7 @@ fn note_text(k: &Kind) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
-        Kind::Checklist { items } => items
-            .iter()
-            .map(|(d, t)| format!("{} {t}", if *d { "[x]" } else { "[ ]" }))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Kind::Checklist { items } => items.iter().map(|(d, t)| format!("{} {t}", if *d { "[x]" } else { "[ ]" })).collect::<Vec<_>>().join("\n"),
         Kind::Code { code, .. } => code.clone(),
         Kind::Table { rows } => rows.iter().map(|r| r.join("  |  ")).collect::<Vec<_>>().join("\n"),
         Kind::Image { .. } => String::new(),
@@ -243,13 +213,7 @@ fn clone_page_resources(doc: &Document, pid: ObjectId) -> (Dictionary, Dictionar
 
 /// Export the printed PDF with everything written on top of each printed page.
 /// Returns how many pages carry notes.
-pub fn export_printout(
-    page: &Page,
-    files: &Path,
-    heights: &dyn Fn(u64) -> Option<f32>,
-    note_size: f32,
-    out: &Path,
-) -> Result<usize, String> {
+pub fn export_printout(page: &Page, files: &Path, heights: &dyn Fn(u64) -> Option<f32>, note_size: f32, out: &Path) -> Result<usize, String> {
     let (pdf, placed) = printout_source(page, heights).ok_or("This page has no PDF printout.")?;
     let mut doc = Document::load(files.join(&pdf)).map_err(|e| format!("Couldn't open the original PDF ({e})"))?;
     if doc.is_encrypted() {
@@ -316,24 +280,10 @@ pub fn export_printout(
                 }
                 ops += "/LNa255 gs\n";
             }
-            ops += &format!(
-                "{:.3} {:.3} {:.3} RG\n",
-                s.color[0] as f32 / 255.0,
-                s.color[1] as f32 / 255.0,
-                s.color[2] as f32 / 255.0
-            );
-            let pts: Vec<[f32; 3]> = if s.points.len() == 1 {
-                vec![s.points[0], s.points[0]]
-            } else {
-                s.points.clone()
-            };
+            ops += &format!("{:.3} {:.3} {:.3} RG\n", s.color[0] as f32 / 255.0, s.color[1] as f32 / 255.0, s.color[2] as f32 / 255.0);
+            let pts: Vec<[f32; 3]> = if s.points.len() == 1 { vec![s.points[0], s.points[0]] } else { s.points.clone() };
             for seg in pts.windows(2) {
-                let wdt = crate::canvas::seg_width(
-                    s,
-                    (seg[0][2] + seg[1][2]) * 0.5,
-                    seg[1][0] - seg[0][0],
-                    seg[1][1] - seg[0][1],
-                ) * scale;
+                let wdt = crate::canvas::seg_width(s, (seg[0][2] + seg[1][2]) * 0.5, seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]) * scale;
                 let ((ax, ay), (bx, by)) = (map(seg[0][0], seg[0][1]), map(seg[1][0], seg[1][1]));
                 ops += &format!("{wdt:.2} w {ax:.2} {ay:.2} m {bx:.2} {by:.2} l S\n");
             }
@@ -377,11 +327,7 @@ pub fn export_printout(
             let per_line = ((b.width / (note_size * 0.5)) as usize).max(8);
             let (tx, ty) = map(b.pos[0], b.pos[1] + note_size * 1.1);
             text_ops.extend_from_slice(
-                format!(
-                    "BT /LNf {size:.2} Tf 0.12 0.16 0.23 rg {:.2} TL {tm_a} {tm_b} {tm_c} {tm_d} {tx:.2} {ty:.2} Tm\n",
-                    size * 1.35
-                )
-                .as_bytes(),
+                format!("BT /LNf {size:.2} Tf 0.12 0.16 0.23 rg {:.2} TL {tm_a} {tm_b} {tm_c} {tm_d} {tx:.2} {ty:.2} Tm\n", size * 1.35).as_bytes(),
             );
             for line in text.lines() {
                 let mut cur = String::new();
@@ -412,17 +358,11 @@ pub fn export_printout(
         fonts.set("LNf", Object::Reference(font));
         for a in &alphas {
             let f = *a as f32 / 255.0;
-            gstates.set(
-                format!("LNa{a}"),
-                Object::Dictionary(dictionary! { "Type" => "ExtGState", "CA" => f, "ca" => f, "BM" => "Normal" }),
-            );
+            gstates.set(format!("LNa{a}"), Object::Dictionary(dictionary! { "Type" => "ExtGState", "CA" => f, "ca" => f, "BM" => "Normal" }));
         }
         for a in &hl_alphas {
             let f = *a as f32 / 255.0;
-            gstates.set(
-                format!("LNm{a}"),
-                Object::Dictionary(dictionary! { "Type" => "ExtGState", "CA" => f, "ca" => f, "BM" => "Multiply" }),
-            );
+            gstates.set(format!("LNm{a}"), Object::Dictionary(dictionary! { "Type" => "ExtGState", "CA" => f, "ca" => f, "BM" => "Multiply" }));
         }
         res.set("Font", Object::Dictionary(fonts));
         res.set("ExtGState", Object::Dictionary(gstates));
@@ -454,10 +394,7 @@ fn row_is_clean(width: u32, mut pixel_at: impl FnMut(u32) -> [u8; 3]) -> bool {
     for x in (0..width).step_by(2) {
         samples += 1;
         let p = pixel_at(x);
-        let diff = (p[0] as i32 - p0[0] as i32)
-            .abs()
-            .max((p[1] as i32 - p0[1] as i32).abs())
-            .max((p[2] as i32 - p0[2] as i32).abs());
+        let diff = (p[0] as i32 - p0[0] as i32).abs().max((p[1] as i32 - p0[1] as i32).abs()).max((p[2] as i32 - p0[2] as i32).abs());
         if diff >= 12 {
             // Ignore thin faint ruling/margin lines (small count of low-contrast deviations),
             // but reject rows containing actual dark/saturated ink or text strokes.
@@ -526,14 +463,7 @@ pub fn write_image_pdf_tiles(title: &str, tiles: &[image::RgbaImage], out: &Path
 /// Write a tall picture of a page onto A4 pages (title on the first), breaking at clean rows.
 pub fn write_image_pdf(title: &str, img: &image::RgbImage, out: &Path) -> Result<usize, String> {
     let (w, h) = (img.width().max(1), img.height().max(1));
-    write_paged_pdf(
-        title,
-        w,
-        h,
-        |y| row_is_clean(w, |x| img.get_pixel(x, y).0),
-        |y0, sh| image::imageops::crop_imm(img, 0, y0, w, sh).to_image(),
-        out,
-    )
+    write_paged_pdf(title, w, h, |y| row_is_clean(w, |x| img.get_pixel(x, y).0), |y0, sh| image::imageops::crop_imm(img, 0, y0, w, sh).to_image(), out)
 }
 
 fn write_paged_pdf(
@@ -565,9 +495,7 @@ fn write_paged_pdf(
         }
         let slice = make_slice(y, (end - y).max(1));
         let mut jpg = vec![];
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 90)
-            .encode_image(&slice)
-            .map_err(|e| e.to_string())?;
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 90).encode_image(&slice).map_err(|e| e.to_string())?;
         let im = doc.add_object(Stream::new(
             dictionary! {
                 "Type" => "XObject",
@@ -646,9 +574,7 @@ pub(crate) mod tests {
     fn render_first_page(path: &Path) -> image::RgbaImage {
         let doc = hayro::hayro_syntax::Pdf::new(std::fs::read(path).unwrap()).unwrap();
         let pix = hayro::PixmapSettings { x_scale: 1.0, y_scale: 1.0, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
-        let png = hayro::render(&doc.pages()[0], &hayro::RenderCache::new(), &Default::default(), &Default::default(), &pix)
-            .into_png()
-            .unwrap();
+        let png = hayro::render(&doc.pages()[0], &hayro::RenderCache::new(), &Default::default(), &Default::default(), &pix).into_png().unwrap();
         image::load_from_memory(&png).unwrap().to_rgba8()
     }
 
@@ -658,10 +584,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("77.pdf"), tiny_pdf()).unwrap();
         let mut page = Page::new("p");
-        page.blocks.push(Block {
-            kind: Kind::Image { file: "77-page1.png".into() },
-            ..block(0.0, 0.0, 640.0, Kind::Text { text: String::new(), heading: 0 })
-        });
+        page.blocks.push(Block { kind: Kind::Image { file: "77-page1.png".into() }, ..block(0.0, 0.0, 640.0, Kind::Text { text: String::new(), heading: 0 }) });
         page.blocks.push(block(32.0, 32.0, 300.0, Kind::Text { text: "**Note** on top".into(), heading: 0 }));
         page.strokes.push(Stroke {
             id: 1,

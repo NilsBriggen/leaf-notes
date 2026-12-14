@@ -49,10 +49,7 @@ fn merges_note_by_note() {
     r.study.insert("card1".into(), CardState { bx: 2, due: 5 });
     let m = merge(&base, &l, &r).unwrap();
     let t = titles(&m);
-    assert!(
-        t.contains(&crate::tr("Week 1 — Introduction").to_string()) && t.contains(&"Week 3".to_string()) && !t.contains(&"Groceries".to_string()),
-        "{t:?}"
-    );
+    assert!(t.contains(&crate::tr("Week 1 — Introduction").to_string()) && t.contains(&"Week 3".to_string()) && !t.contains(&"Groceries".to_string()), "{t:?}");
     assert!(text(page_mut(&mut m.clone(), "Week 2 — Convolution")).contains("flip and slide"));
     assert_eq!(m.study.get("card1"), Some(&CardState { bx: 2, due: 5 }));
 
@@ -93,10 +90,7 @@ fn merges_note_by_note() {
     let secs = &m5.notebooks[1].sections;
     assert_eq!(secs.len(), 2);
     assert!(secs[1].name.ends_with("(other device)") && secs[1].pages[0].id == secs[1].id);
-    assert_eq!(
-        (secs[0].lock.as_ref().unwrap().data.as_str(), secs[1].lock.as_ref().unwrap().data.as_str()),
-        ("here", "there")
-    );
+    assert_eq!((secs[0].lock.as_ref().unwrap().data.as_str(), secs[1].lock.as_ref().unwrap().data.as_str()), ("here", "there"));
 }
 
 #[test]
@@ -144,18 +138,14 @@ fn syncs_two_devices_through_a_folder() {
     std::fs::write(a.join("files/orphan.png"), b"junk").unwrap();
     let mut sa = sample();
     sa.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 200.0, Kind::Image { file: "123.png".into() }));
-    let Ok(Outcome::Synced { store: s1, up: 1, .. }) = run(&cfg, &a, &sa, None, false) else {
-        panic!("first sync should upload only the 1 referenced file")
-    };
+    let Ok(Outcome::Synced { store: s1, up: 1, .. }) = run(&cfg, &a, &sa, None, false) else { panic!("first sync should upload only the 1 referenced file") };
     sa = s1;
     assert!(shared.join("LeafNotes/library.json").exists(), "v2 manifest written");
     assert!(!shared.join("LeafNotes/files/orphan.png").exists(), "unreferenced local orphan never uploaded");
 
     // A new device with only the untouched sample notebook takes the synced notes without asking.
     let c = tmp("c");
-    let Ok(Outcome::Synced { store: sc, .. }) = run(&cfg, &c, &sample(), None, false) else {
-        panic!("the sample shouldn't ask")
-    };
+    let Ok(Outcome::Synced { store: sc, .. }) = run(&cfg, &c, &sample(), None, false) else { panic!("the sample shouldn't ask") };
     assert!(same(&sc, &sa));
     let _ = std::fs::remove_dir_all(c);
 
@@ -163,9 +153,7 @@ fn syncs_two_devices_through_a_folder() {
     let mut sb = sample();
     sb.notebooks[0].sections[0].pages[0].title = "My own page".into();
     assert!(matches!(run(&cfg, &b, &sb, None, false), Ok(Outcome::AskFirst { .. })));
-    let Ok(Outcome::Synced { store: mut sb, down: 1, .. }) = run(&cfg, &b, &sb, Some(First::UseShared), false) else {
-        panic!("join")
-    };
+    let Ok(Outcome::Synced { store: mut sb, down: 1, .. }) = run(&cfg, &b, &sb, Some(First::UseShared), false) else { panic!("join") };
     assert_eq!(std::fs::read(b.join("files/123.png")).unwrap(), b"png");
     assert!(same(&sa, &sb));
 
@@ -178,11 +166,7 @@ fn syncs_two_devices_through_a_folder() {
     page_mut(&mut sa, "Week 1 — Intro").title = "Intro (A)".into();
     page_mut(&mut sb, "Groceries").title = "Groceries (B)".into();
     let Ok(Outcome::Synced { store: sa2, .. }) = run(&cfg, &a, &sa, None, false) else { panic!() };
-    assert_eq!(
-        std::fs::metadata(&untouched_path).unwrap().modified().unwrap(),
-        before_mtime,
-        "unchanged page was not rewritten"
-    );
+    assert_eq!(std::fs::metadata(&untouched_path).unwrap().modified().unwrap(), before_mtime, "unchanged page was not rewritten");
     let Ok(Outcome::Synced { store: sb2, .. }) = run(&cfg, &b, &sb, None, false) else { panic!() };
     let Ok(Outcome::Synced { store: sa3, .. }) = run(&cfg, &a, &sa2, None, false) else { panic!() };
     assert!(same(&sa3, &sb2));
@@ -252,9 +236,7 @@ fn migrates_legacy_v1_notes_json_to_v2_per_page_sync() {
     std::fs::write(shared.join("LeafNotes/notes.json"), &v1_bytes).unwrap();
 
     let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), ..Default::default() };
-    let Ok(Outcome::Synced { store, .. }) = run(&cfg, &a, &sample(), None, false) else {
-        panic!("migration should succeed")
-    };
+    let Ok(Outcome::Synced { store, .. }) = run(&cfg, &a, &sample(), None, false) else { panic!("migration should succeed") };
     assert_eq!(store.notebooks[0].sections[0].pages[0].title, "From legacy v1");
     assert!(shared.join("LeafNotes/library.json").exists(), "upgraded to v2 library.json");
     let p0_id = store.notebooks[0].sections[0].pages[0].id;

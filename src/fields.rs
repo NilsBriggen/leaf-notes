@@ -6,8 +6,8 @@
 //! Text that arrives (pasted by the button, by the keyboard's paste chip, by Ctrl+V) is cleaned: line breaks,
 //! spaces and zero-width characters at the ends go (and, in a key or an address, everywhere: they never contain any),
 //! as does a leading `Bearer `.
-use crate::{tf, tr};
 use crate::chrome::sheet::Reveal;
+use crate::{tf, tr};
 use eframe::egui::{self, Id, RichText, Vec2};
 
 /// What a field holds; decides the cleaning and the checks.
@@ -22,7 +22,9 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    fn secret(self) -> bool { self != Kind::Url }
+    fn secret(self) -> bool {
+        self != Kind::Url
+    }
 }
 
 /// What a field is shown with.
@@ -40,15 +42,25 @@ pub(crate) struct Field<'a> {
 }
 
 impl<'a> Field<'a> {
-    pub fn new(salt: &'a str, kind: Kind, width: f32, touch: bool) -> Self { Field { salt, kind, hint: None, width, touch, prefix: None } }
-    pub fn hint(mut self, hint: &'a str) -> Self { self.hint = Some(hint); self }
-    pub fn prefix(mut self, prefix: Option<&'a str>) -> Self { self.prefix = prefix; self }
+    pub fn new(salt: &'a str, kind: Kind, width: f32, touch: bool) -> Self {
+        Field { salt, kind, hint: None, width, touch, prefix: None }
+    }
+    pub fn hint(mut self, hint: &'a str) -> Self {
+        self.hint = Some(hint);
+        self
+    }
+    pub fn prefix(mut self, prefix: Option<&'a str>) -> Self {
+        self.prefix = prefix;
+        self
+    }
 }
 
 /// What the `Bearer`/header words in front of a copied key look like (lower case, with what must follow).
 const HEADER_WORDS: [&str; 2] = ["authorization:", "bearer"];
 
-fn invisible(c: char) -> bool { matches!(c, '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}') }
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}')
+}
 
 /// `s` as it belongs in a field of this kind.
 pub(crate) fn clean(kind: Kind, s: &str) -> String {
@@ -61,7 +73,9 @@ pub(crate) fn clean(kind: Kind, s: &str) -> String {
             // "Authorization: Bearer sk-…", "Bearer sk-…": the words are not part of the key
             for word in HEADER_WORDS {
                 let n = word.len();
-                if s.len() > n && s.is_char_boundary(n) && s[..n].eq_ignore_ascii_case(word) && s[n..].starts_with(char::is_whitespace) { s = s[n..].trim_start(); }
+                if s.len() > n && s.is_char_boundary(n) && s[..n].eq_ignore_ascii_case(word) && s[n..].starts_with(char::is_whitespace) {
+                    s = s[n..].trim_start();
+                }
             }
             s.split_whitespace().collect()
         }
@@ -82,7 +96,9 @@ pub(crate) enum Check {
 /// `sk-ant-…xyz`: the first and last characters of a long key (nothing of a short one).
 pub(crate) fn preview(key: &str) -> Option<String> {
     let chars: Vec<char> = key.chars().collect();
-    if chars.len() < 16 { return None; }
+    if chars.len() < 16 {
+        return None;
+    }
     Some(format!("{}…{}", chars[..7].iter().collect::<String>(), chars[chars.len() - 3..].iter().collect::<String>()))
 }
 
@@ -90,7 +106,9 @@ pub(crate) fn preview(key: &str) -> Option<String> {
 const KEY_MIN: usize = 20;
 
 pub(crate) fn check(kind: Kind, text: &str, prefix: Option<&str>) -> Check {
-    if text.is_empty() { return Check::Empty; }
+    if text.is_empty() {
+        return Check::Empty;
+    }
     let n = text.chars().count();
     match kind {
         Kind::Password => Check::Good(tf!("✓ {n} chars", n = n)),
@@ -99,9 +117,15 @@ pub(crate) fn check(kind: Kind, text: &str, prefix: Option<&str>) -> Check {
             None => Check::Warn(tr("⚠ Start with https:// (or http://) and no spaces").to_string()),
         },
         Kind::Key => {
-            if text.chars().any(|c| !c.is_ascii_graphic()) { return Check::Warn(tf!("⚠ {n} chars, with characters that don't belong in a key", n = n)); }
-            if let Some(p) = prefix.filter(|p| !text.starts_with(p)) { return Check::Warn(tf!("⚠ {n} chars, but keys for this server start with {prefix}", n = n, prefix = p)); }
-            if prefix.is_some() && n < KEY_MIN { return Check::Warn(tf!("⚠ Only {n} chars: a key is usually longer, was it cut off?", n = n)); }
+            if text.chars().any(|c| !c.is_ascii_graphic()) {
+                return Check::Warn(tf!("⚠ {n} chars, with characters that don't belong in a key", n = n));
+            }
+            if let Some(p) = prefix.filter(|p| !text.starts_with(p)) {
+                return Check::Warn(tf!("⚠ {n} chars, but keys for this server start with {prefix}", n = n, prefix = p));
+            }
+            if prefix.is_some() && n < KEY_MIN {
+                return Check::Warn(tf!("⚠ Only {n} chars: a key is usually longer, was it cut off?", n = n));
+            }
             match preview(text) {
                 Some(p) => Check::Good(tf!("✓ {n} chars · {preview}", n = n, preview = p)),
                 None => Check::Good(tf!("✓ {n} chars", n = n)),
@@ -124,14 +148,21 @@ pub(crate) fn key_prefix(host: &str) -> Option<&'static str> {
 
 /// What the last tap on Paste found, shown until the text changes.
 #[derive(Clone, Copy, PartialEq)]
-enum Pasted { Nothing, Unreadable }
+enum Pasted {
+    Nothing,
+    Unreadable,
+}
 
-fn mark_key(id: Id) -> Id { id.with("secret-field") }
+fn mark_key(id: Id) -> Id {
+    id.with("secret-field")
+}
 
 /// The field with this id (a `TextEdit` id) was drawn as a secret, even while it shows what is in it: the soft
 /// keyboard must treat it as one (no suggestions, nothing remembered) whatever egui reports about masking.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub(crate) fn is_secret(ctx: &egui::Context, id: Id) -> bool { ctx.data(|d| d.get_temp::<bool>(mark_key(id))).unwrap_or(false) }
+pub(crate) fn is_secret(ctx: &egui::Context, id: Id) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(mark_key(id))).unwrap_or(false)
+}
 
 /// A box for a key, password or address with its buttons and its check line. Returns the box's response:
 /// `changed()` when the user or a button changed the text (the text is clean by then).
@@ -145,9 +176,15 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
 
     let group = ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
-        let mut edit = egui::TextEdit::singleline(text).id(edit_id).password(secret && !shown).desired_width(o.width)
-            .min_size(Vec2::new(40.0, h)).align(egui::Align2::LEFT_CENTER);
-        if let Some(hint) = o.hint { edit = edit.hint_text(hint); }
+        let mut edit = egui::TextEdit::singleline(text)
+            .id(edit_id)
+            .password(secret && !shown)
+            .desired_width(o.width)
+            .min_size(Vec2::new(40.0, h))
+            .align(egui::Align2::LEFT_CENTER);
+        if let Some(hint) = o.hint {
+            edit = edit.hint_text(hint);
+        }
         let mut r = ui.add(edit).reveal();
         let mut changed = r.changed();
         // the buttons and, when there is room beside them, the check line
@@ -156,36 +193,60 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
             let button = |ui: &mut egui::Ui, label: String| ui.add(egui::Button::new(label).min_size(Vec2::new(if o.touch { 44.0 } else { 0.0 }, h)));
             if crate::clip::can_read() && button(ui, format!("📋 {}", tr("Paste"))).clicked() {
                 let note = match crate::clip::get_text() {
-                    Some(t) if !clean(o.kind, &t).is_empty() => { *text = clean(o.kind, &t); buttons_changed = true; None }
+                    Some(t) if !clean(o.kind, &t).is_empty() => {
+                        *text = clean(o.kind, &t);
+                        buttons_changed = true;
+                        None
+                    }
                     Some(_) => Some(Pasted::Nothing),
                     None => Some(Pasted::Unreadable),
                 };
-                ui.data_mut(|d| { if let Some(n) = note { d.insert_temp(note_id, n); } else { d.remove::<Pasted>(note_id); } });
+                ui.data_mut(|d| {
+                    if let Some(n) = note {
+                        d.insert_temp(note_id, n);
+                    } else {
+                        d.remove::<Pasted>(note_id);
+                    }
+                });
             }
             if !text.is_empty() && button(ui, format!("✕ {}", tr("Clear"))).clicked() {
                 text.clear();
                 buttons_changed = true;
                 ui.data_mut(|d| d.remove::<Pasted>(note_id));
             }
-            if secret && button(ui, format!("👁 {}", if shown { tr("Hide") } else { tr("Show") })).clicked() { ui.data_mut(|d| d.insert_temp(show_id, !shown)); }
+            if secret && button(ui, format!("👁 {}", if shown { tr("Hide") } else { tr("Show") })).clicked() {
+                ui.data_mut(|d| d.insert_temp(show_id, !shown));
+            }
             // typed or pasted by something else (Ctrl+V, the keyboard's paste chip): clean it. A password is only trimmed
             // once the box is left, since a space typed in the middle of one must stay.
             if changed || r.lost_focus() {
                 let tidy = clean(o.kind, text);
-                if tidy != *text && (o.kind != Kind::Password || !r.has_focus()) { *text = tidy; buttons_changed = true; }
+                if tidy != *text && (o.kind != Kind::Password || !r.has_focus()) {
+                    *text = tidy;
+                    buttons_changed = true;
+                }
             }
-            if buttons_changed { changed = true; ui.data_mut(|d| d.remove::<Pasted>(note_id)); }
+            if buttons_changed {
+                changed = true;
+                ui.data_mut(|d| d.remove::<Pasted>(note_id));
+            }
             let (msg, warn) = match ui.data(|d| d.get_temp::<Pasted>(note_id)) {
                 Some(Pasted::Nothing) => (Some(tr("Nothing to paste: copy the text first").to_string()), true),
                 Some(Pasted::Unreadable) => (Some(tr("Couldn't read the clipboard").to_string()), true),
-                None => match check(o.kind, text, o.prefix) { Check::Empty => (None, false), Check::Good(s) => (Some(s), false), Check::Warn(s) => (Some(s), true) },
+                None => match check(o.kind, text, o.prefix) {
+                    Check::Empty => (None, false),
+                    Check::Good(s) => (Some(s), false),
+                    Check::Warn(s) => (Some(s), true),
+                },
             };
             if let Some(msg) = msg {
                 let color = if warn { crate::chrome::danger_color(ui) } else { crate::accent(ui) };
                 ui.label(RichText::new(msg).size(12.0).color(color));
             }
         });
-        if changed { r.mark_changed(); }
+        if changed {
+            r.mark_changed();
+        }
         r
     });
     group.inner
@@ -198,7 +259,15 @@ mod tests {
     #[test]
     fn a_key_loses_what_copying_added() {
         let key = "sk-ant-api03-abcDEF_123-xyz";
-        for copied in [format!("{key}\n"), format!("  {key}  "), format!("Bearer {key}"), format!("bearer\t{key}\r\n"), format!("Authorization: Bearer {key}"), format!("\u{feff}{key}\u{200b}"), format!("{}\n{}", &key[..10], &key[10..])] {
+        for copied in [
+            format!("{key}\n"),
+            format!("  {key}  "),
+            format!("Bearer {key}"),
+            format!("bearer\t{key}\r\n"),
+            format!("Authorization: Bearer {key}"),
+            format!("\u{feff}{key}\u{200b}"),
+            format!("{}\n{}", &key[..10], &key[10..]),
+        ] {
             assert_eq!(clean(Kind::Key, &copied), key, "{copied:?}");
         }
     }

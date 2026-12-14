@@ -99,7 +99,13 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
             EStroke::new(1.0, if active { acc.gamma_multiply(0.7) } else { v.widgets.noninteractive.bg_stroke.color }),
             egui::StrokeKind::Outside,
         );
-        ui.painter().rect(bar.translate(Vec2::new(0.0, 1.5)), 9.0, Color32::from_black_alpha(if v.dark_mode { 60 } else { 14 }), EStroke::NONE, egui::StrokeKind::Inside);
+        ui.painter().rect(
+            bar.translate(Vec2::new(0.0, 1.5)),
+            9.0,
+            Color32::from_black_alpha(if v.dark_mode { 60 } else { 14 }),
+            EStroke::NONE,
+            egui::StrokeKind::Inside,
+        );
         ui.painter().rect(bar, 9.0, v.extreme_bg_color, v.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
         let slot = |k: usize| Rect::from_min_size(Pos2::new(bar.left() + 3.0 + k as f32 * bw, bar.top() + 2.0), Vec2::new(bw, bh - 4.0));
         let button = |ui: &mut egui::Ui, k: usize, icon: BarIcon, salt: &str, sense: Sense, tip: &str| {
@@ -134,7 +140,11 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
         if g.hovered() || g.dragged() {
             ui.ctx().set_cursor_icon(if g.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
         }
-        let rz = if pinned { ui.allocate_rect(Rect::NOTHING, Sense::hover()) } else { button(ui, 1, BarIcon::Resize, "rz", Sense::drag(), "Drag to make wider or narrower") };
+        let rz = if pinned {
+            ui.allocate_rect(Rect::NOTHING, Sense::hover())
+        } else {
+            button(ui, 1, BarIcon::Resize, "rz", Sense::drag(), "Drag to make wider or narrower")
+        };
         if rz.drag_started() {
             st.canvas.snap_press = true;
         }
@@ -155,10 +165,18 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
     if st.canvas.editing == Some(b.id) {
         let mut d = Vec2::ZERO;
         ui.input_mut(|i| {
-            if i.consume_key(Modifiers::ALT, Key::ArrowLeft) { d.x -= 8.0; }
-            if i.consume_key(Modifiers::ALT, Key::ArrowRight) { d.x += 8.0; }
-            if i.consume_key(Modifiers::ALT, Key::ArrowUp) { d.y -= 8.0; }
-            if i.consume_key(Modifiers::ALT, Key::ArrowDown) { d.y += 8.0; }
+            if i.consume_key(Modifiers::ALT, Key::ArrowLeft) {
+                d.x -= 8.0;
+            }
+            if i.consume_key(Modifiers::ALT, Key::ArrowRight) {
+                d.x += 8.0;
+            }
+            if i.consume_key(Modifiers::ALT, Key::ArrowUp) {
+                d.y -= 8.0;
+            }
+            if i.consume_key(Modifiers::ALT, Key::ArrowDown) {
+                d.y += 8.0;
+            }
         });
         if d != Vec2::ZERO {
             st.canvas.snap_press = true;
@@ -223,8 +241,12 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
                 if block_body(ui, b, st, hovered || active, typing) && matches!(act, BlockAction::None) {
                     act = BlockAction::Changed;
                     // typed, not ticked or dragged: the compact toolbar folds away on the first key
-                    let keys = |e: &egui::Event| matches!(e, egui::Event::Text(_) | egui::Event::Ime(_) | egui::Event::Paste(_) | egui::Event::Key { pressed: true, .. });
-                    if ui.input(|i| i.events.iter().any(keys)) { st.canvas.typed = true; }
+                    let keys = |e: &egui::Event| {
+                        matches!(e, egui::Event::Text(_) | egui::Event::Ime(_) | egui::Event::Paste(_) | egui::Event::Key { pressed: true, .. })
+                    };
+                    if ui.input(|i| i.events.iter().any(keys)) {
+                        st.canvas.typed = true;
+                    }
                 }
             });
         });
@@ -255,14 +277,20 @@ fn block_menu(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction) {
 
 fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rotated: &mut Option<String>) {
     let textual = matches!(b.kind, Kind::Text { .. } | Kind::Math { .. } | Kind::Code { .. } | Kind::Checklist { .. });
-    if ui.button(tr("⧉  Duplicate")).clicked() { *act = BlockAction::Duplicate; ui.close(); }
+    if ui.button(tr("⧉  Duplicate")).clicked() {
+        *act = BlockAction::Duplicate;
+        ui.close();
+    }
     if textual && ui.button(tr("▤  Make a flashcard")).tip("Into this page's deck: “front :: back”, or the note as the front").clicked() {
         *act = BlockAction::Card;
         ui.close();
     }
     match &b.kind {
         Kind::Image { file } => {
-            if ui.button(tr("↗  Open picture")).clicked() { open_path(&files_path(file)); ui.close(); }
+            if ui.button(tr("↗  Open picture")).clicked() {
+                open_path(&files_path(file));
+                ui.close();
+            }
             let printout = printout_page_num(file).is_some();
             if !printout && ui.button(tr("↻  Rotate a quarter turn")).clicked() {
                 let to = format!("{}.png", new_id());
@@ -273,7 +301,9 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
                     .map(|i| {
                         let dst = files_path(&to);
                         let saved = i.rotate90().save(&dst).is_ok();
-                        if saved { crate::storage::set_private_perms(&dst); }
+                        if saved {
+                            crate::storage::set_private_perms(&dst);
+                        }
                         saved
                     })
                     .unwrap_or(false);
@@ -288,16 +318,28 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
             }
         }
         Kind::File { file, name, .. } => {
-            if ui.button(tr("↗  Open file")).clicked() { open_path_named(&files_path(file), name); ui.close(); }
+            if ui.button(tr("↗  Open file")).clicked() {
+                open_path_named(&files_path(file), name);
+                ui.close();
+            }
         }
         Kind::Link { url, .. } => {
-            if ui.button(tr("⎘  Copy address")).clicked() { ui.ctx().copy_text(url.clone()); ui.close(); }
+            if ui.button(tr("⎘  Copy address")).clicked() {
+                ui.ctx().copy_text(url.clone());
+                ui.close();
+            }
         }
         Kind::Math { src } => {
-            if ui.button(tr("⎘  Copy LaTeX")).clicked() { ui.ctx().copy_text(src.clone()); ui.close(); }
+            if ui.button(tr("⎘  Copy LaTeX")).clicked() {
+                ui.ctx().copy_text(src.clone());
+                ui.close();
+            }
         }
         Kind::Table { .. } => {
-            if ui.button(tr("⎘  Copy as text")).clicked() { ui.ctx().copy_text(b.kind.summary()); ui.close(); }
+            if ui.button(tr("⎘  Copy as text")).clicked() {
+                ui.ctx().copy_text(b.kind.summary());
+                ui.close();
+            }
         }
         _ => {
             if ui.button(tr("⎘  Copy text")).clicked() {
@@ -312,7 +354,11 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
     }
     ui.menu_button(tr("🏷  Tag"), |ui| {
         for (t, label) in [(Tag::Todo, tr("☐ To Do")), (Tag::Important, tr("★ Important")), (Tag::Question, tr("? Question")), (Tag::None, tr("No tag"))] {
-            if ui.button(label).clicked() { b.tag = t; *act = BlockAction::Changed; ui.close(); }
+            if ui.button(label).clicked() {
+                b.tag = t;
+                *act = BlockAction::Changed;
+                ui.close();
+            }
         }
     });
     if textual {
@@ -326,13 +372,23 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
                     Kind::Checklist { items } => items.iter().map(|i| i.1.clone()).collect::<Vec<_>>().join("\n"),
                     other => other.summary(),
                 };
-                if !matches!(b.kind, Kind::Text { .. }) && ui.button(tr("Text")).clicked() { out = Some(Kind::Text { text: text.clone(), heading: 0 }); }
-                if !matches!(b.kind, Kind::Math { .. }) && ui.button(tr("Equation")).clicked() { out = Some(Kind::Math { src: text.clone() }); }
-                if !matches!(b.kind, Kind::Checklist { .. }) && ui.button(tr("Checklist")).clicked() {
-                    out = Some(Kind::Checklist { items: text.lines().filter(|l| !l.trim().is_empty()).map(|l| (false, l.trim_start_matches(['-', '*', ' ']).to_string())).collect() });
+                if !matches!(b.kind, Kind::Text { .. }) && ui.button(tr("Text")).clicked() {
+                    out = Some(Kind::Text { text: text.clone(), heading: 0 });
                 }
-                if !matches!(b.kind, Kind::Code { .. }) && ui.button(tr("Code")).clicked() { out = Some(Kind::Code { lang: "text".into(), code: text }); }
-                if out.is_some() { ui.close(); }
+                if !matches!(b.kind, Kind::Math { .. }) && ui.button(tr("Equation")).clicked() {
+                    out = Some(Kind::Math { src: text.clone() });
+                }
+                if !matches!(b.kind, Kind::Checklist { .. }) && ui.button(tr("Checklist")).clicked() {
+                    out = Some(Kind::Checklist {
+                        items: text.lines().filter(|l| !l.trim().is_empty()).map(|l| (false, l.trim_start_matches(['-', '*', ' ']).to_string())).collect(),
+                    });
+                }
+                if !matches!(b.kind, Kind::Code { .. }) && ui.button(tr("Code")).clicked() {
+                    out = Some(Kind::Code { lang: "text".into(), code: text });
+                }
+                if out.is_some() {
+                    ui.close();
+                }
                 out
             })
             .inner
@@ -350,12 +406,45 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
 }
 
 const MATH_PALETTE: &[(&str, &str)] = &[
-    ("a⁄b", r"\frac{}{}"), ("√", r"\sqrt{}"), ("xⁿ", "^{}"), ("xₙ", "_{}"), ("∑", r"\sum_{i=1}^{n} "), ("∫", r"\int_{a}^{b} "), ("lim", r"\lim_{x \to 0} "),
-    ("( )", r"\left( \right)"), ("[⋮]", r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"), ("{≡", r"\begin{cases}  & \\  & \end{cases}"),
-    ("x̂", r"\hat{}"), ("x⃗", r"\vec{}"), ("x̄", r"\bar{}"), ("α", r"\alpha "), ("β", r"\beta "), ("γ", r"\gamma "), ("δ", r"\delta "), ("θ", r"\theta "),
-    ("λ", r"\lambda "), ("μ", r"\mu "), ("π", r"\pi "), ("σ", r"\sigma "), ("ω", r"\omega "), ("Δ", r"\Delta "), ("Ω", r"\Omega "),
-    ("≤", r"\le "), ("≥", r"\ge "), ("≠", r"\ne "), ("≈", r"\approx "), ("±", r"\pm "), ("×", r"\times "), ("·", r"\cdot "), ("→", r"\to "),
-    ("⇒", r"\Rightarrow "), ("∞", r"\infty "), ("∂", r"\partial "), ("∇", r"\nabla "), ("∈", r"\in "), ("ℝ", r"\mathbb{R}"),
+    ("a⁄b", r"\frac{}{}"),
+    ("√", r"\sqrt{}"),
+    ("xⁿ", "^{}"),
+    ("xₙ", "_{}"),
+    ("∑", r"\sum_{i=1}^{n} "),
+    ("∫", r"\int_{a}^{b} "),
+    ("lim", r"\lim_{x \to 0} "),
+    ("( )", r"\left( \right)"),
+    ("[⋮]", r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"),
+    ("{≡", r"\begin{cases}  & \\  & \end{cases}"),
+    ("x̂", r"\hat{}"),
+    ("x⃗", r"\vec{}"),
+    ("x̄", r"\bar{}"),
+    ("α", r"\alpha "),
+    ("β", r"\beta "),
+    ("γ", r"\gamma "),
+    ("δ", r"\delta "),
+    ("θ", r"\theta "),
+    ("λ", r"\lambda "),
+    ("μ", r"\mu "),
+    ("π", r"\pi "),
+    ("σ", r"\sigma "),
+    ("ω", r"\omega "),
+    ("Δ", r"\Delta "),
+    ("Ω", r"\Omega "),
+    ("≤", r"\le "),
+    ("≥", r"\ge "),
+    ("≠", r"\ne "),
+    ("≈", r"\approx "),
+    ("±", r"\pm "),
+    ("×", r"\times "),
+    ("·", r"\cdot "),
+    ("→", r"\to "),
+    ("⇒", r"\Rightarrow "),
+    ("∞", r"\infty "),
+    ("∂", r"\partial "),
+    ("∇", r"\nabla "),
+    ("∈", r"\in "),
+    ("ℝ", r"\mathbb{R}"),
 ];
 
 /// Replace the selection a..b with `snippet`; the cursor lands in its first `{}` (or after it).
@@ -389,11 +478,21 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
             let has_focus = ui.memory(|m| m.has_focus(id));
             if has_focus {
                 let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
-                if k(Modifiers::COMMAND, Key::B) { st.canvas.fmt = Some(Fmt::Wrap("**")); }
-                if k(Modifiers::COMMAND, Key::I) { st.canvas.fmt = Some(Fmt::Wrap("*")); }
-                if k(Modifiers::COMMAND | Modifiers::SHIFT, Key::H) { st.canvas.fmt = Some(Fmt::Wrap("==")); }
-                if k(Modifiers::COMMAND, Key::M) { st.canvas.fmt = Some(Fmt::Wrap("$")); }
-                if k(Modifiers::COMMAND, Key::Backtick) { st.canvas.fmt = Some(Fmt::Wrap("`")); }
+                if k(Modifiers::COMMAND, Key::B) {
+                    st.canvas.fmt = Some(Fmt::Wrap("**"));
+                }
+                if k(Modifiers::COMMAND, Key::I) {
+                    st.canvas.fmt = Some(Fmt::Wrap("*"));
+                }
+                if k(Modifiers::COMMAND | Modifiers::SHIFT, Key::H) {
+                    st.canvas.fmt = Some(Fmt::Wrap("=="));
+                }
+                if k(Modifiers::COMMAND, Key::M) {
+                    st.canvas.fmt = Some(Fmt::Wrap("$"));
+                }
+                if k(Modifiers::COMMAND, Key::Backtick) {
+                    st.canvas.fmt = Some(Fmt::Wrap("`"));
+                }
             }
             if st.canvas.fmt.is_some() && Some(b.id) == st.canvas.editing.or(st.canvas.last_text) {
                 match st.canvas.fmt.take().unwrap() {
@@ -412,9 +511,15 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
             if let Some(pp) = st.canvas.popup.clone().filter(|pp| pp.block == b.id && has_focus) {
                 let k = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
                 let n = popup_items(&pp, &popup_query(&ctx, id, text, &pp), &st.cache.page_titles).len();
-                if k(Key::ArrowDown) { st.canvas.popup.as_mut().unwrap().sel = (pp.sel + 1) % n.max(1); }
-                if k(Key::ArrowUp) { st.canvas.popup.as_mut().unwrap().sel = (pp.sel + n.max(1) - 1) % n.max(1); }
-                if n > 0 && (k(Key::Enter) || k(Key::Tab)) { choose = Some(pp.sel.min(n - 1)); }
+                if k(Key::ArrowDown) {
+                    st.canvas.popup.as_mut().unwrap().sel = (pp.sel + 1) % n.max(1);
+                }
+                if k(Key::ArrowUp) {
+                    st.canvas.popup.as_mut().unwrap().sel = (pp.sel + n.max(1) - 1) % n.max(1);
+                }
+                if n > 0 && (k(Key::Enter) || k(Key::Tab)) {
+                    choose = Some(pp.sel.min(n - 1));
+                }
             }
             if let Some(i) = choose {
                 changed |= apply_popup(&ctx, id, b.id, text, i, st);
@@ -483,7 +588,8 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                     if let Some(c) = out.cursor_range.map(|cr| cr.primary.index.0) {
                         let line = text.chars().take(c).collect::<String>().rsplit('\n').next().unwrap_or("").to_string()
                             + &text.chars().skip(c).take_while(|ch| *ch != '\n').collect::<String>();
-                        let maths: Vec<String> = rich::pieces_cached(&line).into_iter().filter_map(|p| if let rich::Piece::Math(m) = p { Some(m) } else { None }).collect();
+                        let maths: Vec<String> =
+                            rich::pieces_cached(&line).into_iter().filter_map(|p| if let rich::Piece::Math(m) = p { Some(m) } else { None }).collect();
                         if !maths.is_empty() {
                             egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(6).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
                                 ui.horizontal_wrapped(|ui| {
@@ -518,7 +624,11 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
         }
         Kind::Math { src } => {
             let preview_resp = if src.trim().is_empty() {
-                ui.add(egui::Label::new(RichText::new(tr("∑  Empty equation — click to write one")).weak()).sense(if typing { Sense::click() } else { Sense::hover() }))
+                ui.add(egui::Label::new(RichText::new(tr("∑  Empty equation — click to write one")).weak()).sense(if typing {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                }))
             } else {
                 math::math_label(ui, src, 22.0).tip("Click to edit")
             };
@@ -546,15 +656,12 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                 // what's below the editor's top edge down to the keyboard: it scrolls when that's less than it needs
                 let max_h = (bot_bound - y).clamp(100.0, room_h);
                 let x = anchor_below.x.clamp(screen.left() + 8.0, (screen.right() - pop_w - 8.0).max(screen.left() + 8.0));
-                egui::Area::new(egui::Id::unique(("math-editor", b.id)))
-                    .order(egui::Order::Foreground)
-                    .fixed_pos(Pos2::new(x, y))
-                    .show(&ctx, |ui| {
-                        egui::Frame::popup(ui.style()).corner_radius(10).inner_margin(10).show(ui, |ui| {
-                            ui.set_width((pop_w - 20.0).max(180.0));
-                            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-                            ui.spacing_mut().scroll.bar_width = 5.0;
-                            egui::ScrollArea::vertical().id_salt(("math-editor-scroll", b.id)).max_height(max_h - 20.0).auto_shrink([false, true]).show(ui, |ui| {
+                egui::Area::new(egui::Id::unique(("math-editor", b.id))).order(egui::Order::Foreground).fixed_pos(Pos2::new(x, y)).show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).corner_radius(10).inner_margin(10).show(ui, |ui| {
+                        ui.set_width((pop_w - 20.0).max(180.0));
+                        ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                        ui.spacing_mut().scroll.bar_width = 5.0;
+                        egui::ScrollArea::vertical().id_salt(("math-editor-scroll", b.id)).max_height(max_h - 20.0).auto_shrink([false, true]).show(ui, |ui| {
                             if src.trim().is_empty() {
                                 ui.label(RichText::new(tr("Type LaTeX below, or tap the symbols.")).weak());
                             } else {
@@ -562,10 +669,21 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                             }
                             let unknown = math::unknown_commands(src);
                             if !unknown.is_empty() {
-                                ui.label(RichText::new(tf!("Not known here: {cmds} (a typo?)", cmds = unknown.join(", "))).size(11.5).color(crate::chrome::danger_color(ui)));
+                                ui.label(
+                                    RichText::new(tf!("Not known here: {cmds} (a typo?)", cmds = unknown.join(", ")))
+                                        .size(11.5)
+                                        .color(crate::chrome::danger_color(ui)),
+                                );
                             }
                             ui.add_space(6.0);
-                            let r = ui.add(egui::TextEdit::multiline(src).id(id).code_editor().desired_rows(1).desired_width(f32::INFINITY).hint_text(tr(r"e.g. \frac{a}{b} or x^2 + y^2 = r^2")));
+                            let r = ui.add(
+                                egui::TextEdit::multiline(src)
+                                    .id(id)
+                                    .code_editor()
+                                    .desired_rows(1)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text(tr(r"e.g. \frac{a}{b} or x^2 + y^2 = r^2")),
+                            );
                             focus(&r, st);
                             changed |= r.changed();
                             ui.add_space(4.0);
@@ -583,9 +701,9 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                             if ui.add(crate::touch::button(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base())).clicked() {
                                 st.canvas.editing = None;
                             }
-                            });
                         });
                     });
+                });
             }
         }
         Kind::Checklist { items } => {
@@ -625,7 +743,8 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                     if r.has_focus() && was_empty && n > 1 && ui.input(|i| i.key_pressed(Key::Backspace)) {
                         remove = Some(i);
                     }
-                    if active && n > 1 && ui.add(crate::touch::button(RichText::new("×").weak()).frame_when_inactive(false)).tip("Remove this item").clicked() {
+                    if active && n > 1 && ui.add(crate::touch::button(RichText::new("×").weak()).frame_when_inactive(false)).tip("Remove this item").clicked()
+                    {
                         remove = Some(i);
                         st.canvas.snap_press = true;
                     }
@@ -681,7 +800,15 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                         .enumerate()
                         .filter_map(|(ri, r)| r.get(c).map(|t| (ri, t)))
                         .map(|(ri, t)| {
-                            let longest = t.lines().map(|l| ui.painter().layout_no_wrap(l.to_string(), if ri == 0 { head_font.clone() } else { FontId::proportional(14.0) }, Color32::WHITE).size().x).fold(0.0, f32::max);
+                            let longest = t
+                                .lines()
+                                .map(|l| {
+                                    ui.painter()
+                                        .layout_no_wrap(l.to_string(), if ri == 0 { head_font.clone() } else { FontId::proportional(14.0) }, Color32::WHITE)
+                                        .size()
+                                        .x
+                                })
+                                .fold(0.0, f32::max);
                             (longest + 14.0).clamp(28.0, inner_w * 0.65)
                         })
                         .fold(28.0, f32::max)
@@ -801,10 +928,26 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
             if active {
                 ui.horizontal_wrapped(|ui| {
                     let before = (rows.len(), cols);
-                    if ui.small_button(tr("+ row")).clicked() { rows.push(vec![String::new(); cols]); changed = true; }
-                    if ui.small_button(tr("+ column")).clicked() { for r in rows.iter_mut() { r.push(String::new()); } changed = true; }
-                    if rows.len() > 1 && ui.small_button(tr("− row")).clicked() { rows.pop(); changed = true; }
-                    if cols > 1 && ui.small_button(tr("− column")).clicked() { for r in rows.iter_mut() { r.pop(); } changed = true; }
+                    if ui.small_button(tr("+ row")).clicked() {
+                        rows.push(vec![String::new(); cols]);
+                        changed = true;
+                    }
+                    if ui.small_button(tr("+ column")).clicked() {
+                        for r in rows.iter_mut() {
+                            r.push(String::new());
+                        }
+                        changed = true;
+                    }
+                    if rows.len() > 1 && ui.small_button(tr("− row")).clicked() {
+                        rows.pop();
+                        changed = true;
+                    }
+                    if cols > 1 && ui.small_button(tr("− column")).clicked() {
+                        for r in rows.iter_mut() {
+                            r.pop();
+                        }
+                        changed = true;
+                    }
                     if before != (rows.len(), rows.first().map_or(0, |r| r.len())) {
                         st.canvas.snap_press = true;
                     }
@@ -842,7 +985,15 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                             }
                         });
                     });
-                    let r = ui.add(egui::TextEdit::multiline(code).id(id).code_editor().desired_rows(2).desired_width((w - 16.0).max(60.0)).frame(egui::Frame::NONE).interactive(typing));
+                    let r = ui.add(
+                        egui::TextEdit::multiline(code)
+                            .id(id)
+                            .code_editor()
+                            .desired_rows(2)
+                            .desired_width((w - 16.0).max(60.0))
+                            .frame(egui::Frame::NONE)
+                            .interactive(typing),
+                    );
                     focus(&r, st);
                     changed |= r.changed();
                 });

@@ -23,26 +23,15 @@ pub fn google_ready() -> bool {
 pub(super) fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String, String> {
     let mut resp = agent
         .post(TOKEN_URL)
-        .send_form([
-            ("client_id", GOOGLE_ID),
-            ("client_secret", GOOGLE_SECRET),
-            ("refresh_token", refresh),
-            ("grant_type", "refresh_token"),
-        ])
+        .send_form([("client_id", GOOGLE_ID), ("client_secret", GOOGLE_SECRET), ("refresh_token", refresh), ("grant_type", "refresh_token")])
         .map_err(|e| tf!("Couldn't reach Google: {e}", e = e))?;
     let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
     match v["access_token"].as_str() {
         Some(t) => Ok(t.to_string()),
-        None if v["error"] == "invalid_grant" => {
-            Err(crate::tr("Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.").into())
-        }
-        None => Err(tf!(
-            "Google refused the sign-in: {x}",
-            x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("unknown error")
-        )),
+        None if v["error"] == "invalid_grant" => Err(crate::tr("Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.").into()),
+        None => Err(tf!("Google refused the sign-in: {x}", x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("unknown error"))),
     }
 }
-
 
 pub struct SignIn {
     listener: std::net::TcpListener,
@@ -154,20 +143,14 @@ pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
         }
         let found = redirect_code(path, &s.state);
         let ok = matches!(found, Ok(Some(_)));
-        let msg = if ok {
-            "Signed in. You can close this tab and go back to Leaf Notes."
-        } else {
-            "Sign-in didn't finish. Go back to Leaf Notes and try again."
-        };
+        let msg =
+            if ok { "Signed in. You can close this tab and go back to Leaf Notes." } else { "Sign-in didn't finish. Go back to Leaf Notes and try again." };
         let page = format!(
             "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Leaf Notes</title><body style=\"font:18px sans-serif;margin:15vh auto;max-width:30em;text-align:center\"><h2>Leaf Notes</h2><p>{msg}</p>"
         );
         let _ = conn.write_all(
-            format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
-                page.len()
-            )
-            .as_bytes(),
+            format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len())
+                .as_bytes(),
         );
         if let Some(c) = found? {
             break c;
@@ -229,9 +212,7 @@ fn google_verified_email(agent: &ureq::Agent, access_token: &str) -> Option<Stri
 
 /// Forget the sign-in at Google too (best effort).
 pub fn google_revoke(refresh: &str) {
-    let _ = agent(true)
-        .post("https://oauth2.googleapis.com/revoke")
-        .send_form([("token", refresh)]);
+    let _ = agent(true).post("https://oauth2.googleapis.com/revoke").send_form([("token", refresh)]);
 }
 
 /// The email inside Google's id token (fallback if userinfo request fails).

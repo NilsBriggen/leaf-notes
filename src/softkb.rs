@@ -38,13 +38,20 @@ pub struct Frame {
 /// field: it re-runs the interaction, and a click elsewhere then makes it let go of its focus.)
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub fn tap_on_field(ctx: &egui::Context, focus: Option<Id>) -> bool {
-    let Some((layer, rect)) = focus.and_then(|f| ctx.viewport(|v| v.this_pass.widgets.get(f).or_else(|| v.prev_pass.widgets.get(f)).map(|w| (w.layer_id, w.interact_rect)))) else { return false };
+    let Some((layer, rect)) =
+        focus.and_then(|f| ctx.viewport(|v| v.this_pass.widgets.get(f).or_else(|| v.prev_pass.widgets.get(f)).map(|w| (w.layer_id, w.interact_rect))))
+    else {
+        return false;
+    };
     let field = (ctx.layer_transform_to_global(layer).unwrap_or_default() * rect).expand(2.0);
     let releases: Vec<egui::Pos2> = ctx.input(|i| {
-        i.events.iter().filter_map(|e| match e {
-            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(*pos),
-            _ => None,
-        }).collect()
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(*pos),
+                _ => None,
+            })
+            .collect()
     });
     releases.iter().any(|p| field.contains(*p))
 }
@@ -78,7 +85,9 @@ pub struct Ctl {
 impl Ctl {
     /// A keyboard has been asked for and not hidden since.
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
-    pub fn shown(&self) -> bool { self.shown }
+    pub fn shown(&self) -> bool {
+        self.shown
+    }
 
     pub fn step(&mut self, f: Frame) -> Out {
         let mut out = Out::default();
@@ -123,8 +132,12 @@ impl Ctl {
 mod tests {
     use super::*;
 
-    fn idle(now: f64) -> Frame { Frame { now, wants: false, focus: None, purpose: None, tapped: false, visible: false } }
-    fn on(now: f64, id: &str) -> Frame { Frame { now, wants: true, focus: Some(Id::unique(id)), purpose: Some(false), tapped: false, visible: false } }
+    fn idle(now: f64) -> Frame {
+        Frame { now, wants: false, focus: None, purpose: None, tapped: false, visible: false }
+    }
+    fn on(now: f64, id: &str) -> Frame {
+        Frame { now, wants: true, focus: Some(Id::unique(id)), purpose: Some(false), tapped: false, visible: false }
+    }
 
     #[test]
     fn a_field_getting_focus_shows_the_keyboard_once() {
@@ -154,7 +167,10 @@ mod tests {
         for (t, f) in [(1.00, idle(1.00)), (1.016, idle(1.016)), (1.032, Frame { tapped: true, visible: true, ..on(1.032, "b") })] {
             let o = c.step(f);
             hides += o.hide as u32;
-            if t > 1.02 { assert_eq!(o.show, Some((false, true)), "the new field restarts the keyboard"); assert!(o.forget); }
+            if t > 1.02 {
+                assert_eq!(o.show, Some((false, true)), "the new field restarts the keyboard");
+                assert!(o.forget);
+            }
         }
         assert_eq!(hides, 0);
     }
@@ -180,7 +196,9 @@ mod tests {
         let o = c.step(idle(1.0 + GRACE + 0.001));
         assert!(o.hide && o.forget);
         assert!(!c.shown());
-        for k in 1..20 { assert_eq!(c.step(idle(2.0 + k as f64)), Out::default(), "hidden stays hidden, no more wake-ups"); }
+        for k in 1..20 {
+            assert_eq!(c.step(idle(2.0 + k as f64)), Out::default(), "hidden stays hidden, no more wake-ups");
+        }
     }
 
     #[test]
@@ -200,7 +218,9 @@ mod tests {
         let mut c = Ctl::default();
         c.step(on(0.0, "a"));
         // the system hides it (Back); the field keeps focus and nothing happens by itself
-        for k in 1..60 { assert_eq!(c.step(Frame { visible: false, ..on(k as f64 * 0.1, "a") }), Out::default()); }
+        for k in 1..60 {
+            assert_eq!(c.step(Frame { visible: false, ..on(k as f64 * 0.1, "a") }), Out::default());
+        }
         let tap = |t: f64, visible: bool| Frame { tapped: true, visible, ..on(t, "a") };
         assert_eq!(c.step(tap(10.0, false)).show, Some((false, false)), "shown again, without starting the keyboard over");
         assert_eq!(c.step(tap(10.2, false)).show, None, "it isn't up yet: don't ask again");
@@ -231,6 +251,8 @@ mod tests {
     #[test]
     fn the_keyboard_is_never_asked_for_when_nothing_ever_had_focus() {
         let mut c = Ctl::default();
-        for k in 0..100 { assert_eq!(c.step(Frame { tapped: k % 3 == 0, ..idle(k as f64 * 0.05) }), Out::default()); }
+        for k in 0..100 {
+            assert_eq!(c.step(Frame { tapped: k % 3 == 0, ..idle(k as f64 * 0.05) }), Out::default());
+        }
     }
 }

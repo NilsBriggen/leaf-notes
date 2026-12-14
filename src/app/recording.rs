@@ -3,19 +3,34 @@ use crate::*;
 
 impl NotesApp {
     pub(crate) fn start_lecture(&mut self, record: bool) {
-        if !self.new_page(None) { return; }
+        if !self.new_page(None) {
+            return;
+        }
         self.page().title = format!("{} · {}", tr("Lecture"), chrome::short_date(now_secs()));
         self.st.nav.focus_id = None;
-        if record && self.st.audio.recorder.is_none() { self.st.audio.rec_toggle = true; }
+        if record && self.st.audio.recorder.is_none() {
+            self.st.audio.rec_toggle = true;
+        }
         self.st.say(if record { "New lecture page — recording starts once the microphone is allowed." } else { "New lecture page ready." });
     }
 
     pub(crate) fn cancel_capture(&mut self, msg: &str) {
         if let Some(c) = self.st.canvas.capture.take() {
             (self.st.p.show_nav, self.st.p.show_ai, self.st.p.ribbon_open) = c.keep;
-            if let Some(v) = c.view { self.st.canvas.views.insert(c.page, v); }
-            match c.scale { Some(s) => { self.st.canvas.scales.insert(c.page, s); } None => { self.st.canvas.scales.remove(&c.page); } }
-            if !msg.is_empty() { self.st.say(msg); }
+            if let Some(v) = c.view {
+                self.st.canvas.views.insert(c.page, v);
+            }
+            match c.scale {
+                Some(s) => {
+                    self.st.canvas.scales.insert(c.page, s);
+                }
+                None => {
+                    self.st.canvas.scales.remove(&c.page);
+                }
+            }
+            if !msg.is_empty() {
+                self.st.say(msg);
+            }
         }
     }
 
@@ -34,15 +49,26 @@ impl NotesApp {
                         self.st.say("The page you recorded on was deleted, so the recording was kept on this page.");
                     }
                 }
-                Err(e) => { self.st.say(format!("⚠ {e}")); self.recover_recordings(); }
+                Err(e) => {
+                    self.st.say(format!("⚠ {e}"));
+                    self.recover_recordings();
+                }
             }
             return;
         }
-        if !self.st.p.mic_ok { self.st.modals.push(ActiveModal::MicPrompt); return; }
+        if !self.st.p.mic_ok {
+            self.st.modals.push(ActiveModal::MicPrompt);
+            return;
+        }
         if !audio::mic_granted() {
             match audio::mic_request() {
-                Ok(()) => { self.st.audio.mic_wait = Some(now_f()); self.st.say("Waiting for microphone permission…"); }
-                Err(e) => self.st.say(tf!("⚠ Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps ▸ Leaf Notes ▸ Permissions.", e = e)),
+                Ok(()) => {
+                    self.st.audio.mic_wait = Some(now_f());
+                    self.st.say("Waiting for microphone permission…");
+                }
+                Err(e) => self
+                    .st
+                    .say(tf!("⚠ Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps ▸ Leaf Notes ▸ Permissions.", e = e)),
             }
             return;
         }
@@ -65,8 +91,14 @@ impl NotesApp {
     pub(crate) fn attach_recording(&mut self, pid: u64, rec: Recording) -> bool {
         let found = self.find_page(pid).is_some();
         let on = if found { pid } else { self.page().id };
-        for (i, p) in self.st.undo.iter_mut().chain(self.st.redo.iter_mut()) { if *i == on { p.recordings.push(rec.clone()); } }
-        if let Some(p) = self.find_page(on) { p.recordings.push(rec); }
+        for (i, p) in self.st.undo.iter_mut().chain(self.st.redo.iter_mut()) {
+            if *i == on {
+                p.recordings.push(rec.clone());
+            }
+        }
+        if let Some(p) = self.find_page(on) {
+            p.recordings.push(rec);
+        }
         self.st.dirty = true;
         found
     }
@@ -88,6 +120,9 @@ impl NotesApp {
             }
             let _ = std::fs::remove_file(e.path());
         }
-        if found > 0 { self.st.dirty = true; self.st.say(tf!("Recovered {n} unfinished recording(s).", n = found)); }
+        if found > 0 {
+            self.st.dirty = true;
+            self.st.say(tf!("Recovered {n} unfinished recording(s).", n = found));
+        }
     }
 }

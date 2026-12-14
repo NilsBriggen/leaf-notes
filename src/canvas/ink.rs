@@ -106,12 +106,7 @@ pub(crate) fn selection_bounds(page: &Page, sel: &[u64]) -> Option<Rect> {
     if sel.is_empty() {
         return None;
     }
-    let pts: Vec<Pos2> = page
-        .strokes
-        .iter()
-        .filter(|s| sel.contains(&s.id))
-        .flat_map(|s| s.points.iter().map(|p| Pos2::new(p[0], p[1])))
-        .collect();
+    let pts: Vec<Pos2> = page.strokes.iter().filter(|s| sel.contains(&s.id)).flat_map(|s| s.points.iter().map(|p| Pos2::new(p[0], p[1]))).collect();
     (!pts.is_empty()).then(|| Rect::from_points(&pts))
 }
 
@@ -277,11 +272,13 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
         return resp.clicked().then(|| resp.interact_pointer_pos()).flatten();
     }
     let shift = ui.input(|i| i.modifiers.shift);
-    let (primary_pressed, primary_down, primary_released) = ui.input(|i| (
-        i.pointer.button_pressed(egui::PointerButton::Primary),
-        i.pointer.button_down(egui::PointerButton::Primary),
-        i.pointer.button_released(egui::PointerButton::Primary),
-    ));
+    let (primary_pressed, primary_down, primary_released) = ui.input(|i| {
+        (
+            i.pointer.button_pressed(egui::PointerButton::Primary),
+            i.pointer.button_down(egui::PointerButton::Primary),
+            i.pointer.button_released(egui::PointerButton::Primary),
+        )
+    });
     let pointer_pos = resp.interact_pointer_pos().or_else(|| {
         if st.canvas.current.is_some() || primary_pressed {
             ui.input(|i| i.pointer.latest_pos()).map(|q| from_global * q)
@@ -311,11 +308,7 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                         points: vec![[
                             start.x,
                             start.y,
-                            if st.p.pressure {
-                                st.canvas.frame_force.map(|f| f.clamp(0.0, 1.0).powf(st.p.pressure_curve)).unwrap_or(0.8)
-                            } else {
-                                0.85
-                            },
+                            if st.p.pressure { st.canvas.frame_force.map(|f| f.clamp(0.0, 1.0).powf(st.p.pressure_curve)).unwrap_or(0.8) } else { 0.85 },
                         ]],
                         color: if hl { st.p.hl_color } else { pen.color },
                         width: if hl { st.p.hl_width } else { pen.width },
@@ -353,11 +346,7 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                 Tool::Type => {}
             }
         }
-        let active_draw = if pen_like {
-            primary_down && st.canvas.current.is_some()
-        } else {
-            resp.dragged_by(egui::PointerButton::Primary)
-        };
+        let active_draw = if pen_like { primary_down && st.canvas.current.is_some() } else { resp.dragged_by(egui::PointerButton::Primary) };
         if active_draw {
             match st.canvas.tool {
                 Tool::Pen | Tool::Highlighter => {
@@ -398,11 +387,8 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                                 })
                                 .collect()
                         });
-                        let samples: Vec<(Pos2, Option<f32>)> = if samples.is_empty() {
-                            vec![(p, None)]
-                        } else {
-                            samples.into_iter().map(|(q, f)| (from_global * q - o.to_vec2(), f)).collect()
-                        };
+                        let samples: Vec<(Pos2, Option<f32>)> =
+                            if samples.is_empty() { vec![(p, None)] } else { samples.into_iter().map(|(q, f)| (from_global * q - o.to_vec2(), f)).collect() };
                         for (q, force) in samples {
                             let last = s.points.last().copied().unwrap_or([q.x, q.y, 0.8]);
                             let d = (last[0] - q.x).hypot(last[1] - q.y);
@@ -570,11 +556,7 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
                 let [r, g, b, a] = pen.color;
                 let dark = ui.visuals().dark_mode;
-                let col = if dark && 0.2126 * (r as f32) + 0.7152 * (g as f32) + 0.0722 * (b as f32) < 60.0 {
-                    c4([226, 230, 228, a])
-                } else {
-                    c4(pen.color)
-                };
+                let col = if dark && 0.2126 * (r as f32) + 0.7152 * (g as f32) + 0.0722 * (b as f32) < 60.0 { c4([226, 230, 228, a]) } else { c4(pen.color) };
                 painter.circle_filled(h, (pen.width * 0.5).max(1.5), col);
             }
             Tool::Highlighter => {

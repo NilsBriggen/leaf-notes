@@ -48,12 +48,20 @@ impl NotesApp {
                     let v = ui.visuals().clone();
                     if icon_btn(ui, "☰", 18.0, v.weak_text_color()).tip("Show or hide notebooks").clicked() {
                         self.st.p.show_nav ^= true;
-                        if self.st.p.show_nav && full < 760.0 { self.st.p.show_ai = false; }
+                        if self.st.p.show_nav && full < 760.0 {
+                            self.st.p.show_ai = false;
+                        }
                         self.st.dirty = true;
                     }
-                    if !phone && full >= 1000.0 { self.tabs(ui); }
+                    if !phone && full >= 1000.0 {
+                        self.tabs(ui);
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if phone { self.phone_row(ui, full); } else { self.tablet_row(ui, full); }
+                        if phone {
+                            self.phone_row(ui, full);
+                        } else {
+                            self.tablet_row(ui, full);
+                        }
                     });
                 });
             });
@@ -64,8 +72,12 @@ impl NotesApp {
         let recording = self.st.audio.recorder.is_some();
         self.overflow_menu(ui, full);
         self.record_button(ui, false);
-        if !recording { self.save_dot(ui); }
-        if !(recording && full < 420.0) { self.tab_chip(ui); }
+        if !recording {
+            self.save_dot(ui);
+        }
+        if !(recording && full < 420.0) {
+            self.tab_chip(ui);
+        }
         self.page_title_field(ui);
     }
 
@@ -73,42 +85,79 @@ impl NotesApp {
     fn tablet_row(&mut self, ui: &mut egui::Ui, full: f32) {
         let v = ui.visuals().clone();
         let acc = accent(ui);
-        if icon_btn(ui, "⚙", 17.0, v.weak_text_color()).tip("Settings").clicked() { self.st.modals.toggle_settings(0); }
-        if icon_btn(ui, "?", 17.0, v.weak_text_color()).tip("Help").clicked() { self.st.modals.toggle(ActiveModal::Help); }
-        if icon_btn(ui, "⛶", 17.0, v.weak_text_color()).tip("Writing mode: hide every bar and write on the full screen (Esc or the handle at the top brings them back)").clicked() { self.set_writing_mode(true); }
+        if icon_btn(ui, "⚙", 17.0, v.weak_text_color()).tip("Settings").clicked() {
+            self.st.modals.toggle_settings(0);
+        }
+        if icon_btn(ui, "?", 17.0, v.weak_text_color()).tip("Help").clicked() {
+            self.st.modals.toggle(ActiveModal::Help);
+        }
+        if icon_btn(ui, "⛶", 17.0, v.weak_text_color())
+            .tip("Writing mode: hide every bar and write on the full screen (Esc or the handle at the top brings them back)")
+            .clicked()
+        {
+            self.set_writing_mode(true);
+        }
         let ai_on = self.st.p.show_ai;
         let b = crate::touch::button(RichText::new(tr("✦")).size(16.0).color(if ai_on { Color32::WHITE } else { acc }))
             .fill(if ai_on { accent_base() } else { v.extreme_bg_color })
             .stroke(EStroke::new(1.0, if ai_on { accent_base() } else { v.widgets.noninteractive.bg_stroke.color }))
             .corner_radius(22)
             .min_tap(Vec2::splat(TARGET));
-        if ui.add(b).tip("Show or hide the AI assistant").clicked() { self.toggle_assistant(full); }
+        if ui.add(b).tip("Show or hide the AI assistant").clicked() {
+            self.toggle_assistant(full);
+        }
         let search_col = if self.st.nav.search_open { acc } else { v.weak_text_color() };
-        if icon_btn(ui, "🔍", 16.0, search_col).tip("Search all notes (Ctrl+F)").clicked() { self.open_search_panel(full); }
+        if icon_btn(ui, "🔍", 16.0, search_col).tip("Search all notes (Ctrl+F)").clicked() {
+            self.open_search_panel(full);
+        }
         let (redo, undo) = (!self.st.redo.is_empty(), !self.st.undo.is_empty());
-        if ui.add_enabled(redo, crate::touch::button(RichText::new("↷").size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET))).tip("Redo (Ctrl+Y)").clicked() { self.undo(true); }
-        if ui.add_enabled(undo, crate::touch::button(RichText::new("↶").size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET))).tip("Undo (Ctrl+Z)").clicked() { self.undo(false); }
+        if ui
+            .add_enabled(redo, crate::touch::button(RichText::new("↷").size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
+            .tip("Redo (Ctrl+Y)")
+            .clicked()
+        {
+            self.undo(true);
+        }
+        if ui
+            .add_enabled(undo, crate::touch::button(RichText::new("↶").size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
+            .tip("Undo (Ctrl+Z)")
+            .clicked()
+        {
+            self.undo(false);
+        }
         if let Some((_, url, notes)) = self.st.jobs.update.clone() {
-            let tip = if notes.is_empty() { tr("Download it").to_string() } else { format!("{notes}\n\n{}", tr("Click to download it. Right-click: not this version.")) };
-            if icon_btn(ui, "⬆", 16.0, acc).tip(tip).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(url)); }
+            let tip = if notes.is_empty() {
+                tr("Download it").to_string()
+            } else {
+                format!("{notes}\n\n{}", tr("Click to download it. Right-click: not this version."))
+            };
+            if icon_btn(ui, "⬆", 16.0, acc).tip(tip).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            }
         }
         self.record_button(ui, true);
         // a gap before the dot: a red dot right next to Record would read as "recording"
         ui.add_space(16.0);
         self.save_dot(ui);
-        if full < 1000.0 { self.tab_chip(ui); }
+        if full < 1000.0 {
+            self.tab_chip(ui);
+        }
     }
 
     pub(crate) fn toggle_assistant(&mut self, full: f32) {
         self.st.p.show_ai ^= true;
-        if self.st.p.show_ai && full < 760.0 { self.st.p.show_nav = false; }
+        if self.st.p.show_ai && full < 760.0 {
+            self.st.p.show_nav = false;
+        }
         self.st.dirty = true;
     }
 
     /// Open the search panel in the notebook list (the compact bar has an icon, not the pill).
     pub(crate) fn open_search_panel(&mut self, full: f32) {
         self.st.p.show_nav = true;
-        if full < 760.0 { self.st.p.show_ai = false; }
+        if full < 760.0 {
+            self.st.p.show_ai = false;
+        }
         self.st.nav.tasks = false;
         self.st.nav.search_open = true;
         self.st.nav.focus_id = Some(egui::Id::unique("search-panel-input"));
@@ -122,12 +171,25 @@ impl NotesApp {
         if let Some((_, _, _, start)) = &self.st.audio.recorder {
             let secs = (now_f() - start) as u64;
             let pulse = (ui.input(|i| i.time) * 2.0).sin() > 0.0;
-            if ui.add(crate::touch::button(RichText::new(format!("{}  {:02}:{:02}  ■", if pulse { "●" } else { "○" }, secs / 60, secs % 60)).color(Color32::WHITE))
-                .fill(red).corner_radius(22).min_tap(Vec2::new(0.0, TARGET))).tip(tip).clicked()
+            if ui
+                .add(
+                    crate::touch::button(
+                        RichText::new(format!("{}  {:02}:{:02}  ■", if pulse { "●" } else { "○" }, secs / 60, secs % 60)).color(Color32::WHITE),
+                    )
+                    .fill(red)
+                    .corner_radius(22)
+                    .min_tap(Vec2::new(0.0, TARGET)),
+                )
+                .tip(tip)
+                .clicked()
             {
                 self.st.audio.rec_toggle = true;
             }
-            if ui.add(crate::touch::button(RichText::new("⚑").size(17.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET))).tip("Mark this moment (a note linked to it)").clicked() {
+            if ui
+                .add(crate::touch::button(RichText::new("⚑").size(17.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
+                .tip("Mark this moment (a note linked to it)")
+                .clicked()
+            {
                 self.mark_moment();
             }
         } else {
@@ -141,7 +203,9 @@ impl NotesApp {
             } else {
                 crate::touch::button(RichText::new("🎙").size(19.0).color(red)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET))
             };
-            if ui.add(b).tip(tip).clicked() { self.st.audio.rec_toggle = true; }
+            if ui.add(b).tip(tip).clicked() {
+                self.st.audio.rec_toggle = true;
+            }
         }
     }
 
@@ -150,24 +214,55 @@ impl NotesApp {
         let sync_on = self.st.persist && self.st.sync_st.settings.on();
         let sync_err = sync_on && !self.st.sync_st.err.is_empty();
         let syncing = sync_on && self.st.sync_st.rx.is_some();
-        let (save, saved) = if !self.st.persist { (tr("⚠ Not saved"), false) } else if self.st.dirty { (tr("Saving…"), false) } else { (tr("✓ Saved"), true) };
-        let sync = if !sync_on { None } else if syncing { Some(tr("🔄 Syncing…").to_string()) }
-            else if sync_err { Some(tr("⚠ Not synced").to_string()) }
-            else if self.st.sync_st.pending && self.st.sync_st.ok > 0 { Some(tr("🔄 Changes waiting").to_string()) }
-            else if self.st.sync_st.ok > 0 { Some(tf!("🔄 Synced {x}", x = ago(self.st.sync_st.ok))) }
-            else { Some(tr("🔄 Sync").to_string()) };
-        let col = if !self.st.persist || sync_err { danger_color(ui) } else if !saved || syncing || self.st.sync_st.pending { warn_color(ui) } else { accent(ui) };
-        let words = match &sync { Some(s) => format!("{save}  ·  {s}"), None => save.to_string() };
+        let (save, saved) = if !self.st.persist {
+            (tr("⚠ Not saved"), false)
+        } else if self.st.dirty {
+            (tr("Saving…"), false)
+        } else {
+            (tr("✓ Saved"), true)
+        };
+        let sync = if !sync_on {
+            None
+        } else if syncing {
+            Some(tr("🔄 Syncing…").to_string())
+        } else if sync_err {
+            Some(tr("⚠ Not synced").to_string())
+        } else if self.st.sync_st.pending && self.st.sync_st.ok > 0 {
+            Some(tr("🔄 Changes waiting").to_string())
+        } else if self.st.sync_st.ok > 0 {
+            Some(tf!("🔄 Synced {x}", x = ago(self.st.sync_st.ok)))
+        } else {
+            Some(tr("🔄 Sync").to_string())
+        };
+        let col = if !self.st.persist || sync_err {
+            danger_color(ui)
+        } else if !saved || syncing || self.st.sync_st.pending {
+            warn_color(ui)
+        } else {
+            accent(ui)
+        };
+        let words = match &sync {
+            Some(s) => format!("{save}  ·  {s}"),
+            None => save.to_string(),
+        };
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(TARGET), Sense::click());
         ui.painter().circle_filled(rect.center(), 5.0, col);
-        if saved && !sync_err && !syncing { ui.painter().circle_stroke(rect.center(), 8.0, EStroke::new(1.0, col.gamma_multiply(0.35))); }
+        if saved && !sync_err && !syncing {
+            ui.painter().circle_stroke(rect.center(), 8.0, EStroke::new(1.0, col.gamma_multiply(0.35)));
+        }
         let label = words.clone();
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
         if resp.on_hover_text(&words).clicked() {
-            if sync_err { self.st.modals.open_settings(5); } else if sync_on { self.st.sync_st.now = true; }
+            if sync_err {
+                self.st.modals.open_settings(5);
+            } else if sync_on {
+                self.st.sync_st.now = true;
+            }
             self.st.say(words);
         }
-        if !saved || syncing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(500)); }
+        if !saved || syncing {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+        }
     }
 
     /// The ribbon tab as a chip: tap for the six tabs and to show or fold the toolbar.
@@ -176,18 +271,25 @@ impl NotesApp {
         let at = TABS.iter().position(|t| *t == self.st.tab).unwrap_or(0);
         let open = self.st.p.ribbon_open;
         let acc = accent(ui);
-        let chip = ui.add(
-            crate::touch::button(RichText::new(format!("{} ▾", names[at])).size(14.0).color(if open { acc } else { ui.visuals().text_color() }))
-                .fill(if open { ui.visuals().selection.bg_fill } else { Color32::TRANSPARENT })
-                .corner_radius(22)
-                .min_tap(Vec2::new(0.0, TARGET)),
-        ).tip("The toolbar: pick a tab, or fold it away");
+        let chip = ui
+            .add(
+                crate::touch::button(RichText::new(format!("{} ▾", names[at])).size(14.0).color(if open { acc } else { ui.visuals().text_color() }))
+                    .fill(if open { ui.visuals().selection.bg_fill } else { Color32::TRANSPARENT })
+                    .corner_radius(22)
+                    .min_tap(Vec2::new(0.0, TARGET)),
+            )
+            .tip("The toolbar: pick a tab, or fold it away");
         egui::Popup::menu(&chip).show(|ui| {
             ui.spacing_mut().interact_size.y = TARGET;
             ui.set_min_width(180.0);
             for (t, name) in TABS.iter().zip(&names) {
                 if ui.selectable_label(*t == self.st.tab && open, name).clicked() {
-                    if *t == self.st.tab && !open { self.st.p.ribbon_open = true; self.st.dirty = true; } else { self.pick_tab(*t); }
+                    if *t == self.st.tab && !open {
+                        self.st.p.ribbon_open = true;
+                        self.st.dirty = true;
+                    } else {
+                        self.pick_tab(*t);
+                    }
                     ui.close();
                 }
             }
@@ -255,10 +357,22 @@ impl NotesApp {
             let max_h = (ui.ctx().content_rect().height() * 0.75).max(200.0);
             ui.set_max_height(max_h);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                if ui.button(tr("🔍  Search all notes")).clicked() { self.open_search_panel(full); ui.close(); }
-                if ui.selectable_label(self.st.p.show_ai, tr("✦  Assistant")).clicked() { self.toggle_assistant(full); ui.close(); }
-                if ui.add_enabled(!self.st.undo.is_empty(), crate::touch::button(tr("↶  Undo"))).clicked() { self.undo(false); ui.close(); }
-                if ui.add_enabled(!self.st.redo.is_empty(), crate::touch::button(tr("↷  Redo"))).clicked() { self.undo(true); ui.close(); }
+                if ui.button(tr("🔍  Search all notes")).clicked() {
+                    self.open_search_panel(full);
+                    ui.close();
+                }
+                if ui.selectable_label(self.st.p.show_ai, tr("✦  Assistant")).clicked() {
+                    self.toggle_assistant(full);
+                    ui.close();
+                }
+                if ui.add_enabled(!self.st.undo.is_empty(), crate::touch::button(tr("↶  Undo"))).clicked() {
+                    self.undo(false);
+                    ui.close();
+                }
+                if ui.add_enabled(!self.st.redo.is_empty(), crate::touch::button(tr("↷  Redo"))).clicked() {
+                    self.undo(true);
+                    ui.close();
+                }
                 ui.separator();
                 let (nb, sec, pg) = (self.nb, self.sec, self.pg);
                 let page = &self.store.notebooks[nb].sections[sec].pages[pg];
@@ -274,11 +388,21 @@ impl NotesApp {
                 let links = self.st.cache.backlinks.clone();
                 let mut picked = None;
                 ui.menu_button(tr("⋯  Page actions"), |ui| picked = page_menu(ui, page, &mut self.st, &links));
-                if picked.is_some() { self.st.nav.page_action = picked; ui.close(); }
+                if picked.is_some() {
+                    self.st.nav.page_action = picked;
+                    ui.close();
+                }
                 ui.separator();
-                if ui.button(tr("⛶  Writing mode")).tip("Hide every bar and write on the full screen (Esc or the handle at the top brings them back)").clicked() { self.set_writing_mode(true); ui.close(); }
+                if ui.button(tr("⛶  Writing mode")).tip("Hide every bar and write on the full screen (Esc or the handle at the top brings them back)").clicked()
+                {
+                    self.set_writing_mode(true);
+                    ui.close();
+                }
                 if self.st.focus.is_some() {
-                    if ui.button(tr("⏱  Stop the timer")).clicked() { self.st.focus = None; ui.close(); }
+                    if ui.button(tr("⏱  Stop the timer")).clicked() {
+                        self.st.focus = None;
+                        ui.close();
+                    }
                 } else if ui.button(tr("⏱  Focus timer: 25 min")).clicked() {
                     self.st.focus = Some((now_f() + 25.0 * 60.0, false));
                     self.st.say("Focus time: 25 minutes. You've got this.");
@@ -290,8 +414,14 @@ impl NotesApp {
                         ui.close();
                     }
                 }
-                if ui.button(tr("?  Help")).clicked() { self.st.modals.toggle(ActiveModal::Help); ui.close(); }
-                if ui.button(tr("⚙  Settings")).clicked() { self.st.modals.toggle_settings(0); ui.close(); }
+                if ui.button(tr("?  Help")).clicked() {
+                    self.st.modals.toggle(ActiveModal::Help);
+                    ui.close();
+                }
+                if ui.button(tr("⚙  Settings")).clicked() {
+                    self.st.modals.toggle_settings(0);
+                    ui.close();
+                }
             });
         });
     }
@@ -309,7 +439,9 @@ impl NotesApp {
         let del = self.st.nav.undo_delete.is_some_and(|t| now - t < 10.0) && !self.store.trash.is_empty();
         let busy = self.st.jobs.ai_busy() || self.st.jobs.transcribe.is_some() || self.st.jobs.bg_busy();
         if !(msg || tap || del || busy || self.st.focus.is_some()) {
-            if self.st.canvas.tap_undone.is_some() { self.st.canvas.tap_undone = None; }
+            if self.st.canvas.tap_undone.is_some() {
+                self.st.canvas.tap_undone = None;
+            }
             return;
         }
         let r = ui.available_rect_before_wrap();
@@ -338,7 +470,9 @@ impl NotesApp {
                             }
                             self.undo_chips(ui);
                             self.busy_chips(ui);
-                            if self.st.focus.is_some() { self.focus_timer(ui); }
+                            if self.st.focus.is_some() {
+                                self.focus_timer(ui);
+                            }
                         });
                     });
             });

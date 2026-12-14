@@ -34,7 +34,10 @@ pub(crate) enum Item {
 impl Item {
     /// The temporary copy this item owns (None for links and text).
     fn temp_file(&self) -> Option<&Path> {
-        match self { Item::Image { path, .. } | Item::File { path, .. } => Some(path), _ => None }
+        match self {
+            Item::Image { path, .. } | Item::File { path, .. } => Some(path),
+            _ => None,
+        }
     }
 
     /// What the dialog shows for it: an icon and one line.
@@ -52,7 +55,11 @@ impl Item {
 /// Where a share goes: a notebook and a section (by id, so a sync or a delete while the dialog is open can't
 /// point it at the wrong thing), and a page in it, or `None` for a new page at the end of the section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Dest { pub nb: u64, pub sec: u64, pub page: Option<u64> }
+pub(crate) struct Dest {
+    pub nb: u64,
+    pub sec: u64,
+    pub page: Option<u64>,
+}
 
 /// What the share dialog is deciding: what arrived, where it goes, and what a new page is called.
 /// Whatever it holds as temporary files goes with it: confirming copies them into the notes first, cancelling
@@ -76,16 +83,24 @@ impl ShareDraft {
     /// More arrived while the dialog is open (several pictures come one after the other).
     pub(crate) fn add(&mut self, more: Vec<Item>) {
         self.items.extend(more);
-        if !self.title_edited { self.title = page_title(&self.items); }
+        if !self.title_edited {
+            self.title = page_title(&self.items);
+        }
     }
 
     /// The items go (the temporary copies were taken into the notes already, or are not wanted).
-    pub(crate) fn take_items(&mut self) -> Vec<Item> { std::mem::take(&mut self.items) }
+    pub(crate) fn take_items(&mut self) -> Vec<Item> {
+        std::mem::take(&mut self.items)
+    }
 }
 
 impl Drop for ShareDraft {
     fn drop(&mut self) {
-        for it in &self.items { if let Some(p) = it.temp_file() { let _ = std::fs::remove_file(p); } }
+        for it in &self.items {
+            if let Some(p) = it.temp_file() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
     }
 }
 
@@ -95,7 +110,11 @@ impl Drop for ShareDraft {
 fn clean_title(s: &str) -> String {
     let one: String = s.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).filter(|c| !c.is_control()).collect();
     let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one.chars().count() <= MAX_TITLE { one } else { one.chars().take(MAX_TITLE - 1).collect::<String>() + "…" }
+    if one.chars().count() <= MAX_TITLE {
+        one
+    } else {
+        one.chars().take(MAX_TITLE - 1).collect::<String>() + "…"
+    }
 }
 
 /// `s` without the separators people put between a title and an address ("Title – https://…", "“Title”: …").
@@ -106,7 +125,11 @@ fn trim_separators(s: &str) -> &str {
 /// The first line of `s`, at most `max` characters.
 fn first_line(s: &str, max: usize) -> String {
     let l = s.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-    if l.chars().count() <= max { l.to_string() } else { l.chars().take(max.saturating_sub(1)).collect::<String>() + "…" }
+    if l.chars().count() <= max {
+        l.to_string()
+    } else {
+        l.chars().take(max.saturating_sub(1)).collect::<String>() + "…"
+    }
 }
 
 /// `tok` as a web address, or None. Only http and https become links: a `javascript:`, `file:` or `intent:` address
@@ -115,12 +138,18 @@ fn web_url(tok: &str) -> Option<String> {
     let t = tok.trim().trim_start_matches(['(', '[']).trim_matches(|c| c == '<' || c == '>' || c == '"' || c == '\'' || c == '“' || c == '”');
     // a sentence's full stop, comma or closing bracket after an address is not part of it
     let mut t = t.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-    while t.ends_with(')') && t.matches(')').count() > t.matches('(').count() { t = t[..t.len() - 1].trim_end_matches(['.', ',', ';', ':', '!', '?']); }
+    while t.ends_with(')') && t.matches(')').count() > t.matches('(').count() {
+        t = t[..t.len() - 1].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    }
     let lower = t.to_ascii_lowercase();
     let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"))?;
-    if t.len() > MAX_URL || t.chars().any(|c| c.is_control() || c.is_whitespace()) { return None; }
+    if t.len() > MAX_URL || t.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
     // something that can be a host comes next (not "https://" alone, not "https:///x")
-    if !rest.chars().next().is_some_and(|c| c.is_alphanumeric()) { return None; }
+    if !rest.chars().next().is_some_and(|c| c.is_alphanumeric()) {
+        return None;
+    }
     Some(t.to_string())
 }
 
@@ -129,17 +158,23 @@ fn web_url(tok: &str) -> Option<String> {
 pub(crate) fn parse_text(subject: &str, text: &str) -> Vec<Item> {
     let subject = clean_title(subject);
     let text = text.trim();
-    if text.is_empty() { return if subject.is_empty() { vec![] } else { vec![Item::Text(subject)] }; }
+    if text.is_empty() {
+        return if subject.is_empty() { vec![] } else { vec![Item::Text(subject)] };
+    }
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
 
     // every line is an address: one link each (the title only fits a single one)
     let urls: Vec<Option<String>> = lines.iter().map(|l| web_url(l)).collect();
     if urls.iter().all(Option::is_some) {
         let one = urls.len() == 1;
-        return urls.into_iter().flatten().map(|url| {
-            let title = if one && subject != url { subject.clone() } else { String::new() };
-            Item::Link { url, title }
-        }).collect();
+        return urls
+            .into_iter()
+            .flatten()
+            .map(|url| {
+                let title = if one && subject != url { subject.clone() } else { String::new() };
+                Item::Link { url, title }
+            })
+            .collect();
     }
 
     // a title and one address ("Title\nhttps://…", "Title - https://…")
@@ -219,7 +254,9 @@ pub(crate) fn page_title(items: &[Item]) -> String {
 // ---------- where it may go ----------
 
 /// Notes can be written into this section (a locked section that is closed can't).
-pub(crate) fn writable(sec: &Section) -> bool { !sec.sealed() }
+pub(crate) fn writable(sec: &Section) -> bool {
+    !sec.sealed()
+}
 
 /// The pages of a section a share may land on: note pages (not flashcard decks, not locked placeholders).
 pub(crate) fn target_pages(sec: &Section) -> impl Iterator<Item = (usize, &crate::model::Page)> {
@@ -231,7 +268,9 @@ pub(crate) fn locate(store: &Store, d: Dest) -> Option<(usize, usize, Option<usi
     let nb = store.notebooks.iter().position(|n| n.id == d.nb)?;
     let sec = store.notebooks[nb].sections.iter().position(|s| s.id == d.sec)?;
     let s = &store.notebooks[nb].sections[sec];
-    if !writable(s) { return None; }
+    if !writable(s) {
+        return None;
+    }
     match d.page {
         None => Some((nb, sec, None)),
         Some(id) => target_pages(s).find(|(_, p)| p.id == id).map(|(i, _)| (nb, sec, Some(i))),
@@ -248,17 +287,27 @@ fn first_writable(store: &Store) -> Option<Dest> {
 /// else the first section that can be written to. None when nothing can (every section is locked).
 pub(crate) fn resolve(store: &Store, last: Option<Dest>, open: Dest) -> Option<Dest> {
     if let Some(d) = last {
-        if locate(store, d).is_some() { return Some(d); }
+        if locate(store, d).is_some() {
+            return Some(d);
+        }
         let as_section = Dest { page: None, ..d };
-        if locate(store, as_section).is_some() { return Some(as_section); }
+        if locate(store, as_section).is_some() {
+            return Some(as_section);
+        }
         if let Some(n) = store.notebooks.iter().find(|n| n.id == d.nb) {
-            if let Some(s) = n.sections.iter().find(|s| writable(s)) { return Some(Dest { nb: n.id, sec: s.id, page: None }); }
+            if let Some(s) = n.sections.iter().find(|s| writable(s)) {
+                return Some(Dest { nb: n.id, sec: s.id, page: None });
+            }
         }
     }
-    if locate(store, open).is_some() { return Some(open); }
+    if locate(store, open).is_some() {
+        return Some(open);
+    }
     // the open page is a deck or a locked one: a new page in its section
     let open_section = Dest { page: None, ..open };
-    if locate(store, open_section).is_some() { return Some(open_section); }
+    if locate(store, open_section).is_some() {
+        return Some(open_section);
+    }
     first_writable(store)
 }
 
@@ -266,7 +315,9 @@ pub(crate) fn resolve(store: &Store, last: Option<Dest>, open: Dest) -> Option<D
 /// A page that already exists is not touched.
 pub(crate) fn add_page(store: &mut Store, d: Dest, title: &str, paper: crate::model::Paper) -> Option<(usize, usize, usize)> {
     let (nb, sec, page) = locate(store, d)?;
-    if let Some(pg) = page { return Some((nb, sec, pg)); }
+    if let Some(pg) = page {
+        return Some((nb, sec, pg));
+    }
     let pages = &mut store.notebooks[nb].sections[sec].pages;
     pages.push(crate::model::Page { paper, ..crate::model::Page::new(title) });
     Some((nb, sec, pages.len() - 1))
@@ -277,12 +328,16 @@ mod tests {
     use super::*;
     use crate::model::{Notebook, Page, Paper};
 
-    fn link(url: &str, title: &str) -> Item { Item::Link { url: url.into(), title: title.into() } }
+    fn link(url: &str, title: &str) -> Item {
+        Item::Link { url: url.into(), title: title.into() }
+    }
 
     #[test]
     fn chrome_sends_the_address_as_text_and_the_page_title_as_subject() {
-        assert_eq!(parse_text("Vec in std::vec - Rust", "https://doc.rust-lang.org/std/vec/struct.Vec.html"),
-            vec![link("https://doc.rust-lang.org/std/vec/struct.Vec.html", "Vec in std::vec - Rust")]);
+        assert_eq!(
+            parse_text("Vec in std::vec - Rust", "https://doc.rust-lang.org/std/vec/struct.Vec.html"),
+            vec![link("https://doc.rust-lang.org/std/vec/struct.Vec.html", "Vec in std::vec - Rust")]
+        );
     }
 
     #[test]
@@ -320,7 +375,9 @@ mod tests {
 
     #[test]
     fn only_web_addresses_become_links() {
-        for bad in ["javascript:alert(1)", "file:///etc/passwd", "intent://x#Intent;scheme=http;end", "mailto:a@b.c", "https://", "https:///x", "ftp://x.example/"] {
+        for bad in
+            ["javascript:alert(1)", "file:///etc/passwd", "intent://x#Intent;scheme=http;end", "mailto:a@b.c", "https://", "https:///x", "ftp://x.example/"]
+        {
             assert!(!parse_text("", bad).iter().any(|i| matches!(i, Item::Link { .. })), "{bad} must not be a link: {:?}", parse_text("", bad));
         }
         let huge = format!("https://example.com/{}", "a".repeat(MAX_URL));
@@ -393,7 +450,12 @@ mod tests {
         let page = |t: &str| Page::new(t);
         let sec = |id: u64, name: &str, pages: Vec<Page>| Section { id, name: name.into(), color: [0; 3], pages, lock: None, locked_files: vec![] };
         s.notebooks = vec![
-            Notebook { id: 1, name: "School".into(), color: [0; 3], sections: vec![sec(10, "Maths", vec![page("Algebra"), page("Sets")]), sec(11, "Physics", vec![page("Optics")])] },
+            Notebook {
+                id: 1,
+                name: "School".into(),
+                color: [0; 3],
+                sections: vec![sec(10, "Maths", vec![page("Algebra"), page("Sets")]), sec(11, "Physics", vec![page("Optics")])],
+            },
             Notebook { id: 2, name: "Private".into(), color: [0; 3], sections: vec![sec(20, "Diary", vec![page("Today")])] },
         ];
         s.notebooks[1].sections[0].lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new() });
@@ -402,7 +464,9 @@ mod tests {
         s
     }
 
-    fn id_of(s: &Store, nb: usize, sec: usize, pg: usize) -> u64 { s.notebooks[nb].sections[sec].pages[pg].id }
+    fn id_of(s: &Store, nb: usize, sec: usize, pg: usize) -> u64 {
+        s.notebooks[nb].sections[sec].pages[pg].id
+    }
 
     #[test]
     fn the_last_destination_is_preselected_while_it_exists() {

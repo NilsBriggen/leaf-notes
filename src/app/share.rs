@@ -16,8 +16,13 @@ impl NotesApp {
     /// arriving while the question is open (a second picture) joins it.
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub(crate) fn offer_share(&mut self, items: Vec<Item>) {
-        if items.is_empty() { return; }
-        if let Some(d) = self.st.modals.share_mut() { d.add(items); return; }
+        if items.is_empty() {
+            return;
+        }
+        if let Some(d) = self.st.modals.share_mut() {
+            d.add(items);
+            return;
+        }
         let open = self.open_dest();
         let dest = share::resolve(&self.store, self.st.p.share_dest, open);
         self.st.modals.push(ActiveModal::Share(ShareDraft::new(items, dest)));
@@ -40,12 +45,26 @@ impl NotesApp {
         self.st.nav.focus_id = None;
         for it in d.take_items() {
             let temp = match it {
-                Item::Link { url, title } => { self.insert_link(url, title); None }
-                Item::Text(t) => { self.insert_markdown(&t); None }
-                Item::Image { path, name } => { self.insert_file_named(&path, Some(&name), Ins::Picture); Some(path) }
-                Item::File { path, name, how } => { self.insert_file_named(&path, Some(&name), how); Some(path) }
+                Item::Link { url, title } => {
+                    self.insert_link(url, title);
+                    None
+                }
+                Item::Text(t) => {
+                    self.insert_markdown(&t);
+                    None
+                }
+                Item::Image { path, name } => {
+                    self.insert_file_named(&path, Some(&name), Ins::Picture);
+                    Some(path)
+                }
+                Item::File { path, name, how } => {
+                    self.insert_file_named(&path, Some(&name), how);
+                    Some(path)
+                }
             };
-            if let Some(p) = temp { let _ = std::fs::remove_file(p); }
+            if let Some(p) = temp {
+                let _ = std::fs::remove_file(p);
+            }
         }
         self.st.canvas.editing = None;
         self.st.nav.focus_id = None;

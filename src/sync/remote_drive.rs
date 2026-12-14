@@ -1,9 +1,9 @@
 //! Google Drive remote: a "Leaf Notes" folder with "pages" and "files" subfolders.
 use super::oauth::google_access;
 use super::remote::{agent, offline_hint, Got, Put, Remote};
-use super::LIBRARY_FILE;
 use super::settings::SyncSettings;
 use super::url::enc;
+use super::LIBRARY_FILE;
 use crate::tf;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -30,14 +30,7 @@ impl DriveRemote {
     pub(super) fn connect(s: &SyncSettings, quick: bool) -> Result<Self, String> {
         let agent = agent(quick);
         let token = google_access(&agent, &s.google_token)?;
-        let mut r = DriveRemote {
-            agent,
-            token,
-            folder: String::new(),
-            pages: String::new(),
-            files: String::new(),
-            listing: RefCell::new(HashMap::new()),
-        };
+        let mut r = DriveRemote { agent, token, folder: String::new(), pages: String::new(), files: String::new(), listing: RefCell::new(HashMap::new()) };
         let folder = r.drive_folder("Leaf Notes", "root")?;
         let files = r.drive_folder("files", &folder)?;
         let pages = r.drive_folder("pages", &folder)?;
@@ -47,10 +40,7 @@ impl DriveRemote {
 
     fn gd(&self, method: &str, url: &str, body: Option<(&str, Vec<u8>)>) -> Result<ureq::http::Response<ureq::Body>, String> {
         let DriveRemote { agent, token, .. } = self;
-        let b = ureq::http::Request::builder()
-            .method(method)
-            .uri(url)
-            .header("authorization", format!("Bearer {token}", token = token));
+        let b = ureq::http::Request::builder().method(method).uri(url).header("authorization", format!("Bearer {token}", token = token));
         let r = match body {
             Some((ct, data)) => agent.run(b.header("content-type", ct).body(data).map_err(|e| e.to_string())?),
             None => agent.run(b.body(()).map_err(|e| e.to_string())?),
@@ -67,10 +57,7 @@ impl DriveRemote {
     fn json(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value, String> {
         let mut resp = self.gd(method, url, body.map(|v| ("application/json; charset=UTF-8", v.to_string().into_bytes())))?;
         let st = resp.status().as_u16();
-        let v: Value = resp
-            .body_mut()
-            .read_json()
-            .map_err(|e| tf!("Google Drive sent an unexpected answer ({st}): {e}", st = st, e = e))?;
+        let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Google Drive sent an unexpected answer ({st}): {e}", st = st, e = e))?;
         if (200..300).contains(&st) {
             Ok(v)
         } else {
@@ -81,17 +68,8 @@ impl DriveRemote {
     /// Live lookup for a single file (used for optimistic concurrency check on `library.json`).
     fn drive_find_live(&self, name: &str, parent: &str) -> Result<Option<(String, String)>, String> {
         let q = format!("name='{name}' and '{parent}' in parents and trashed=false");
-        let v = self.json(
-            "GET",
-            &format!("{API}/files?q={}&orderBy=createdTime&fields=files(id,version)&pageSize=10&spaces=drive", enc(&q)),
-            None,
-        )?;
-        Ok(v["files"].get(0).map(|f| {
-            (
-                f["id"].as_str().unwrap_or("").to_string(),
-                f["version"].as_str().unwrap_or("").to_string(),
-            )
-        }))
+        let v = self.json("GET", &format!("{API}/files?q={}&orderBy=createdTime&fields=files(id,version)&pageSize=10&spaces=drive", enc(&q)), None)?;
+        Ok(v["files"].get(0).map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["version"].as_str().unwrap_or("").to_string())))
     }
 
     /// Batch-list all files in a Drive folder once (paginated) and cache them by name.
@@ -104,10 +82,7 @@ impl DriveRemote {
         let mut page_token: Option<String> = None;
         let q = format!("'{parent}' in parents and trashed=false");
         loop {
-            let mut url = format!(
-                "{API}/files?q={}&orderBy=createdTime&fields=nextPageToken,files(id,name,version)&pageSize=1000&spaces=drive",
-                enc(&q)
-            );
+            let mut url = format!("{API}/files?q={}&orderBy=createdTime&fields=nextPageToken,files(id,name,version)&pageSize=1000&spaces=drive", enc(&q));
             if let Some(tok) = &page_token {
                 url.push_str("&pageToken=");
                 url.push_str(&enc(tok));
@@ -190,12 +165,7 @@ impl Remote for DriveRemote {
                 if resp.status().as_u16() != 200 {
                     return Err(tf!("Google Drive answered {status} when reading the notes.", status = resp.status()));
                 }
-                let b = resp
-                    .body_mut()
-                    .with_config()
-                    .limit(1 << 31)
-                    .read_to_vec()
-                    .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
+                let b = resp.body_mut().with_config().limit(1 << 31).read_to_vec().map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
                 Ok(Got::Data(b, v))
             }
         }
@@ -218,20 +188,14 @@ impl Remote for DriveRemote {
         if resp.status().as_u16() != 200 {
             return Err(tf!("Google Drive answered {status} when reading the notes.", status = resp.status()));
         }
-        let b = resp
-            .body_mut()
-            .with_config()
-            .limit(1 << 28)
-            .read_to_vec()
-            .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
+        let b = resp.body_mut().with_config().limit(1 << 28).read_to_vec().map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
         Ok(Some(b))
     }
 
     fn put_page(&self, id: u64, bytes: &[u8]) -> Result<(), String> {
         let name = format!("{id}.json");
         let existing = self.drive_find_cached(&name, &self.pages)?;
-        self.drive_upload(existing.as_ref().map(|(fid, _)| fid.as_str()), &name, &self.pages, bytes.to_vec())
-            .map(|_| ())
+        self.drive_upload(existing.as_ref().map(|(fid, _)| fid.as_str()), &name, &self.pages, bytes.to_vec()).map(|_| ())
     }
 
     fn delete_page(&self, id: u64) -> Result<(), String> {

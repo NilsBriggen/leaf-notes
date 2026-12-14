@@ -77,26 +77,14 @@ impl NotesApp {
             return;
         };
         let snap = page.clone();
-        let mut y = page
-            .blocks
-            .iter()
-            .map(|b| b.pos[1] + heights.get(&b.id).copied().unwrap_or(40.0) + 18.0)
-            .fold(8.0, f32::max)
-            + 20.0;
+        let mut y = page.blocks.iter().map(|b| b.pos[1] + heights.get(&b.id).copied().unwrap_or(40.0) + 18.0).fold(8.0, f32::max) + 20.0;
         let mut add = |kind: Kind, t: f64, lines: f32| {
             let mut b = block(24.0, y, width, kind);
             b.t = t;
             y += 26.0 * lines + 16.0;
             page.blocks.push(b);
         };
-        add(
-            Kind::Text {
-                text: tf!("Transcript · {when}", when = chrome::format_date(start as u64, true)),
-                heading: 2,
-            },
-            start,
-            1.0,
-        );
+        add(Kind::Text { text: tf!("Transcript · {when}", when = chrome::format_date(start as u64, true)), heading: 2 }, start, 1.0);
         let paras = ai::paragraphs(&segs);
         let n = paras.len();
         for (t, text) in paras {
