@@ -884,11 +884,15 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
         ui.add_space(10.0);
         let show_id = egui::Id::unique("unlock-show");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
+        let pw_id = crate::locks::unlock_pw_id();
         let r = ui
             .horizontal(|ui| {
-                let r = crate::chrome::sheet::Reveal::reveal(
-                    ui.add_enabled(!busy, egui::TextEdit::singleline(&mut st.locks.unlock_pw).password(!show).hint_text(tr("Password")).desired_width(250.0)),
-                );
+                let r = crate::chrome::sheet::Reveal::reveal(ui.add_enabled(
+                    !busy,
+                    egui::TextEdit::singleline(&mut st.locks.unlock_pw).id(pw_id).password(!show).hint_text(tr("Password")).desired_width(250.0),
+                ));
+                // egui keeps clones of what is typed in an undo history: drop them every frame
+                crate::fields::scrub_undo(ui.ctx(), pw_id);
                 if ui
                     .add_enabled(!busy, crate::touch::button(if show { "🙈" } else { "👁" }).frame_when_inactive(false))
                     .tip(if show { "Hide the password" } else { "Show the password" })

@@ -28,6 +28,19 @@ impl Drop for LockPrompt {
     }
 }
 
+/// The ids of the two password boxes of the lock prompt, and of the unlock box on a locked section's page.
+pub(crate) fn lock_pw_id(section: u64) -> egui::Id {
+    egui::Id::unique(("lock-pw", section))
+}
+
+pub(crate) fn lock_again_id(section: u64) -> egui::Id {
+    egui::Id::unique(("lock-again", section))
+}
+
+pub(crate) fn unlock_pw_id() -> egui::Id {
+    egui::Id::unique("unlock-pw")
+}
+
 fn pages_hash(pages: &[Page]) -> u64 {
     serde_json::to_vec(pages).unwrap_or_default().iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
 }
@@ -380,6 +393,7 @@ impl NotesApp {
             PendingLockOp::Unlock { section, rx } => match rx.try_recv() {
                 Ok(Ok((salt, key, pages, upgraded))) => {
                     self.finish_unlock_section(section, salt, key, pages, upgraded);
+                    crate::fields::forget_edit(ctx, unlock_pw_id());
                     self.st.say("Section unlocked until you lock it again or close Leaf Notes.");
                 }
                 Ok(Err(e)) => {
@@ -399,6 +413,8 @@ impl NotesApp {
                         if matches!(self.st.modals.top(), Some(ActiveModal::LockPrompt(_))) {
                             self.st.modals.pop();
                         }
+                        crate::fields::forget_edit(ctx, lock_pw_id(section));
+                        crate::fields::forget_edit(ctx, lock_again_id(section));
                         self.st.say("Section locked. Its pages are encrypted.");
                     }
                     Err(e) => {
@@ -534,8 +550,7 @@ impl NotesApp {
                     ui.label(RichText::new(tr("If you forget the password, these pages can't be recovered. Nobody can reset it.")).color(danger_color(ui)));
                     ui.label(RichText::new(tr("Pictures, PDFs and recordings on these pages are encrypted with it too.")).weak());
                     ui.add_space(8.0);
-                    let pw_id = egui::Id::unique(("lock-pw", lp.section));
-                    let again_id = egui::Id::unique(("lock-again", lp.section));
+                    let (pw_id, again_id) = (lock_pw_id(lp.section), lock_again_id(lp.section));
                     ui.add_enabled_ui(!busy, |ui| {
                         let r1 = ui
                             .add(egui::TextEdit::singleline(&mut lp.pw).id(pw_id).password(true).hint_text(tr("Password")).desired_width(f32::INFINITY))
@@ -549,6 +564,9 @@ impl NotesApp {
                                     .desired_width(f32::INFINITY),
                             )
                             .reveal();
+                        // egui keeps clones of what is typed in an undo history: drop them every frame
+                        crate::fields::scrub_undo(ctx, pw_id);
+                        crate::fields::scrub_undo(ctx, again_id);
                         if ui.memory(|m| m.focused().is_none()) {
                             r1.request_focus();
                         }
@@ -576,6 +594,8 @@ impl NotesApp {
                 });
             });
         if !busy && (cancel || modal.should_close()) {
+            crate::fields::forget_edit(ctx, lock_pw_id(lp.section));
+            crate::fields::forget_edit(ctx, lock_again_id(lp.section));
             return None;
         }
         if !busy && go {

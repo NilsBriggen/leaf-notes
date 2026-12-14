@@ -539,7 +539,8 @@ fn redact(msg: &str) -> String {
             }
         }
     }
-    out.chars().take(300).collect()
+    // then what the sync log is cleaned with too: tokens, e-mail addresses, addresses' paths and queries
+    crate::diag::redact(&out, &[]).chars().take(300).collect()
 }
 
 fn without_home(s: &str) -> String {
@@ -557,8 +558,12 @@ fn enc(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The panic hook is process-global: one test at a time swaps it.
+    static HOOK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn keeps_a_report_when_the_app_crashes() {
+        let _turn = HOOK.lock().unwrap_or_else(|e| e.into_inner());
         // Test crash-report writing without mutating process-global LEAFNOTES_DATA env var.
         let dir = std::env::temp_dir().join(format!("ln-crash-{}", crate::model::new_id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -575,6 +580,44 @@ mod tests {
         assert!(text.contains("test crash") && text.contains(super::VERSION));
         let r = super::redact("byte index 3 is not a char boundary of `my secret note`\nmore \"also secret\"");
         assert!(!r.contains("secret") && r.contains("byte index 3"), "{r}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A panic message can carry more than quoted text: tokens, e-mail addresses and URL paths are dropped too.
+    #[test]
+    fn a_crash_report_drops_tokens_addresses_and_url_paths() {
+        let token = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+        let msg = format!(
+            "sync failed: Bearer {token} for nils.briggen@example.org at https://cloud.example.com/remote.php/dav/files/nils/Private/thesis.md?token=abc123 (password=hunter22)"
+        );
+        let r = super::redact(&msg);
+        for leaked in [token, "nils.briggen", "example.org", "remote.php", "thesis", "abc123", "hunter22", "Private"] {
+            assert!(!r.contains(leaked), "{leaked} leaked: {r}");
+        }
+        assert!(r.contains("sync failed") && r.contains("https://cloud.example.com/…") && r.contains("<email>"), "{r}");
+        // each kind on its own, and with the quote stripping still in front
+        for (one, gone) in [
+            ("bad header Bearer sk-ant-api03-AbCdEfGhIjKlMnOp", "AbCdEfGh"),
+            ("could not mail anna@uni.example.ch", "anna@"),
+            ("GET https://dav.example.com/files/anna/diary.md failed", "diary"),
+            ("note `my diary` at https://x.example/secret/path", "secret"),
+        ] {
+            let r = super::redact(one);
+            assert!(!r.contains(gone), "{gone} leaked: {r}");
+        }
+        assert!(super::redact(&"x".repeat(1000)).chars().count() <= 300);
+        // and the report itself goes through it (the hook is process-global: one test at a time touches it)
+        let dir = std::env::temp_dir().join(format!("ln-crash-{}", crate::model::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_hook = dir.clone();
+        let _turn = HOOK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| super::write_crash_report(&dir_hook, info)));
+        let _ = std::panic::catch_unwind(|| panic!("{}", msg));
+        std::panic::set_hook(prev);
+        let text = std::fs::read_to_string(&super::crash_reports_in(&dir)[0]).unwrap();
+        let first = text.lines().find(|l| l.contains("panicked at")).unwrap();
+        assert!(!first.contains(token) && !first.contains("nils.briggen") && !first.contains("remote.php"), "{first}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

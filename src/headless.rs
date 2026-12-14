@@ -767,6 +767,46 @@ mod clickthrough {
         assert!(h.app.st.modals.is_empty(), "idle LockPrompt closes on Esc");
     }
 
+    /// The lock prompt's two boxes and the unlock box of a closed locked section are password boxes: what is typed
+    /// into them must not stay behind in egui's undo history (their own `String`s are zeroized by the app).
+    #[test]
+    fn passwords_typed_into_the_lock_and_unlock_boxes_do_not_stay_in_egui() {
+        use crate::fields::tests::remembered;
+        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
+        let settle = |h: &mut Harness| (0..120).for_each(|_| h.run(vec![]));
+
+        // the lock prompt: the first box has the focus
+        h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
+        h.run(vec![]);
+        h.run(vec![egui::Event::Text("hunter22".into())]);
+        settle(&mut h);
+        assert!(matches!(h.app.st.modals.top(), Some(ActiveModal::LockPrompt(lp)) if lp.pw == "hunter22"), "the keystrokes reached the box");
+        for id in [crate::locks::lock_pw_id(sid), crate::locks::lock_again_id(sid)] {
+            assert!(remembered(&h.ctx, id).iter().all(|t| t.is_empty()), "{:?}", remembered(&h.ctx, id));
+        }
+        // cancelling it forgets the boxes altogether
+        h.click("Cancel");
+        h.run(vec![]);
+        assert!(h.app.st.modals.is_empty());
+        for id in [crate::locks::lock_pw_id(sid), crate::locks::lock_again_id(sid)] {
+            assert!(remembered(&h.ctx, id).is_empty());
+        }
+
+        // the unlock box of a closed section
+        h.app.lock_section(sid, "correct horse").unwrap();
+        h.app.relock(sid);
+        h.run(vec![]);
+        h.run(vec![]);
+        assert!(h.app.section().sealed());
+        h.run(vec![egui::Event::Text("hunter22".into())]);
+        settle(&mut h);
+        assert_eq!(&*h.app.st.locks.unlock_pw, "hunter22", "the keystrokes reached the box");
+        let kept = remembered(&h.ctx, crate::locks::unlock_pw_id());
+        assert!(kept.iter().all(|t| t.is_empty()), "{kept:?}");
+    }
+
     fn settings(h: &mut Harness, tab: u8) {
         h.app.st.modals.open_settings(tab);
     }
