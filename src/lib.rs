@@ -204,6 +204,12 @@ pub struct NotesApp {
     android: Option<android_activity::AndroidApp>,
     #[cfg(target_os = "android")]
     keyboard_shown: bool,
+    /// Android: which wake-up thread belongs to this app instance (0 = none started yet).
+    #[cfg(target_os = "android")]
+    ticker_gen: u32,
+    /// Android: the notes were already written for the current pause (see `update`).
+    #[cfg(target_os = "android")]
+    bg_flushed: bool,
 }
 
 /// Use the platform's own UI font (egui's as fallback), a bold face for **bold**, and math-capable fallbacks.
@@ -457,8 +463,13 @@ impl NotesApp {
             store, st, nb, sec, pg, screenshot, frames: 0, shot_requested: false, shot_done: Default::default(),
             #[cfg(target_os = "android")] android: None,
             #[cfg(target_os = "android")] keyboard_shown: false,
+            #[cfg(target_os = "android")] ticker_gen: 0,
+            #[cfg(target_os = "android")] bg_flushed: false,
         };
         app.clamp();
+        #[cfg(target_os = "android")]
+        droid_log(&format!("notes loaded: {} notebook(s), {} page(s)", app.store.notebooks.len(),
+            app.store.notebooks.iter().flat_map(|n| &n.sections).map(|s| s.pages.len()).sum::<usize>()));
         app.st.dirty = app.st.persist;
         if let Some(m) = load_msg { app.st.say(m); app.st.status_age = -50.0; }
         app.st.audio.speed = app.st.p.speed.clamp(0.5, 2.0);
@@ -2048,6 +2059,22 @@ impl eframe::App for NotesApp {
         self.st.since_save += dt;
         self.st.status_age += dt;
         if self.st.dirty && self.st.since_save > 1.5 { self.save_now(); }
+        // Android: onPause gives this frame as the last one before the app stops drawing, and the system may kill the
+        // process any time after that. Write everything out now instead of waiting for the next timer.
+        #[cfg(target_os = "android")]
+        if winit::platform::android::in_background() {
+            if !self.bg_flushed {
+                self.bg_flushed = true;
+                let was_dirty = self.st.dirty;
+                if self.st.persist {
+                    if self.st.dirty { self.st.full_save = true; self.save_now(); }
+                    if let Some(w) = &self.st.save_worker { w.flush(); }
+                }
+                droid_log(&format!("paused: notes written (unsaved changes: {was_dirty})"));
+            }
+        } else {
+            self.bg_flushed = false;
+        }
         if self.st.dirty { ctx.request_repaint_after(std::time::Duration::from_millis(600)); }
         if self.st.persist && self.st.sync_st.settings.on() {
             let since = now_f() - self.st.sync_st.at;
@@ -2112,16 +2139,22 @@ impl eframe::App for NotesApp {
                 || self.st.jobs.ai_busy() || self.st.jobs.bg_busy() || self.st.sync_st.rx.is_some() || self.st.sync_st.google_rx.is_some() || self.st.focus.is_some()
                 || self.st.audio.mic_wait.is_some() || self.st.bars == [0.0; 4] || (!wants && self.keyboard_shown) || self.st.index.busy() || self.st.jobs.transcribe.is_some() || now_f() - self.st.picking_since < 120.0;
             WAKE_FAST.store(busy, std::sync::atomic::Ordering::Relaxed);
-            static TICKER: std::sync::Once = std::sync::Once::new();
+            // One wake-up thread per activity: it ends when the activity does (ANDROID_ACTIVE false), and the next
+            // activity of this process (a relaunch) starts its own. TICKER_GEN tells a stale thread to stop even if
+            // the next activity set ANDROID_ACTIVE again before the old thread noticed.
+            static TICKER_GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             static WAKE_CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
             if let Ok(mut c) = WAKE_CTX.lock() { if c.as_ref() != Some(&ctx) { *c = Some(ctx.clone()); } }
-            TICKER.call_once(|| {
+            if self.ticker_gen == 0 {
+                let me = TICKER_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+                self.ticker_gen = me;
                 std::thread::spawn(move || {
                     let mut idle = 0u32;
-                    while ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
+                    let current = || ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) && TICKER_GEN.load(std::sync::atomic::Ordering::Acquire) == me;
+                    while current() {
                         let fast = WAKE_FAST.load(std::sync::atomic::Ordering::Relaxed);
                         std::thread::sleep(std::time::Duration::from_millis(if fast { 400 } else { 2000 }));
-                        if !ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) { break; }
+                        if !current() { break; }
                         idle += 1;
                         if fast || idle >= 15 || droid::has_incoming() {
                             idle = 0;
@@ -2129,7 +2162,7 @@ impl eframe::App for NotesApp {
                         }
                     }
                 });
-            });
+            }
         }
 
         if let Some(path) = self.screenshot.clone() {
@@ -2153,7 +2186,10 @@ impl eframe::App for NotesApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if self.st.audio.recorder.is_some() { self.toggle_record(); }
         if self.st.canvas.capture.is_some() { self.cancel_capture(""); }
+        // Android: the activity's main thread is blocked in onDestroy until this returns, so only local writes here:
+        // no waiting for a running sync and no final network sync (the next start syncs again).
         // If a background sync is already in flight, give it a brief window to finish cleanly so its merge & base aren't lost.
+        #[cfg(not(target_os = "android"))]
         if self.st.sync_st.rx.is_some() {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
             while self.st.sync_st.rx.is_some() && std::time::Instant::now() < until {
@@ -2161,11 +2197,13 @@ impl eframe::App for NotesApp {
                 if self.st.sync_st.rx.is_some() { std::thread::sleep(std::time::Duration::from_millis(40)); }
             }
         }
+        #[cfg(not(target_os = "android"))]
         let unsynced = self.st.sync_st.pending || self.st.dirty;
         self.st.full_save = true;
         self.save_now();
         if let Some(w) = &self.st.save_worker { w.flush(); }
         self.st.index.flush_with(Some(&self.store), self.st.persist);
+        #[cfg(not(target_os = "android"))]
         if self.st.persist && self.st.sync_st.settings.on() && self.st.sync_st.rx.is_none() && !self.st.modals.has_sync_ask() && unsynced {
             let sealed = self.sealed();
             if let Ok(sync::Outcome::Synced { store, base, .. }) = sync::run(&self.st.sync_st.settings, &data_dir(), sealed.as_ref().unwrap_or(&self.store), None, true) {
@@ -2179,6 +2217,7 @@ impl eframe::App for NotesApp {
         }
         #[cfg(target_os = "android")]
         {
+            droid_log("on_exit: notes written");
             ANDROID_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
             audio::clear_activity();
         }
@@ -2193,11 +2232,20 @@ fn android_main(app: android_activity::AndroidApp) {
     if let Some(p) = app.internal_data_path() { let _ = ANDROID_DATA.set(p); }
     ANDROID_ACTIVE.store(true, std::sync::atomic::Ordering::Release);
     audio::set_activity(app.activity_as_ptr());
+    droid_log("android_main: start");
     let options = eframe::NativeOptions { android_app: Some(app.clone()), ..Default::default() };
-    let _ = eframe::run_native("Leaf Notes", options, Box::new(move |cc| Ok(Box::new(NotesApp::new(cc, None).with_android(app)))));
+    // Returns once the activity is destroyed (winit leaves its loop on MainEvent::Destroy, eframe saves in on_exit and
+    // drops the app). Android is waiting for exactly that in onDestroy: never block before returning from here.
+    // The process outlives the activity, so the next activity runs android_main again in the same process.
+    let r = eframe::run_native("Leaf Notes", options, Box::new(move |cc| Ok(Box::new(NotesApp::new(cc, None).with_android(app)))));
     ANDROID_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
     audio::clear_activity();
+    match r { Ok(()) => droid_log("android_main: done"), Err(e) => droid_log(&format!("android_main: the event loop ended with an error: {e}")) }
 }
+
+/// Android: a line in logcat (tag RustStdoutStderr, forwarded by android-activity) for lifecycle and save events.
+#[cfg(target_os = "android")]
+fn droid_log(msg: &str) { eprintln!("LeafNotes: {msg}"); }
 
 #[cfg(target_os = "android")]
 fn system_bars() -> Option<[i32; 4]> {

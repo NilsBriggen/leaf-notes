@@ -2,6 +2,12 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## Unreleased
+
+**Android**
+- Fixed an ANR ("Leaf Notes isn't responding", then killed) whenever Android recreated the activity: a wallpaper or Material You change, a theme/font overlay, other `CONFIG_ASSETS_PATHS` changes. The event loop never ended on `onDestroy`, so Android waited for it forever. Now the app saves, shuts down and starts again in the same process, and notes are also written as soon as the app goes to the background.
+- The nightly smoke test switches a font overlay on and off mid-run and fails if the app doesn't survive both relaunches.
+
 ## 0.4.1 — 2026-11-27
 
 A comprehensive UI, drawing, responsiveness, dark-mode, and localization polish pass resolving 33 visual and interaction quirks across desktop and mobile.

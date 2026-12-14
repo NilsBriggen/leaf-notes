@@ -147,6 +147,11 @@ pub struct EventLoop<T: 'static> {
     // fingers already down are cancelled, so they can't hold on to the pointer the stylus needs.
     stylus_down: Option<u64>,
     fingers: Vec<(u64, PhysicalPosition<f64>)>,
+    // Leaf Notes: onPause seen; stop drawing only after one last frame, so the app can save first
+    pause_pending: bool,
+    // Leaf Notes: InitWindow seen in this loop. A relaunched activity can get ConfigChanged / GainedFocus before
+    // its window exists; eframe answers any window event that arrives before its first `Resumed` with "exit".
+    window_seen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +203,8 @@ impl<T: 'static> EventLoop<T> {
             combining_accent: None,
             stylus_down: None,
             fingers: Vec::new(),
+            pause_pending: false,
+            window_seen: false,
         })
     }
 
@@ -218,6 +225,7 @@ impl<T: 'static> EventLoop<T> {
 
             match event {
                 MainEvent::InitWindow { .. } => {
+                    self.window_seen = true;
                     callback(event::Event::Resumed, self.window_target());
                 },
                 MainEvent::TerminateWindow { .. } => {
@@ -230,26 +238,33 @@ impl<T: 'static> EventLoop<T> {
                 },
                 MainEvent::GainedFocus => {
                     HAS_FOCUS.store(true, Ordering::Relaxed);
-                    callback(
-                        event::Event::WindowEvent {
-                            window_id: window::WindowId(WindowId),
-                            event: event::WindowEvent::Focused(true),
-                        },
-                        self.window_target(),
-                    );
+                    if self.window_seen {
+                        callback(
+                            event::Event::WindowEvent {
+                                window_id: window::WindowId(WindowId),
+                                event: event::WindowEvent::Focused(true),
+                            },
+                            self.window_target(),
+                        );
+                    }
                 },
                 MainEvent::LostFocus => {
                     HAS_FOCUS.store(false, Ordering::Relaxed);
                     // Leaf Notes: a stroke cut off by another window (no Up arrives) mustn't keep fingers blocked
                     self.stylus_down = None;
                     self.fingers.clear();
-                    callback(
-                        event::Event::WindowEvent {
-                            window_id: window::WindowId(WindowId),
-                            event: event::WindowEvent::Focused(false),
-                        },
-                        self.window_target(),
-                    );
+                    if self.window_seen {
+                        callback(
+                            event::Event::WindowEvent {
+                                window_id: window::WindowId(WindowId),
+                                event: event::WindowEvent::Focused(false),
+                            },
+                            self.window_target(),
+                        );
+                    }
+                },
+                MainEvent::ConfigChanged { .. } if !self.window_seen => {
+                    trace!("ConfigChanged before the window exists (ignored)");
                 },
                 MainEvent::ConfigChanged { .. } => {
                     let monitor = MonitorHandle::new(self.android_app.clone());
@@ -281,6 +296,8 @@ impl<T: 'static> EventLoop<T> {
                 MainEvent::Resume { .. } => {
                     debug!("App Resumed - is running");
                     self.running = true;
+                    self.pause_pending = false;
+                    crate::platform::android::IN_BACKGROUND.store(false, Ordering::Release);
                 },
                 MainEvent::SaveState { .. } => {
                     // XXX: how to forward this state to applications?
@@ -288,17 +305,28 @@ impl<T: 'static> EventLoop<T> {
                     warn!("TODO: forward saveState notification to application");
                 },
                 MainEvent::Pause => {
-                    debug!("App Paused - stopped running");
-                    self.running = false;
+                    // Leaf Notes: don't stop drawing yet. The app gets one more frame with
+                    // `platform::android::in_background()` true, to save what it has before the
+                    // process can be killed; `running` goes false right after that frame.
+                    debug!("App Paused - one last frame, then stopped running");
+                    crate::platform::android::IN_BACKGROUND.store(true, Ordering::Release);
+                    self.pause_pending = true;
+                    pending_redraw = true;
                 },
                 MainEvent::Stop => {
-                    // XXX: how to forward this state to applications?
-                    warn!("TODO: forward onStop notification to application");
+                    crate::platform::android::IN_BACKGROUND.store(true, Ordering::Release);
                 },
                 MainEvent::Destroy => {
-                    // XXX: maybe exit mainloop to drop things before being
-                    // killed by the OS?
-                    warn!("TODO: forward onDestroy notification to application");
+                    // Leaf Notes: the Java side (android-activity glue, `notify_destroyed`) blocks the
+                    // activity's main thread in onDestroy until `android_main` returns, so the loop
+                    // must end here; upstream only logged a TODO and the app ANRed on every activity
+                    // relaunch (e.g. config change 0x80000000, an overlay/wallpaper change or an update).
+                    // Exiting makes the application see `LoopExiting`, save and drop everything.
+                    debug!("App Destroyed - leaving the event loop");
+                    self.running = false;
+                    self.pause_pending = false;
+                    crate::platform::android::IN_BACKGROUND.store(true, Ordering::Release);
+                    self.window_target.p.exit();
                 },
                 MainEvent::InsetsChanged { .. } => {
                     // XXX: how to forward this state to applications?
@@ -363,6 +391,11 @@ impl<T: 'static> EventLoop<T> {
                 };
                 callback(event, self.window_target());
             }
+        }
+
+        if self.pause_pending {
+            self.pause_pending = false;
+            self.running = false;
         }
 
         // This is always the last event we dispatch before poll again
@@ -586,6 +619,10 @@ impl<T: 'static> EventLoop<T> {
         }
         if self.exiting() {
             self.loop_running = false;
+            // Leaf Notes: the process outlives the activity. Android calls `android_main` again for the
+            // next activity (relaunch after a config change, reopening the app), which builds a new loop.
+            HAS_FOCUS.store(true, Ordering::Relaxed);
+            crate::event_loop::EventLoopBuilder::<()>::allow_event_loop_recreation();
 
             callback(event::Event::LoopExiting, self.window_target());
 

@@ -48,6 +48,8 @@ libc = "0.2"
 [target.'cfg(target_os = "android")'.dependencies]
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
 android-activity = { version = "0.6", features = ["native-activity"] }
+# the vendored winit (patch below): platform::android::in_background(), true from onPause on, to save before the app stops drawing
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
 jni = "0.22"
 ndk-context = "0.1"
 
@@ -75,7 +77,10 @@ icon = "@mipmap/ic_launcher"
 theme = "@android:style/Theme.DeviceDefault.NoActionBar"
 
 [package.metadata.android.application.activity]
-# Android must never restart the screen (the native side hangs on that): rotation, dark mode, language and size changes are handled in place
+# Android avoids restarting the screen where it can: rotation, dark mode, language and size changes are handled in place.
+# Some changes can't be opted out of (CONFIG_ASSETS_PATHS, 0x80000000: a font/theme overlay, wallpaper or Material You change,
+# an update while the app is open): the activity is destroyed and created again, which now works (see the Destroy handling
+# in vendor/winit's Android backend and `android_main`: it saves, returns, and the next activity starts again in the same process).
 config_changes = "orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
 orientation = "unspecified"
 # a small Java subclass (android/java, added by tools/android-java.sh) for the file picker,
@@ -113,5 +118,11 @@ opt-level = 2
 
 # winit with one change for Android: a finger touch carries no pressure, only a stylus does
 # (see vendor/winit/src/platform_impl/android/mod.rs, "Leaf Notes"). Remove once winit reports the tool type.
+# eframe with one change for Android: save_and_destroy no longer panics when the window is already gone
+# (see vendor/eframe/src/native/glow_integration.rs, "Leaf Notes"). The same fix is not in egui's main branch yet,
+# so a newer eframe wouldn't help; remove this once it is.
+# Both patches together make the activity's onDestroy return: winit leaves its loop on MainEvent::Destroy and eframe
+# runs the app's on_exit (the final save) on the way out. Without them every activity relaunch hung (ANR).
 [patch.crates-io]
 winit = { path = "vendor/winit" }
+eframe = { path = "vendor/eframe" }

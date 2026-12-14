@@ -16,6 +16,7 @@ import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Toast;
@@ -50,10 +51,18 @@ public class LeafActivity extends NativeActivity {
     private final ConcurrentLinkedQueue<String> incoming = new ConcurrentLinkedQueue<>();
 
     @Override protected void onCreate(Bundle state) {
+        // lifecycle lines under one tag: tools/android-smoke.sh counts them to prove an activity relaunch really happened
+        Log.i("LeafNotes", "onCreate (pid " + android.os.Process.myPid() + ", restored: " + (state != null) + ")");
         super.onCreate(state);
         tidyInbox();
         if (state != null) photo = state.getParcelable("photo");
         takeShared(getIntent());
+    }
+
+    @Override protected void onDestroy() {
+        Log.i("LeafNotes", "onDestroy (finishing: " + isFinishing() + ", changing configurations: " + isChangingConfigurations() + ")");
+        super.onDestroy(); // NativeActivity: waits here until the native side has saved and returned from android_main
+        Log.i("LeafNotes", "onDestroy done");
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
