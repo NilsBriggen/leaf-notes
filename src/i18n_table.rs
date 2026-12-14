@@ -1096,6 +1096,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("{cards} · {ready} ready to study", "{cards} · {ready} bereit zum Lernen", "{cards} · {ready} prêtes à réviser"),
     ("Ctrl + `", "Strg + `", "Ctrl + `"),
     ("Pages", "Seiten", "Pages"),
+    ("The old version is now a page of its own, next to the current one.", "Die alte Version ist jetzt eine eigene Seite neben der aktuellen.", "L'ancienne version est maintenant une page à part, à côté de la page actuelle."),
     ("Show the sidebar", "Seitenleiste zeigen", "Afficher la barre latérale"),
     ("Fold the sidebar to icons", "Seitenleiste auf Symbole verkleinern", "Réduire la barre latérale en icônes"),
     ("Favourites", "Favoriten", "Favoris"),
