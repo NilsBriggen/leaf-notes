@@ -44,6 +44,31 @@ jobs:
       - name: cargo deny
         run: cargo deny --locked check
 
+  sbom:
+    # CycloneDX SBOM of exactly what Cargo.lock builds, checked by tools/sbom-check.py; on every push and pull
+    # request (so a broken SBOM shows up before a release does), published with each release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: Install cargo-cyclonedx
+        run: cargo install cargo-cyclonedx --version 0.5.10 --locked
+      - name: CycloneDX SBOM
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${GITHUB_SHA::7}"; fi
+          cargo fetch --locked
+          cargo cyclonedx --format json --spec-version 1.5 --target all --override-filename leafnotes.cdx
+          mv leafnotes.cdx.json "LeafNotes-$V.cdx.json"
+          echo "SBOM=LeafNotes-$V.cdx.json" >> "$GITHUB_ENV"
+      - name: Check the SBOM
+        run: python3 tools/sbom-check.py "$SBOM" Cargo.lock Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeafNotes-sbom
+          path: ${{ env.SBOM }}
+          if-no-files-found: error
+
   appimage:
     # older Ubuntu = older glibc, so the AppImage runs on more Linux distributions
     runs-on: ubuntu-22.04
@@ -206,10 +231,12 @@ jobs:
   release:
     # tag a version (git tag v0.1.0 && git push --tags) to publish the three files as a release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [audit, deny, appimage, msi, apk]
+    needs: [audit, deny, sbom, appimage, msi, apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Sigstore keyless signing of SHA256SUMS: GitHub's OIDC token proves "this workflow, this tag"
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -231,10 +258,37 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          # the release files only (not the layout-shots pictures CI also keeps)
+          pattern: LeafNotes-*
           merge-multiple: true
       - name: Checksums
-        # so a download can be checked: sha256sum -c SHA256SUMS
-        run: cd dist && sha256sum * > SHA256SUMS
+        # so a download can be checked: sha256sum -c SHA256SUMS (the SBOM is one of the files)
+        run: |
+          cd dist
+          ls -l
+          for f in AppImage msi apk cdx.json; do ls ./*."$f" > /dev/null || { echo "::error::no .$f file to release"; exit 1; }; done
+          sha256sum -- * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      # pinned: installs cosign v3.1.5 (verified that tag exists, 2026-12)
+      - uses: sigstore/cosign-installer@v4.1.4
+      - name: Sign the checksums
+        # keyless: no signing key to keep or leak; the signature binds SHA256SUMS to this repository, this
+        # workflow file and this tag, recorded in the public Rekor transparency log
+        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+      - name: Verify the signature and the checksums, as a downloader would
+        run: |
+          cd dist
+          cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          sha256sum -c SHA256SUMS
+          # a changed signed file must fail the check
+          cp SHA256SUMS "$RUNNER_TEMP/tampered" && printf '0000  extra\n' >> "$RUNNER_TEMP/tampered"
+          if cosign verify-blob "$RUNNER_TEMP/tampered" --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>/dev/null; then
+            echo "::error::a tampered SHA256SUMS verified"; exit 1
+          fi
       - uses: softprops/action-gh-release@v2
         with:
           body_path: notes.md

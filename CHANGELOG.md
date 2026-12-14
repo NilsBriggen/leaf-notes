@@ -2,6 +2,23 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## Unreleased
+
+**Locked sections: fewer traces in memory and on disk** (security review of `vault.rs`, `attach.rs`, key handling and the sync log)
+- Pictures, PDFs and recordings of a page that was deleted from a locked section with 0.4.1 or older stayed plain files: the page sits in the bin as its own sealed section that is never opened again, so nothing encrypted them. They are now encrypted the first time the section they came from is opened, and the plain copies go with the next save.
+- A section key keeps a single copy of itself in memory, scrubbed when it's dropped: keys used to be copied (and the copies left unscrubbed) whenever the list of open sections or the attachment key ring grew, or a key crossed threads. Keys are derived straight into that copy, never through a temporary.
+- Argon2id runs in working memory that is scrubbed afterwards (19 MiB derived from the password; its last block is one hash away from the key), and the `argon2` crate's own temporaries are scrubbed too (its `zeroize` feature).
+- The plain text of a locked section is turned into JSON for encryption in a buffer of the right size from the start; it used to grow by doubling, leaving unscrubbed partial copies of the text behind. Decrypted attachments read whole (recordings for transcription, PDFs for printing and export) are scrubbed when done with.
+- Sync diagnostics redact more: every `key=value` pair of a query or form string (`grant_type=…&refresh_token=…`), a secret written as `token: value` or `password = value`, text in backticks (how serde quotes what it couldn't read) and the WebDAV sign-in in its `Basic` header form.
+
+**Upgrades are tested against real old notes folders**
+- `src/fixtures/` holds notes folders written by 0.4.1 and 0.5.0 themselves (`tools/fixtures/freeze.sh` runs the old release's code): locked sections with attachments, a legacy PBKDF2 lock, the bin, page history, flashcard progress and a backup file. The tests open each with this version, check every page, block, stroke and attachment byte against what the old version had, upgrade it, reload it, and check that nothing of a locked section is readable anywhere in the folder afterwards.
+
+**Releases come with an SBOM and signed checksums**
+- Each release has `LeafNotes-<version>.cdx.json`, a CycloneDX bill of materials of every crate in it (all platforms), checked against `Cargo.lock` before it is published.
+- `SHA256SUMS` covers every file of the release and is signed with Sigstore (keyless, from the release workflow itself; `SHA256SUMS.sigstore.json`). The README says how to check a download.
+- The release no longer picks up the layout pictures CI keeps for pull requests.
+
 ## 0.5.0 — 2026-12-14
 
 Sync safety and encrypted attachments, plus the touch, sharing and writing-mode work below.

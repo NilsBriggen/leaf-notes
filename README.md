@@ -29,6 +29,17 @@ Every push to `main` builds three files under **Actions ▸ Build ▸ Artifacts*
 
 Push a version tag (`git tag v0.1.0 && git push --tags`) to publish the three files as a GitHub release. Its description comes from that version's section in [CHANGELOG.md](CHANGELOG.md), so add the section first (the release stops if it's missing).
 
+Each release also has a CycloneDX SBOM (`LeafNotes-<version>.cdx.json`: every crate in the app, for all platforms, checked against `Cargo.lock` by `tools/sbom-check.py`) and `SHA256SUMS` for all its files, signed with [Sigstore](https://www.sigstore.dev) by the release workflow itself (no key to keep: the signature names this repository, `build.yml` and the tag). To check a download, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) installed and `SHA256SUMS` and `SHA256SUMS.sigstore.json` next to it:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/NilsBriggen/leaf-notes/.github/workflows/build.yml@refs/tags/v<version> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Upgrades are tested against notes folders written by older releases (`src/fixtures/`, `src/migration_tests.rs`). When a release ships, freeze one for it with `sh tools/fixtures/freeze.sh v<version> v<version>` and add it to the list in `src/migration_tests.rs`; never regenerate an existing one.
+
 ## Build from source
 
 You need [Rust](https://rustup.rs); `rust-toolchain.toml` pins the compiler version, and rustup fetches it on the first build. On Linux, also the ALSA headers (`libasound2-dev` / `alsa-lib-devel`).
