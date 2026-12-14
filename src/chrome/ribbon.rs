@@ -392,7 +392,7 @@ impl NotesApp {
                     rows: vec![vec![String::new(); 3]; 3],
                 });
             }
-            if rbtn(ui, "{ }", "Code", false).clicked() {
+            if rbtn(ui, icons::CODE, "Code", false).clicked() {
                 self.insert(Kind::Code {
                     lang: "text".into(),
                     code: String::new(),
@@ -400,15 +400,15 @@ impl NotesApp {
             }
         });
         group(ui, "Math", true, |ui| {
-            if rbtn(ui, "∑", "Equation", false).clicked() {
+            if rbtn(ui, icons::SIGMA, "Equation", false).clicked() {
                 self.insert(Kind::Math { src: String::new() });
             }
-            if rbtn(ui, "[⋮]", "Matrix", false).clicked() {
+            if rbtn(ui, icons::BRACKETS_SQUARE, "Matrix", false).clicked() {
                 self.insert(Kind::Math {
                     src: r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}".into(),
                 });
             }
-            if rbtn(ui, "{≡", "Cases", false).clicked() {
+            if rbtn(ui, icons::BRACES, "Cases", false).clicked() {
                 self.insert(Kind::Math {
                     src: r"f(x) = \begin{cases} 1 & x \ge 0 \\ 0 & x < 0 \end{cases}".into(),
                 });
@@ -897,7 +897,7 @@ impl NotesApp {
                         .desired_width(170.0),
                 );
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if ui.button(tr("∑ Insert equation")).clicked() || enter {
+                if ui.button(ti(icons::SIGMA, "Insert equation")).clicked() || enter {
                     self.equation_from_words();
                 }
             });

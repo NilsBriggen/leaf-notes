@@ -214,13 +214,13 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                     if ui.add(egui::Button::new(RichText::new(jump).size(12.0)).selected(st.audio.listen).corner_radius(10)).tip(tip).clicked() {
                         st.audio.listen ^= true;
                     }
-                    // Inside right_to_left layout: add 10⟳ (ahead) BEFORE ⟲10 (back) so visually it reads [⟲10] [10⟳].
+                    // Inside right_to_left layout: add "ahead" BEFORE "back" so visually it reads [back 10] [ahead 10].
                     if !phone {
-                        if ui.add(egui::Button::new(RichText::new("10⟳").size(12.0)).frame_when_inactive(false)).tip("Ahead 10 seconds (→)").clicked() && ensure_player(page, st, i) {
+                        if ui.add(egui::Button::new(RichText::new(format!("{}  10", icons::SKIP_FWD)).size(12.0)).frame_when_inactive(false)).tip("Ahead 10 seconds (→)").clicked() && ensure_player(page, st, i) {
                             let p = st.audio.player.as_ref().unwrap();
                             p.seek(p.time() + 10.0);
                         }
-                        if ui.add(egui::Button::new(RichText::new("⟲10").size(12.0)).frame_when_inactive(false)).tip("Back 10 seconds (←)").clicked() && ensure_player(page, st, i) {
+                        if ui.add(egui::Button::new(RichText::new(format!("{}  10", icons::SKIP_BACK)).size(12.0)).frame_when_inactive(false)).tip("Back 10 seconds (←)").clicked() && ensure_player(page, st, i) {
                             let p = st.audio.player.as_ref().unwrap();
                             p.seek(p.time() - 10.0);
                         }

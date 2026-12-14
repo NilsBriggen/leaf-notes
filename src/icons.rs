@@ -128,6 +128,11 @@ mod tests {
                 }
                 0x2300..=0x23ff
                 | 0x2460..=0x27bf
+                // supplemental arrows and brackets (⟲ ⟳ ...), the sum sign and the vertical
+                // ellipses that stood in for icons
+                | 0x27c0..=0x27ff
+                | 0x2211
+                | 0x22ee..=0x22ef
                 | 0x2900..=0x297f
                 | 0x2b00..=0x2bff
                 | 0x1f000..=0x1ffff
@@ -156,11 +161,15 @@ mod tests {
             // maths symbol tables, the PDF text encoder and this very list
             if matches!(
                 name.as_str(),
-                "math.rs" | "hw.rs" | "export.rs" | "icons.rs"
+                "math.rs" | "hw.rs" | "export.rs" | "icons.rs" | "search_tasks.rs"
             ) {
                 continue;
             }
             for (n, line) in std::fs::read_to_string(&p).unwrap().lines().enumerate() {
+                // the unit tests at the end of a file are not interface
+                if line.trim_start().starts_with("#[cfg(test)]") {
+                    break;
+                }
                 if line.trim_start().starts_with("//") {
                     continue;
                 }

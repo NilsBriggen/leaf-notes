@@ -935,6 +935,17 @@ mod clickthrough {
                     .map(|b| b.id);
                 h.app.st.canvas.editing = id;
             }),
+            ("audio-bar", |h| {
+                let (nb, sec, pg) = (h.app.nb, h.app.sec, h.app.pg);
+                h.app.store.notebooks[nb].sections[sec].pages[pg]
+                    .recordings
+                    .push(crate::model::Recording {
+                        id: 1,
+                        file: "lecture.wav".into(),
+                        start: 0.0,
+                        secs: 95.0,
+                    });
+            }),
             ("study", |h| {
                 h.app.start_review();
             }),

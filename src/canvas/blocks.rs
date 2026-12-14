@@ -545,12 +545,15 @@ const MATH_PALETTE: &[(&str, &str)] = &[
     ("√", r"\sqrt{}"),
     ("xⁿ", "^{}"),
     ("xₙ", "_{}"),
-    ("∑", r"\sum_{i=1}^{n} "),
+    (icons::SIGMA, r"\sum_{i=1}^{n} "),
     ("∫", r"\int_{a}^{b} "),
     ("lim", r"\lim_{x \to 0} "),
     ("( )", r"\left( \right)"),
-    ("[⋮]", r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"),
-    ("{≡", r"\begin{cases}  & \\  & \end{cases}"),
+    (
+        icons::BRACKETS_SQUARE,
+        r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}",
+    ),
+    (icons::BRACES, r"\begin{cases}  & \\  & \end{cases}"),
     ("x̂", r"\hat{}"),
     ("x⃗", r"\vec{}"),
     ("x̄", r"\bar{}"),
@@ -850,7 +853,8 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
             let preview_resp = if src.trim().is_empty() {
                 ui.add(
                     egui::Label::new(
-                        RichText::new(tr("∑  Empty equation — click to write one")).weak(),
+                        RichText::new(ti(icons::SIGMA, "Empty equation — click to write one"))
+                            .weak(),
                     )
                     .sense(if typing {
                         Sense::click()
@@ -1326,7 +1330,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().interact_size.y = 20.0;
-                        ui.label(RichText::new("{ }").size(11.0).color(acc));
+                        ui.label(RichText::new(icons::CODE).size(11.0).color(acc));
                         let r = ui.add(
                             egui::TextEdit::singleline(lang)
                                 .desired_width(90.0)

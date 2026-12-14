@@ -221,6 +221,10 @@ pub const SELECTION: &str = "\u{fe69c}";
 pub const INFO: &str = "\u{fe2ce}";
 /// Phosphor `minus`.
 pub const MINUS: &str = "\u{fe32a}";
+/// Phosphor `code`.
+pub const CODE: &str = "\u{fe1bc}";
+/// Phosphor `brackets-square`.
+pub const BRACKETS_SQUARE: &str = "\u{fe85e}";
 
 /// Every icon with its name.
 #[cfg(test)]
@@ -334,4 +338,6 @@ pub const ALL: &[(&str, &str)] = &[
     ("SELECTION", SELECTION),
     ("INFO", INFO),
     ("MINUS", MINUS),
+    ("CODE", CODE),
+    ("BRACKETS_SQUARE", BRACKETS_SQUARE),
 ];
