@@ -4,6 +4,23 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**A crash, a dead battery or an Android kill can no longer leave a save half done**
+- Saving now goes through a **write-ahead journal** (`journal.wal`). Everything one save changes (the pages that changed, the library, the files of deleted pages) is first written to the journal as one unit and flushed to the disk; only then are the note files written, and the journal is emptied. If the app is stopped anywhere in between, the next start **replays** the journal and finishes the save, or, if the unit never got completely onto the disk, drops it. Your notes are then exactly as before that save or exactly as after it, never half of each.
+- If a start had to put back changes, a notice says how many. Leftover temporary files of cut-off writes are cleaned up. Bytes of a journal that couldn't be used are kept in `journal.wal.discarded`.
+- Only the window that owns the notes folder replays the journal. A second window (Leaf Notes is already open) only reads.
+- A save that fails is now tried again in full by the next one: the saver no longer believes a page is on disk before it is.
+- A number a pen driver sends that isn't a number (NaN, infinity) used to make the whole page unreadable on the next start (JSON can't hold it). Such points are now left out when saving, and the page stays readable.
+
+**Every file format names its version**
+- `library.json` and the page files carry a `schema` (now 2; files without one are version 1 and are brought forward when read, then saved in the new format). Older apps ignore the key and keep reading new files.
+- A file from a **newer** Leaf Notes is refused with a message instead of being loaded: loading it would drop what it holds, and the next save would overwrite it. Your files stay untouched.
+- Locked sections get the same care: the header of a lock (version, salt, nonce, key-derivation settings) is checked before any key is made, so a damaged or tampered header is refused cheaply.
+- The version of every format is listed in one place (`migrate.rs`), with a test that fails if a version is raised without a migration step.
+
+**Fuzz and property tests**
+- New tests (`cargo test -p leafnotes-core --test fuzz`) cut, flip, zero, splice and repeat bytes of journals, pages, libraries and lock headers, and check that nothing panics, that a journal always gives a whole number of saves, that a page that doesn't read is an error and not a partial page, that a damaged page file is kept for repair, and that no header can ask for more memory than the vault allows. `PROPTEST_CASES=20000` runs them harder.
+- Crash tests stop a real save at every point (before, during and after the files are written; the journal cut at 100+ places) and check the notes that load.
+
 **Background work no longer starts a thread per task**
 - Everything that runs in the background (decoding pictures, reading handwriting, printing and exporting, syncing, the AI, transcripts, update checks, locking and unlocking) now goes through one **job runner** with a fixed number of workers, a bounded queue, priorities (a picture on screen beats the search index) and cancellation. Work that waits on the network has its own workers, so a slow sync or AI answer never holds up a picture that is waiting to be decoded.
 - Closing the app while a sync is still running now **cancels** it after the usual few seconds instead of leaving it running behind the closing window. A cancelled sync stops before its next file or page and changes nothing: the shared notes and this device's saved state stay as they were, and the notes sync next time.

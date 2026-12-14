@@ -3,6 +3,8 @@
 //! - [`model`]: notebooks, sections, pages, strokes, the study deck and the on-disk data folder.
 //! - [`storage`]: the library on disk (atomic writes, per-page files, history, recovery).
 //! - [`sync`]: WebDAV, folder and Google Drive sync with a three-way merge.
+//! - [`wal`]: the write-ahead journal that makes a save all-or-nothing, and its crash recovery.
+//! - [`migrate`]: the version of every file format and the steps from each old version.
 //! - [`vault`] (also exported as [`crypto`]): password-locked sections (Argon2id + AES-256-GCM).
 //! - [`i18n`]: interface languages (`tr`, `tf!`).
 //!
@@ -26,11 +28,13 @@ mod i18n_table;
 pub mod jobs;
 pub mod lines;
 pub mod lru;
+pub mod migrate;
 pub mod model;
 pub mod storage;
 pub mod sync;
 pub mod tiles;
 pub mod vault;
+pub mod wal;
 
 /// The vault is the crypto layer; this is its descriptive name.
 pub use vault as crypto;

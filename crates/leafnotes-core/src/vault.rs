@@ -150,8 +150,52 @@ pub fn derive_key(password: &str, salt_b64: &str, v: u8) -> Result<Key, VaultErr
     }
 }
 
+/// What a lock's header says once it has been checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LockInfo {
+    /// Lock version: [`V_PBKDF2`] or [`V_ARGON2`].
+    pub v: u8,
+    /// The Argon2id settings in force (`None` for a PBKDF2 lock).
+    pub kdf: Option<KdfParams>,
+}
+
+/// Smallest and largest salt (decoded bytes) a lock may carry. Argon2 needs 8 or more.
+const SALT_LEN: std::ops::RangeInclusive<usize> = 8..=1024;
+/// AES-GCM tag, as base64 characters: a lock whose data is shorter holds nothing.
+const MIN_DATA_B64: usize = 24;
+
+/// Check a lock's header before any key is derived or anything is decrypted: the version, the
+/// salt and nonce, the size of the data and the key-derivation settings. The header comes from a
+/// file that may be damaged or tampered with, so this is where a lock that makes no sense is
+/// refused (`Newer`, `KdfParams`, `Damaged`) cheaply, before it can cost memory or time.
+pub fn inspect(lock: &Lock) -> Result<LockInfo, VaultError> {
+    if lock.v > V_ARGON2 {
+        return Err(VaultError::Newer);
+    }
+    let salt = b64().decode(&lock.salt).map_err(|_| VaultError::Damaged)?;
+    if !SALT_LEN.contains(&salt.len()) {
+        return Err(VaultError::Damaged);
+    }
+    let nonce = b64().decode(&lock.nonce).map_err(|_| VaultError::Damaged)?;
+    if nonce.len() != 12 || lock.data.len() < MIN_DATA_B64 {
+        return Err(VaultError::Damaged);
+    }
+    let kdf = match (lock.v, &lock.kdf) {
+        (V_PBKDF2, None) => None,
+        // a PBKDF2 lock has no Argon2id settings: a header that says otherwise is not one we wrote
+        (V_PBKDF2, Some(_)) => return Err(VaultError::Damaged),
+        (_, Some(p)) => {
+            p.validate()?;
+            Some(*p)
+        }
+        (_, None) => Some(KdfParams::LEGACY_V1),
+    };
+    Ok(LockInfo { v: lock.v, kdf })
+}
+
 /// The key that opens `lock`: derived with whatever the lock's header says (or the legacy settings).
 pub fn unlock_key(password: &str, lock: &Lock) -> Result<Key, VaultError> {
+    inspect(lock)?;
     match lock.v {
         V_PBKDF2 => derive_key(password, &lock.salt, V_PBKDF2),
         V_ARGON2 => derive_key_with(
@@ -223,9 +267,7 @@ pub fn seal_v0_for_test(key: &Key, salt: &str, pages: &[Page]) -> Result<Lock, V
 
 /// Decrypt a locked section (supports `v = 0` legacy and `v = 1` Argon2id+AAD).
 pub fn open(key: &Key, section_id: u64, lock: &Lock) -> Result<Vec<Page>, VaultError> {
-    if lock.v > V_ARGON2 {
-        return Err(VaultError::Newer);
-    }
+    inspect(lock)?;
     let nonce: [u8; 12] = b64()
         .decode(&lock.nonce)
         .ok()

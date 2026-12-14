@@ -709,10 +709,22 @@ impl NotesApp {
         let (mut store, load_msg, store_ok) = if !persist {
             (sample(), None, false)
         } else {
-            match storage::load(&data_dir()) {
-                Ok(storage::Loaded::Fresh) => (sample(), None, true),
-                Ok(storage::Loaded::Store(s, damaged)) if damaged.is_empty() => (s, None, true),
-                Ok(storage::Loaded::Store(s, damaged)) => (s, Some(tf!("⚠ {n} page(s) couldn't be read and are shown empty: {list}. Older versions are in ⋯ ▸ Page history.", n = damaged.len(), list = damaged.join(", "))), true),
+            // Only the window that owns the notes folder replays a journal a crash left behind: a
+            // second window must not touch files the first may be in the middle of saving.
+            let loaded = if instance.is_ok() {
+                storage::load_reporting(&data_dir())
+            } else {
+                storage::load_read_only(&data_dir()).map(|l| (l, Default::default()))
+            };
+            match loaded {
+                Ok((storage::Loaded::Fresh, _)) => (sample(), None, true),
+                Ok((storage::Loaded::Store(s, damaged), rec)) if damaged.is_empty() => {
+                    let note = rec
+                        .replayed()
+                        .then(|| tf!("Leaf Notes closed unexpectedly last time. {n} unsaved change(s) were put back.", n = rec.txns));
+                    (s, note, true)
+                }
+                Ok((storage::Loaded::Store(s, damaged), _)) => (s, Some(tf!("⚠ {n} page(s) couldn't be read and are shown empty: {list}. Older versions are in ⋯ ▸ Page history.", n = damaged.len(), list = damaged.join(", "))), true),
                 Err(e) => (sample(), Some(tf!("⚠ Your notes couldn't be read ({e}). Nothing will be saved until this is fixed, so your files stay untouched.", e = e)), false),
             }
         };

@@ -47,6 +47,64 @@ pub enum StorageError {
     /// A library exists, but neither it nor its backup can be read: the caller must not start over on top of it.
     #[error("{} is damaged and has no readable backup.", .0.display())]
     Damaged(PathBuf),
+    /// A file was written by a newer Leaf Notes. Loading it would drop what it knows and saving
+    /// would then overwrite it, so nothing is loaded and nothing is saved.
+    #[error("{} was saved by a newer version of Leaf Notes (format {found}, this app reads up to {supported}). Update the app; your files are untouched.", .path.display())]
+    Newer {
+        path: PathBuf,
+        found: u32,
+        supported: u32,
+    },
+    /// The crash-recovery journal holds saved changes that couldn't be put back.
+    #[error("The crash-recovery journal couldn't be replayed ({0}). Your files are untouched.")]
+    Journal(String),
+}
+
+impl From<WalError> for StorageError {
+    fn from(e: WalError) -> StorageError {
+        StorageError::Journal(e.to_string())
+    }
+}
+
+/// Why a note file's contents couldn't be brought up to the format this app reads (see `migrate`).
+#[derive(Debug, thiserror::Error)]
+pub enum FormatError {
+    #[error("not readable as notes: {0}")]
+    Json(#[from] serde_json::Error),
+    /// The file's `schema` is higher than this app knows.
+    #[error("format {found} is newer than this app reads (format {supported})")]
+    Newer { found: u32, supported: u32 },
+    /// The `schema` key is there but isn't a version number (zero, text, a fraction, …).
+    #[error("the format version is not valid")]
+    BadSchema,
+    /// A migration step met a shape it can't handle.
+    #[error("migration to format {to} failed: {why}")]
+    Step { to: u32, why: &'static str },
+}
+
+/// Why the write-ahead journal couldn't be written or replayed (see `wal`).
+#[derive(Debug, thiserror::Error)]
+pub enum WalError {
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    /// The journal was written by a newer Leaf Notes.
+    #[error("the journal is format {found}, this app reads format {supported}")]
+    Newer { found: u8, supported: u8 },
+    /// A change names a file the journal is not allowed to touch.
+    #[error("the journal names a file it may not touch: {0}")]
+    BadPath(String),
+    /// One change is bigger than a journal record can hold.
+    #[error("a change of {0} bytes is too big for the journal")]
+    TooBig(usize),
+}
+
+impl From<WalError> for std::io::Error {
+    fn from(e: WalError) -> std::io::Error {
+        match e {
+            WalError::Io(e) => e,
+            other => std::io::Error::other(other.to_string()),
+        }
+    }
 }
 
 impl From<StorageError> for String {

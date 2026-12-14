@@ -3,8 +3,15 @@
 //! changed, so big notebooks stay fast, and a damaged file costs one page, not everything.
 //! Before a changed page is overwritten, its previous version goes to `history/` (at most every
 //! 10 minutes per page, the last 40 kept), so older versions can be brought back.
+//!
+//! A save goes through the write-ahead journal (`wal`): every file it changes is first written to
+//! `journal.wal` as one transaction, then to its place. [`load`] replays a journal that a crash left
+//! behind, so the notes are either as before the save or as after it. Files carry a `schema` version
+//! (`migrate`): older ones are brought forward when read, newer ones are refused.
 use crate::error::StorageError;
+use crate::migrate;
 use crate::model::*;
+use crate::wal::{self, Op};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -70,8 +77,41 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+/// A library file of any known version. `Ok(None)`: missing or unreadable. `Err`: it is from a
+/// newer Leaf Notes, which must neither be loaded nor overwritten.
+fn read_library(path: &Path) -> Result<Option<Store>, StorageError> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Ok(None);
+    };
+    match migrate::decode_library(&bytes) {
+        Ok((store, _)) => Ok(Some(store)),
+        Err(crate::error::FormatError::Newer { found, supported }) => Err(StorageError::Newer {
+            path: path.to_path_buf(),
+            found,
+            supported,
+        }),
+        Err(_) => Ok(None),
+    }
+}
+
+/// A page file as read.
+enum PageRead {
+    Page(Box<Page>),
+    /// From a newer Leaf Notes (the format it names).
+    Newer(u32),
+    /// Missing, cut off or not a page.
+    Damaged,
+}
+
+fn read_page(path: &Path) -> PageRead {
+    let Ok(bytes) = std::fs::read(path) else {
+        return PageRead::Damaged;
+    };
+    match migrate::decode_page(&bytes) {
+        Ok((page, _)) => PageRead::Page(Box::new(page)),
+        Err(crate::error::FormatError::Newer { found, .. }) => PageRead::Newer(found),
+        Err(_) => PageRead::Damaged,
+    }
 }
 
 /// A page without its content (what `library.json` keeps).
@@ -91,14 +131,38 @@ fn stub(p: &Page) -> Page {
     }
 }
 
-/// Load the notes. An unreadable or missing library falls back to its backup, then to the page
-/// files themselves; if a library exists but nothing can be read this is an error, so the caller
-/// never starts over on top of real notes.
+/// Load the notes, first putting back what a crash left in the journal (see [`wal::recover`]).
+/// An unreadable or missing library falls back to its backup, then to the page files themselves;
+/// if a library exists but nothing can be read this is an error, so the caller never starts over
+/// on top of real notes. Files from a newer Leaf Notes are an error too.
+///
+/// Call this only while this process owns the notes folder; a second window that doesn't own it
+/// uses [`load_read_only`].
 pub fn load(dir: &Path) -> Result<Loaded, StorageError> {
+    load_reporting(dir).map(|(l, _)| l)
+}
+
+/// Like [`load`], and says what the recovery did (so the app can tell the person).
+pub fn load_reporting(dir: &Path) -> Result<(Loaded, wal::Recovery), StorageError> {
+    let report = wal::recover(dir)?;
+    Ok((load_files(dir)?, report))
+}
+
+/// Load without touching the journal or any file: for a window that doesn't own the notes folder
+/// (another one is running and may be in the middle of a save).
+pub fn load_read_only(dir: &Path) -> Result<Loaded, StorageError> {
+    load_files(dir)
+}
+
+fn load_files(dir: &Path) -> Result<Loaded, StorageError> {
     let lib = dir.join(LIBRARY);
     let backup = dir.join(format!("{LIBRARY}.backup"));
     if lib.exists() || backup.exists() {
-        let mut store: Store = match read_json(&lib).or_else(|| read_json(&backup)) {
+        let found = match read_library(&lib)? {
+            Some(s) => Some(s),
+            None => read_library(&backup)?,
+        };
+        let mut store: Store = match found {
             Some(s) => s,
             // Only treat as empty/recoverable when NEITHER library nor backup holds non-empty corrupt data.
             None if std::fs::metadata(&lib).map_or(true, |m| m.len() == 0)
@@ -117,14 +181,21 @@ pub fn load(dir: &Path) -> Result<Loaded, StorageError> {
             .flat_map(|s| s.pages.iter_mut())
         {
             let path = page_path(dir, p.id);
-            match read_json::<Page>(&path) {
-                Some(mut full) if full.id == p.id => {
+            match read_page(&path) {
+                PageRead::Page(mut full) if full.id == p.id => {
                     full.strokes.retain(|s| !s.points.is_empty()); // a stroke with no points is nothing to keep
                     *p = Page {
                         title: p.title.clone(),
                         level: p.level,
-                        ..full
+                        ..*full
                     }
+                }
+                PageRead::Newer(found) => {
+                    return Err(StorageError::Newer {
+                        path,
+                        found,
+                        supported: migrate::PAGE_SCHEMA,
+                    })
                 }
                 _ => {
                     // keep the damaged bytes for repair by hand; the empty page saved in their place must not overwrite them
@@ -151,10 +222,13 @@ pub fn load(dir: &Path) -> Result<Loaded, StorageError> {
     }
     let old = dir.join(OLD_STORE);
     if old.exists() {
-        let store: Store = read_json(&old)
-            .or_else(|| read_json(&dir.join(format!("{OLD_STORE}.backup"))))
-            .ok_or(StorageError::Damaged(old))?;
-        return Ok(Loaded::Store(store, vec![]));
+        let store = match read_library(&old)? {
+            Some(s) => Some(s),
+            None => read_library(&dir.join(format!("{OLD_STORE}.backup")))?,
+        };
+        return store
+            .map(|s| Loaded::Store(s, vec![]))
+            .ok_or(StorageError::Damaged(old));
     }
     Ok(recover_pages(dir, &Default::default()).map_or(Loaded::Fresh, |s| Loaded::Store(s, vec![])))
 }
@@ -203,7 +277,11 @@ fn recover_pages(dir: &Path, known: &std::collections::HashSet<u64>) -> Option<S
                 .and_then(|n| n.parse::<u64>().ok())
                 .is_none_or(|id| !known.contains(&id))
         })
-        .filter_map(|e| read_json::<Page>(&e.path()))
+        // a page from a newer Leaf Notes is left alone, not gathered
+        .filter_map(|e| match read_page(&e.path()) {
+            PageRead::Page(p) => Some(*p),
+            _ => None,
+        })
         .filter(|p| !known.contains(&p.id))
         .collect();
     if pages.is_empty() {
@@ -286,6 +364,11 @@ impl Saver {
 
     /// With `front`: a quick save. That page is compared in full; the others only by their quick
     /// fingerprint, which saves turning every page of a big library into text a few times a minute.
+    ///
+    /// Everything this save changes (pages, library, files of deleted pages) goes into the journal
+    /// as one transaction, so a crash leaves all of it or none of it. This saver's own bookkeeping
+    /// (what it believes is on disk) is updated only after the transaction went through, so a failed
+    /// save is tried again in full by the next one.
     pub fn save_with(
         &mut self,
         dir: &Path,
@@ -293,7 +376,9 @@ impl Saver {
         front: Option<u64>,
     ) -> std::io::Result<()> {
         std::fs::create_dir_all(dir.join("pages"))?;
-        if !self.started && read_json::<Store>(&dir.join(LIBRARY)).is_some() {
+        // an earlier save that was cut short is finished first, so what is read below is current
+        wal::settle(dir)?;
+        if !self.started && matches!(read_library(&dir.join(LIBRARY)), Ok(Some(_))) {
             // Atomically write the session backup so a crash mid-copy can never corrupt library.json.backup.
             if let Ok(b) = std::fs::read(dir.join(LIBRARY)) {
                 let _ = write_atomic(&dir.join(format!("{LIBRARY}.backup")), &b);
@@ -301,6 +386,10 @@ impl Saver {
         }
         let now = now_secs();
         let mut seen = std::collections::HashSet::new();
+        let mut ops: Vec<Op> = Vec::new();
+        // what the saver may believe once the transaction is on disk
+        let mut written: Vec<(u64, u64)> = Vec::new();
+        let mut sigs: Vec<(u64, u64)> = Vec::new();
         for p in store
             .notebooks
             .iter()
@@ -315,8 +404,8 @@ impl Saver {
             {
                 continue;
             }
-            self.sigs.insert(p.id, sig);
-            let bytes = serde_json::to_vec(p)?;
+            sigs.push((p.id, sig));
+            let bytes = migrate::encode_page(p)?;
             let h = hash(&bytes);
             if self.written.get(&p.id) == Some(&h) {
                 continue;
@@ -325,18 +414,19 @@ impl Saver {
             // the first save of a session can't know what's on disk: compare before rewriting
             let old = std::fs::read(&path).ok();
             if old.as_deref() == Some(&bytes[..]) {
-                self.written.insert(p.id, h);
+                written.push((p.id, h));
                 continue;
             }
-            if let Some(old) = old.filter(|_| {
+            if let Some(old) = old.filter(|old| {
                 self.history_at
                     .get(&p.id)
                     .is_none_or(|t| now.saturating_sub(*t) >= HISTORY_EVERY)
+                    && !only_the_format_changed(old, &bytes)
             }) {
                 self.add_history(dir, p.id, now, &old);
             }
-            write_atomic(&path, &bytes)?;
-            self.written.insert(p.id, h);
+            ops.push(Op::put(format!("pages/{}.json", p.id), bytes));
+            written.push((p.id, h));
         }
         let library = Store {
             notebooks: store
@@ -357,19 +447,13 @@ impl Saver {
             trash: store.trash.clone(),
             study: store.study.clone(),
         };
-        let bytes = serde_json::to_vec(&library)?;
-        let h = hash(&bytes);
-        if h != self.library || !self.started {
-            write_atomic(&dir.join(LIBRARY), &bytes)?;
-            self.library = h;
+        let bytes = migrate::encode_library(&library)?;
+        let library_hash = hash(&bytes);
+        if library_hash != self.library || !self.started {
+            ops.push(Op::put(LIBRARY, bytes));
         }
+        let mut forget = Vec::new();
         if !self.started {
-            self.started = true;
-            // the old single file has been split up: keep it next to the new files as a backup
-            let old = dir.join(OLD_STORE);
-            if old.exists() {
-                let _ = std::fs::rename(&old, dir.join(format!("{OLD_STORE}.before-split")));
-            }
             // page files of deleted pages (they live on in the library's Recently deleted). Any other
             // unknown page file is left alone: loading gathers those into Recovered pages.
             let trashed: std::collections::HashSet<u64> =
@@ -384,22 +468,33 @@ impl Saver {
                     .to_str()
                     .and_then(|n| n.strip_suffix(".json"))
                     .and_then(|n| n.parse::<u64>().ok());
-                if id.is_some_and(|id| !seen.contains(&id) && trashed.contains(&id)) {
-                    let _ = std::fs::remove_file(e.path());
+                if let Some(id) = id.filter(|id| !seen.contains(id) && trashed.contains(id)) {
+                    ops.push(Op::delete(format!("pages/{id}.json")));
                 }
+            }
+        } else {
+            // the pages that are gone from the library lose their files
+            for id in self.written.keys().filter(|id| !seen.contains(id)) {
+                forget.push(*id);
+                ops.push(Op::delete(format!("pages/{id}.json")));
+            }
+        }
+        wal::commit(dir, &ops)?;
+        self.written.extend(written);
+        self.sigs.extend(sigs);
+        self.library = library_hash;
+        if !self.started {
+            self.started = true;
+            // the old single file has been split up: keep it next to the new files as a backup
+            let old = dir.join(OLD_STORE);
+            if old.exists() {
+                let _ = std::fs::rename(&old, dir.join(format!("{OLD_STORE}.before-split")));
             }
         } else {
             // a page restored later (undo delete, the bin) must be written again even if unchanged
             self.sigs.retain(|id, _| seen.contains(id));
-            for id in self
-                .written
-                .keys()
-                .filter(|id| !seen.contains(id))
-                .copied()
-                .collect::<Vec<_>>()
-            {
+            for id in forget {
                 self.written.remove(&id);
-                let _ = std::fs::remove_file(page_path(dir, id));
             }
         }
         Ok(())
@@ -418,6 +513,15 @@ impl Saver {
         let keep = lines.len().saturating_sub(HISTORY_KEEP);
         let _ = write_atomic(&path, (lines[keep..].join("\n") + "\n").as_bytes());
     }
+}
+
+/// True when `old` is a page file of an older format that holds the same page as `new`: saving it
+/// in the current format is an upgrade, not an edit, so it needs no entry in the page history.
+fn only_the_format_changed(old: &[u8], new: &[u8]) -> bool {
+    migrate::decode_page(old)
+        .ok()
+        .and_then(|(p, _)| migrate::encode_page(&p).ok())
+        .is_some_and(|re| re == new)
 }
 
 /// Earlier versions of a page, newest first: (when it was replaced, the page then).
@@ -724,7 +828,10 @@ mod tests {
         );
         // the next session's first save neither overwrites the good backup nor deletes the page
         Saver::default().save(&d, &s).unwrap();
-        assert!(read_json::<Store>(&d.join(format!("{LIBRARY}.backup"))).is_some());
+        assert!(matches!(
+            read_library(&d.join(format!("{LIBRARY}.backup"))),
+            Ok(Some(_))
+        ));
         let Ok(Loaded::Store(again, _)) = load(&d) else {
             panic!()
         };
@@ -889,6 +996,307 @@ mod tests {
             d.join("files/orphan2.png").exists(),
             "legacy v0 lock stands down GC"
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // ---- crash recovery: the process dies at every point of a save ----
+
+    use crate::wal::{Crash, CRASH};
+
+    /// What a save changes: a renamed page, a new page and a deleted one.
+    fn edited(store: &Store) -> Store {
+        let mut s = store.clone();
+        s.notebooks[0].sections[0].pages[0].title = "Renamed".into();
+        s.notebooks[0].sections[0]
+            .pages
+            .push(Page::new("Brand new"));
+        s.notebooks[1].sections[0].pages.clear();
+        s
+    }
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let t = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy_dir(&e.path(), &t);
+            } else {
+                std::fs::copy(e.path(), &t).unwrap();
+            }
+        }
+    }
+    fn loaded(d: &Path) -> Store {
+        match load(d) {
+            Ok(Loaded::Store(s, damaged)) => {
+                assert!(
+                    damaged.is_empty(),
+                    "nothing may be reported damaged: {damaged:?}"
+                );
+                s
+            }
+            _ => panic!("the notes did not load"),
+        }
+    }
+    /// A folder with a saved `old` store, and a save of `new` that dies as `crash` says.
+    fn crashed(crash: Crash) -> (PathBuf, Store, Store) {
+        let d = tmp();
+        let old = sample();
+        let new = edited(&old);
+        let mut saver = Saver::default();
+        saver.save(&d, &old).unwrap();
+        CRASH.set(Some(crash));
+        assert!(saver.save(&d, &new).is_err(), "the save dies");
+        CRASH.set(None);
+        (d, old, new)
+    }
+
+    #[test]
+    fn a_save_that_dies_after_the_journal_is_finished_on_the_next_start() {
+        let (d, old, new) = crashed(Crash::AfterJournal);
+        // nothing of the save reached the files yet
+        assert!(same(&loaded_without_recovery(&d), &old));
+        assert!(same(&loaded(&d), &new), "recovery completes the save");
+        // and the journal is empty afterwards: a second start finds nothing to do
+        assert_eq!(wal::recover(&d).unwrap(), wal::Recovery::default());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn loaded_without_recovery(d: &Path) -> Store {
+        match load_read_only(d) {
+            Ok(Loaded::Store(s, _)) => s,
+            _ => panic!("the notes did not load"),
+        }
+    }
+
+    #[test]
+    fn a_save_that_dies_after_any_number_of_files_is_finished_on_the_next_start() {
+        // the save writes two pages, the library and removes one page file
+        for done in 0..=5 {
+            let (d, _, new) = crashed(Crash::AfterFiles(done));
+            assert!(same(&loaded(&d), &new), "died after {done} files");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// The journal is cut off at many places while it is being written, with no file touched yet:
+    /// the notes are the old ones (a transaction without its commit never happened), and only the
+    /// complete journal gives the new ones. Never anything in between.
+    #[test]
+    fn a_journal_cut_off_mid_write_leaves_the_old_notes_whole() {
+        let (base, old, new) = crashed(Crash::AfterJournal);
+        let full = std::fs::read(base.join(wal::JOURNAL)).unwrap();
+        assert!(full.len() > 1000);
+        let step = (full.len() / 120).max(1);
+        let mut cuts: Vec<usize> = (0..full.len()).step_by(step).collect();
+        cuts.extend([
+            1,
+            7,
+            8,
+            9,
+            15,
+            16,
+            full.len() - 2,
+            full.len() - 1,
+            full.len(),
+        ]);
+        for cut in cuts {
+            let d = tmp();
+            copy_dir(&base, &d);
+            std::fs::write(d.join(wal::JOURNAL), &full[..cut]).unwrap();
+            let got = loaded(&d);
+            let want = if cut == full.len() { &new } else { &old };
+            assert!(same(&got, want), "journal cut at {cut} of {}", full.len());
+            // a save after the crash works and keeps the notes it was given
+            let mut saver = Saver::default();
+            saver.save(&d, &got).unwrap();
+            assert!(same(&loaded(&d), &got));
+            let _ = std::fs::remove_dir_all(&d);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A page file cut off in the middle (what a plain overwrite leaves when the power fails)
+    /// costs that page only, and the damaged bytes are kept next to it.
+    #[test]
+    fn a_page_file_cut_off_mid_write_costs_one_page_and_keeps_its_bytes() {
+        let d = tmp();
+        let store = sample();
+        Saver::default().save(&d, &store).unwrap();
+        let victim = store.notebooks[0].sections[0].pages[0].clone();
+        let file = page_path(&d, victim.id);
+        let whole = std::fs::read(&file).unwrap();
+        for cut in [0, 1, whole.len() / 3, whole.len() - 1] {
+            std::fs::write(&file, &whole[..cut]).unwrap();
+            let Ok(Loaded::Store(s, damaged)) = load(&d) else {
+                panic!("did not load at cut {cut}")
+            };
+            assert_eq!(damaged, vec![victim.title.clone()], "cut at {cut}");
+            assert_eq!(titles(&s).len(), titles(&store).len());
+            assert_eq!(
+                std::fs::read(file.with_extension("json.damaged")).unwrap(),
+                &whole[..cut]
+            );
+            let _ = std::fs::remove_file(file.with_extension("json.damaged"));
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A save that failed must not make the saver believe the page is on disk.
+    #[test]
+    fn a_failed_save_is_tried_again_in_full() {
+        let d = tmp();
+        let mut store = sample();
+        let mut saver = Saver::default();
+        saver.save(&d, &store).unwrap();
+        let front = store.notebooks[0].sections[0].pages[0].id;
+        let other = store.notebooks[1].sections[0].pages[0].id;
+        store.notebooks[1].sections[0].pages[0].title = "Edited elsewhere".into();
+        CRASH.set(Some(Crash::AfterJournal));
+        assert!(saver.save_with(&d, &store, Some(front)).is_err());
+        CRASH.set(None);
+        // the same saver, a quick save of another page: the earlier change is still written
+        saver.save_with(&d, &store, Some(front)).unwrap();
+        let bytes = std::fs::read(page_path(&d, other)).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("Edited elsewhere"));
+        assert!(same(&loaded(&d), &store));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_save_goes_through_the_journal_and_leaves_it_empty() {
+        let d = tmp();
+        Saver::default().save(&d, &sample()).unwrap();
+        assert_eq!(std::fs::read(d.join(wal::JOURNAL)).unwrap().len(), 8);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // ---- versions on disk ----
+
+    #[test]
+    fn saved_files_name_their_version() {
+        let d = tmp();
+        let store = sample();
+        Saver::default().save(&d, &store).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(d.join(LIBRARY)).unwrap()).unwrap();
+        assert_eq!(v["schema"], migrate::LIBRARY_SCHEMA);
+        let id = store.notebooks[0].sections[0].pages[0].id;
+        let v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(page_path(&d, id)).unwrap()).unwrap();
+        assert_eq!(v["schema"], migrate::PAGE_SCHEMA);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_written_by_0_6_is_migrated_without_noise() {
+        // the files exactly as 0.6.0 wrote them: no `schema`
+        let d = tmp();
+        let store = sample();
+        std::fs::create_dir_all(d.join("pages")).unwrap();
+        let mut lib = Store {
+            notebooks: vec![],
+            trash: store.trash.clone(),
+            study: store.study.clone(),
+        };
+        for n in &store.notebooks {
+            lib.notebooks.push(Notebook {
+                sections: n
+                    .sections
+                    .iter()
+                    .map(|s| Section {
+                        pages: s.pages.iter().map(stub).collect(),
+                        ..s.clone_meta()
+                    })
+                    .collect(),
+                ..n.clone_meta()
+            });
+        }
+        std::fs::write(d.join(LIBRARY), serde_json::to_vec(&lib).unwrap()).unwrap();
+        for p in store
+            .notebooks
+            .iter()
+            .flat_map(|n| &n.sections)
+            .flat_map(|s| &s.pages)
+        {
+            std::fs::write(page_path(&d, p.id), serde_json::to_vec(p).unwrap()).unwrap();
+        }
+        let got = loaded(&d);
+        assert!(same(&got, &store));
+        // the first save writes everything in the current format, and the old pages are the same
+        // pages, so they don't pile up in the page history
+        let mut saver = Saver::default();
+        saver.save(&d, &got).unwrap();
+        let id = store.notebooks[0].sections[0].pages[0].id;
+        let v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(page_path(&d, id)).unwrap()).unwrap();
+        assert_eq!(v["schema"], migrate::PAGE_SCHEMA);
+        assert!(history(&d, id).is_empty(), "an upgrade is not an edit");
+        assert!(same(&loaded(&d), &store));
+        // an edit after that does reach the history
+        let mut edited = got.clone();
+        edited.notebooks[0].sections[0].pages[0].title = "Edited".into();
+        saver.save(&d, &edited).unwrap();
+        assert_eq!(history(&d, id).len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn files_from_a_newer_app_are_never_loaded_or_overwritten() {
+        // a page
+        let d = tmp();
+        let store = sample();
+        Saver::default().save(&d, &store).unwrap();
+        let id = store.notebooks[0].sections[0].pages[0].id;
+        let file = page_path(&d, id);
+        let future = br#"{"schema":3,"id":1,"something":"only a newer app knows"}"#;
+        std::fs::write(&file, future).unwrap();
+        assert!(matches!(
+            load(&d),
+            Err(StorageError::Newer {
+                found: 3,
+                supported: 2,
+                ..
+            })
+        ));
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            future,
+            "untouched, not renamed to .damaged"
+        );
+        let msg = load(&d).err().unwrap().to_string();
+        assert!(
+            msg.contains("newer version") && msg.contains("untouched"),
+            "{msg}"
+        );
+        // a library: its backup is not a way around it
+        let d = tmp();
+        Saver::default().save(&d, &store).unwrap();
+        Saver::default().save(&d, &store).unwrap(); // a second session makes the backup
+        assert!(d.join(format!("{LIBRARY}.backup")).exists());
+        let future = br#"{"schema":9,"notebooks":[]}"#;
+        std::fs::write(d.join(LIBRARY), future).unwrap();
+        assert!(matches!(
+            load(&d),
+            Err(StorageError::Newer { found: 9, .. })
+        ));
+        assert_eq!(std::fs::read(d.join(LIBRARY)).unwrap(), future);
+        // a stray page of a newer app is skipped when gathering lost pages, and left on disk
+        let d = tmp();
+        std::fs::create_dir_all(d.join("pages")).unwrap();
+        std::fs::write(d.join("pages/5.json"), br#"{"schema":9,"id":5}"#).unwrap();
+        assert!(matches!(load(&d), Ok(Loaded::Fresh)));
+        assert!(d.join("pages/5.json").exists());
+    }
+
+    #[test]
+    fn a_second_window_reads_without_touching_the_journal() {
+        let (d, old, new) = crashed(Crash::AfterJournal);
+        let journal = std::fs::read(d.join(wal::JOURNAL)).unwrap();
+        assert!(same(&loaded_without_recovery(&d), &old));
+        assert_eq!(std::fs::read(d.join(wal::JOURNAL)).unwrap(), journal);
+        let (l, rep) = load_reporting(&d).unwrap();
+        assert!(rep.replayed() && rep.txns == 1);
+        let Loaded::Store(s, _) = l else { panic!() };
+        assert!(same(&s, &new));
         let _ = std::fs::remove_dir_all(&d);
     }
 

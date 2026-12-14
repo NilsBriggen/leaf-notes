@@ -1,6 +1,6 @@
 [package]
 name = "leafnotes-core"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "Headless core of Leaf Notes: notes model, on-disk storage, sync and the vault. No UI dependencies."
 authors = ["Nils Briggen"]
@@ -28,3 +28,6 @@ windows-sys = { version = "0.59", features = ["Win32_Globalization", "Win32_Foun
 [features]
 # vault helpers the app crate's tests need (a legacy v = 0 sealer)
 test-support = []
+
+[dev-dependencies]
+proptest = "1.12.0"
