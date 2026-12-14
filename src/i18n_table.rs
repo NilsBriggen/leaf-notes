@@ -1398,6 +1398,11 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("This place can't list its files, so nothing was removed.", "Dieser Ort kann seine Dateien nicht auflisten, daher wurde nichts entfernt.", "Cet emplacement ne peut pas lister ses fichiers, rien n'a donc été supprimé."),
     (
+        "This place can't keep a trash folder, so nothing was removed.",
+        "Dieser Ort kann keinen Papierkorb-Ordner führen, daher wurde nichts entfernt.",
+        "Cet emplacement ne peut pas tenir de dossier corbeille, rien n'a donc été supprimé.",
+    ),
+    (
         "A page of the shared copy is missing: run Verify & repair first.",
         "Eine Seite der gemeinsamen Kopie fehlt: zuerst „Prüfen & reparieren“ ausführen.",
         "Une page de la copie partagée manque : lancez d'abord « Vérifier et réparer ».",

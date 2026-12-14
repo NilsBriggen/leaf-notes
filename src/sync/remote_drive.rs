@@ -8,7 +8,7 @@
 //!   kept in the upload journal, so an upload that broke off asks Drive how much arrived and sends
 //!   only the rest, in this round or a later one (sessions last a week; an expired one starts over).
 use super::oauth::google_access;
-use super::remote::{agent_with, offline_hint, save_download, Area, Got, Listing, Put, Remote};
+use super::remote::{agent_with, offline_hint, save_download, Area, Got, Listing, Put, Remote, TRASH_DIR};
 use super::resume::{read_chunk, Chunking, Journal};
 use super::retry::{passing_status, passing_transport, retry_after, skew, with_backoff, Backoff, ErrKind, SResult, Step, SyncError};
 use super::settings::SyncSettings;
@@ -35,6 +35,8 @@ pub(super) struct DriveRemote {
     pages: String,
     files: String,
     listing: RefCell<DriveFolderListing>,
+    /// The ids of `trash/pages` and `trash/files` once found (or made).
+    trash: RefCell<HashMap<&'static str, String>>,
     api: String,
     upload: String,
     backoff: Backoff,
@@ -79,6 +81,7 @@ impl DriveRemote {
             pages: String::new(),
             files: String::new(),
             listing: RefCell::new(HashMap::new()),
+            trash: RefCell::new(HashMap::new()),
             api: api.into(),
             upload: upload.into(),
             backoff: Backoff::normal(quick),
@@ -221,6 +224,94 @@ impl DriveRemote {
             m.remove(name);
         }
         Ok(())
+    }
+
+    /// Delete a file and tell if that failed (unlike `drive_delete_cached`, which a clean-up of
+    /// leftovers can afford to lose): a trashed copy that stays beside the one moved in would
+    /// make two files of one name.
+    fn drive_delete_strict(&self, name: &str, parent: &str) -> SResult<()> {
+        // (looked up afresh: another device may have put a copy there since this round listed the folder)
+        let Some((id, _)) = self.drive_find_live(name, parent)? else { return Ok(()) };
+        let st = self.gd("DELETE", &format!("{}/files/{id}", self.api), None)?.status().as_u16();
+        if !(200..300).contains(&st) && st != 404 {
+            return Err(SyncError::new(ErrKind::Other, tf!("Google Drive answered {st}: {x}", st = st, x = name)));
+        }
+        if let Some(m) = self.listing.borrow_mut().get_mut(parent) {
+            m.remove(name);
+        }
+        Ok(())
+    }
+
+    /// The live folder of an area.
+    fn live_folder(&self, area: Area) -> &str {
+        match area {
+            Area::Pages => &self.pages,
+            Area::Files => &self.files,
+        }
+    }
+
+    /// The trash folder of an area (`Leaf Notes/trash/pages`); `create`: make it when it isn't there.
+    fn trash_folder(&self, area: Area, create: bool) -> SResult<Option<String>> {
+        if let Some(id) = self.trash.borrow().get(area.dir()) {
+            return Ok(Some(id.clone()));
+        }
+        let id = if create {
+            let root = self.drive_folder(TRASH_DIR, &self.folder)?;
+            self.drive_folder(area.dir(), &root)?
+        } else {
+            let Some((root, _)) = self.drive_find_live(TRASH_DIR, &self.folder)? else { return Ok(None) };
+            let Some((id, _)) = self.drive_find_live(area.dir(), &root)? else { return Ok(None) };
+            id
+        };
+        self.trash.borrow_mut().insert(area.dir(), id.clone());
+        Ok(Some(id))
+    }
+
+    /// Move a file from one folder to another (Drive changes its parent: no copy, nothing sent
+    /// again). A file of that name at the destination is replaced. `Ok(false)`: not in `from`.
+    fn move_between(&self, name: &str, from: &str, to: &str) -> SResult<bool> {
+        let Some((id, _)) = self.drive_find_live(name, from)? else { return Ok(false) };
+        self.drive_delete_strict(name, to)?;
+        let url = format!("{}/files/{id}?addParents={}&removeParents={}&fields=id,version", self.api, enc(to), enc(from));
+        let v = self.json("PATCH", &url, Some(serde_json::json!({})))?;
+        if let Some(m) = self.listing.borrow_mut().get_mut(from) {
+            m.remove(name);
+        }
+        self.remember(to, name, &v);
+        Ok(true)
+    }
+
+    /// A fresh listing of one folder (the round's cache for it is replaced). Where Drive holds two
+    /// files of the same name, only the oldest is named: that is the one every device reads and deletes.
+    fn list_folder(&self, parent: &str) -> SResult<Listing> {
+        let q = format!("'{parent}' in parents and trashed=false");
+        let mut map: HashMap<String, (String, String)> = HashMap::new();
+        let mut out: Vec<(String, Option<u64>)> = vec![];
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut url =
+                format!("{}/files?q={}&orderBy=createdTime&fields=nextPageToken,files(id,name,version,size)&pageSize=1000&spaces=drive", self.api, enc(&q));
+            if let Some(tok) = &page_token {
+                url.push_str("&pageToken=");
+                url.push_str(&enc(tok));
+            }
+            let v = self.json("GET", &url, None)?;
+            for f in v["files"].as_array().into_iter().flatten() {
+                let (Some(name), Some(id)) = (f["name"].as_str(), f["id"].as_str()) else { continue };
+                if map.contains_key(name) {
+                    continue;
+                }
+                map.insert(name.to_string(), (id.to_string(), f["version"].as_str().unwrap_or("").to_string()));
+                out.push((name.to_string(), f["size"].as_str().and_then(|s| s.parse().ok())));
+            }
+            page_token = v["nextPageToken"].as_str().map(String::from).filter(|s| !s.is_empty());
+            if page_token.is_none() {
+                break;
+            }
+        }
+        self.listing.borrow_mut().insert(parent.to_string(), map);
+        out.sort();
+        Ok(out)
     }
 
     fn drive_folder(&self, name: &str, parent: &str) -> SResult<String> {
@@ -448,41 +539,45 @@ impl Remote for DriveRemote {
         self.skew.get()
     }
 
-    /// A fresh listing (the round's cache is replaced by it). Where Drive holds two files of the
-    /// same name, only the oldest is named: that is the one every device reads and deletes.
-    fn list(&self, area: Area) -> SResult<Option<Listing>> {
-        let parent = match area {
-            Area::Pages => &self.pages,
-            Area::Files => &self.files,
-        };
-        let q = format!("'{parent}' in parents and trashed=false");
-        let mut map: HashMap<String, (String, String)> = HashMap::new();
-        let mut out: Vec<(String, Option<u64>)> = vec![];
-        let mut page_token: Option<String> = None;
-        loop {
-            let mut url =
-                format!("{}/files?q={}&orderBy=createdTime&fields=nextPageToken,files(id,name,version,size)&pageSize=1000&spaces=drive", self.api, enc(&q));
-            if let Some(tok) = &page_token {
-                url.push_str("&pageToken=");
-                url.push_str(&enc(tok));
-            }
-            let v = self.json("GET", &url, None)?;
-            for f in v["files"].as_array().into_iter().flatten() {
-                let (Some(name), Some(id)) = (f["name"].as_str(), f["id"].as_str()) else { continue };
-                if map.contains_key(name) {
-                    continue;
-                }
-                map.insert(name.to_string(), (id.to_string(), f["version"].as_str().unwrap_or("").to_string()));
-                out.push((name.to_string(), f["size"].as_str().and_then(|s| s.parse().ok())));
-            }
-            page_token = v["nextPageToken"].as_str().map(String::from).filter(|s| !s.is_empty());
-            if page_token.is_none() {
-                break;
-            }
+    fn can_trash(&self) -> bool {
+        true
+    }
+
+    fn trash_blob(&self, area: Area, name: &str) -> SResult<()> {
+        let Some(to) = self.trash_folder(area, true)? else { return Ok(()) };
+        self.move_between(name, self.live_folder(area), &to).map(|_| ())
+    }
+
+    fn restore_blob(&self, area: Area, name: &str) -> SResult<bool> {
+        let Some(trash) = self.trash_folder(area, false)? else { return Ok(false) };
+        let live = self.live_folder(area);
+        if self.drive_find_live(name, &trash)?.is_none() {
+            return Ok(false);
         }
-        self.listing.borrow_mut().insert(parent.to_string(), map);
-        out.sort();
-        Ok(Some(out))
+        if self.drive_find_live(name, live)?.is_some() {
+            // a copy is there again (a device uploaded it anew): that one stays, the trashed one goes
+            self.drive_delete_strict(name, &trash)?;
+            return Ok(true);
+        }
+        self.move_between(name, &trash, live)
+    }
+
+    fn list_trash(&self, area: Area) -> SResult<Option<Listing>> {
+        match self.trash_folder(area, false)? {
+            Some(f) => self.list_folder(&f).map(Some),
+            None => Ok(Some(vec![])),
+        }
+    }
+
+    fn purge_blob(&self, area: Area, name: &str) -> SResult<()> {
+        match self.trash_folder(area, false)? {
+            Some(f) => self.drive_delete_strict(name, &f),
+            None => Ok(()),
+        }
+    }
+
+    fn list(&self, area: Area) -> SResult<Option<Listing>> {
+        self.list_folder(self.live_folder(area)).map(Some)
     }
 }
 
@@ -677,5 +772,130 @@ mod tests {
         assert_eq!(range_end(Some("bytes=0-65535")), 65_536);
         assert_eq!(range_end(None), 0);
         assert_eq!(range_end(Some("garbage")), 0);
+    }
+
+    /// A folder tree like Drive's: files and folders with a parent, listed by `'ID' in parents`, moved
+    /// by `addParents`/`removeParents`.
+    #[derive(Default)]
+    struct Tree {
+        /// id → (name, parent, bytes)
+        nodes: std::collections::BTreeMap<String, (String, String, Vec<u8>)>,
+        next: usize,
+        log: Vec<String>,
+    }
+
+    fn param(query: &str, key: &str) -> Option<String> {
+        query.split('&').find_map(|kv| kv.strip_prefix(&format!("{key}=")).map(super::super::url::dec))
+    }
+
+    fn tree_handler(t: &mut Tree, r: &Req) -> Reply {
+        t.log.push(format!("{} {} {}", r.method, r.path, super::super::url::dec(&r.query)));
+        let json = |v: Value| Reply::with(200, vec![], v.to_string().into_bytes());
+        match (r.method.as_str(), r.path.as_str()) {
+            ("GET", "/api/files") => {
+                let q = param(&r.query, "q").unwrap_or_default();
+                let quoted: Vec<&str> = q.split('\'').skip(1).step_by(2).collect();
+                let parent = quoted.last().unwrap_or(&"").to_string();
+                let name = q.starts_with("name='").then(|| quoted[0].to_string());
+                let files: Vec<Value> = t
+                    .nodes
+                    .iter()
+                    .filter(|(_, (n, p, _))| *p == parent && name.as_ref().is_none_or(|x| x == n))
+                    .map(|(id, (n, _, b))| serde_json::json!({ "id": id, "name": n, "version": "1", "size": b.len().to_string() }))
+                    .collect();
+                json(serde_json::json!({ "files": files }))
+            }
+            ("POST", "/api/files") => {
+                let v: Value = serde_json::from_slice(&r.body).unwrap();
+                t.next += 1;
+                let id = format!("n{}", t.next);
+                t.nodes.insert(id.clone(), (v["name"].as_str().unwrap().into(), v["parents"][0].as_str().unwrap().into(), vec![]));
+                json(serde_json::json!({ "id": id }))
+            }
+            ("PATCH", p) if p.starts_with("/api/files/") => {
+                let id = p.trim_start_matches("/api/files/");
+                let (add, remove) = (param(&r.query, "addParents"), param(&r.query, "removeParents"));
+                match t.nodes.get_mut(id) {
+                    Some(n) if remove.as_deref() == Some(n.1.as_str()) => {
+                        n.1 = add.unwrap();
+                        json(serde_json::json!({ "id": id, "version": "2" }))
+                    }
+                    _ => Reply::status(404),
+                }
+            }
+            ("DELETE", p) if p.starts_with("/api/files/") => {
+                t.nodes.remove(p.trim_start_matches("/api/files/"));
+                Reply::status(204)
+            }
+            _ => Reply::status(404),
+        }
+    }
+
+    #[test]
+    fn drive_moves_blobs_to_a_trash_folder_and_back_by_changing_their_parent() {
+        let state = Arc::new(Mutex::new(Tree::default()));
+        {
+            let mut t = state.lock().unwrap();
+            for (id, name, parent, bytes) in [("f1", "a.png", "files", &b"picture"[..]), ("p1", "7.json", "pages", &b"{}"[..])] {
+                t.nodes.insert(id.into(), (name.into(), parent.into(), bytes.to_vec()));
+            }
+        }
+        let st = state.clone();
+        let server = serve(move |r, _| tree_handler(&mut st.lock().unwrap(), r));
+        let home = tmp();
+        let mut r =
+            DriveRemote::with(agent_with(false, 0), "tok".into(), &format!("{}/api", server.base), &format!("{}/upload", server.base), Journal::none(), false);
+        (r.folder, r.pages, r.files) = ("root".into(), "pages".into(), "files".into());
+        assert!(r.can_trash());
+        let parents = |name: &str| -> Vec<String> { state.lock().unwrap().nodes.values().filter(|(n, _, _)| n == name).map(|(_, p, _)| p.clone()).collect() };
+
+        // nothing trashed yet: an empty trash, and looking doesn't make folders
+        assert_eq!(r.list_trash(Area::Files).unwrap().unwrap(), vec![]);
+        assert!(!r.restore_blob(Area::Files, "a.png").unwrap());
+        assert!(!state.lock().unwrap().nodes.values().any(|(n, _, _)| n == "trash"));
+
+        // trashing makes trash/files on first use and changes the parent: no copy, no upload
+        r.trash_blob(Area::Files, "a.png").unwrap();
+        let trash_files = parents("a.png");
+        assert_eq!(trash_files.len(), 1);
+        assert_ne!(trash_files[0], "files");
+        {
+            let t = state.lock().unwrap();
+            assert!(t.nodes.values().any(|(n, p, _)| n == "trash" && p == "root"), "trash/ made");
+            assert!(!t.log.iter().any(|l| l.starts_with("POST /upload")), "nothing uploaded");
+            assert_eq!(t.nodes["f1"].2, b"picture", "the same file, moved");
+        }
+        assert!(r.list(Area::Files).unwrap().unwrap().is_empty(), "not in the live listing");
+        assert_eq!(r.list_trash(Area::Files).unwrap().unwrap(), vec![("a.png".to_string(), Some(7))]);
+
+        // back
+        assert!(r.restore_blob(Area::Files, "a.png").unwrap());
+        assert_eq!(parents("a.png"), vec!["files".to_string()]);
+        assert!(r.list_trash(Area::Files).unwrap().unwrap().is_empty());
+
+        // a live copy is there again while an older one sits in the trash: the live one stays
+        r.trash_blob(Area::Files, "a.png").unwrap();
+        state.lock().unwrap().nodes.insert("f2".into(), ("a.png".into(), "files".into(), b"new".to_vec()));
+        assert!(r.restore_blob(Area::Files, "a.png").unwrap());
+        {
+            let t = state.lock().unwrap();
+            assert_eq!(t.nodes.values().filter(|(n, _, _)| n == "a.png").count(), 1, "the trashed copy was deleted");
+            assert_eq!(t.nodes["f2"].2, b"new");
+        }
+
+        // a trashed copy of the same name is replaced by the next one that comes in (never two of one name)
+        r.trash_blob(Area::Files, "a.png").unwrap();
+        state.lock().unwrap().nodes.insert("f3".into(), ("a.png".into(), "files".into(), b"newer".to_vec()));
+        r.trash_blob(Area::Files, "a.png").unwrap();
+        assert_eq!(state.lock().unwrap().nodes.values().filter(|(n, _, _)| n == "a.png").count(), 1);
+        assert_eq!(state.lock().unwrap().nodes["f3"].2, b"newer");
+
+        // pages have their own trash folder, and the final delete removes the file
+        r.trash_blob(Area::Pages, "7.json").unwrap();
+        assert_eq!(r.list_trash(Area::Pages).unwrap().unwrap().len(), 1);
+        r.purge_blob(Area::Files, "a.png").unwrap();
+        assert!(r.list_trash(Area::Files).unwrap().unwrap().is_empty());
+        assert!(!state.lock().unwrap().nodes.values().any(|(n, _, _)| n == "a.png"));
+        let _ = std::fs::remove_dir_all(home);
     }
 }

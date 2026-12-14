@@ -19,6 +19,16 @@
 //! - and never when it would remove more than half of everything (something is off: a person
 //!   should look).
 //!
+//! Removing is **two-phase**, because a device that was away for weeks can name a blob the very
+//! moment it is removed (it uploads the blob, then writes `library.json`, and a clean-up that
+//! checked `library.json` just before would delete what is named now). A due blob is only moved
+//! to `trash/<same relative path>` (copy then delete where there is no move). Right after the
+//! moves `library.json` is read again and whatever it names now goes back at once. A *later*
+//! clean-up deletes a trashed blob for good only if it is still unused by what it computes then;
+//! if it is used again it goes back to its place. Verify & repair and every download also move a
+//! named blob back from the trash when it is missing from its place. The trash is not part of the
+//! shared copy for the listing, the "unknown names" rule or the half-of-everything check.
+//!
 //! It runs by itself at most once a day after a successful round, and from Settings ▸ Sync.
 //!
 //! **Verify & repair.** Checks that `library.json` reads, that every page it names is there and
@@ -55,6 +65,10 @@ struct Ledger {
     last_run: u64,
     #[serde(default)]
     seen: BTreeMap<String, Sighting>,
+    /// Blobs this device found in the shared copy's trash, and when (`pages/1.json`, `files/a.png`).
+    /// One that is still there and still unused in a later clean-up is deleted for good.
+    #[serde(default)]
+    trashed: BTreeMap<String, u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
@@ -93,15 +107,77 @@ pub struct GcReport {
     pub unused: usize,
     /// Of those, still inside their grace window (removed by a later clean-up if still unused).
     pub waiting: usize,
-    /// Removed now (`pages/{id}.json`, `files/{name}`).
+    /// Taken out of `pages/` and `files/` now: moved to the trash, not deleted yet
+    /// (`pages/{id}.json`, `files/{name}`).
     pub removed: Vec<String>,
+    /// Deleted for good now: in the trash since an earlier clean-up and still unused.
+    pub purged: Vec<String>,
+    /// Back in their place now: in the trash, but something refers to them again.
+    pub restored: Vec<String>,
     /// Why nothing was removed, when the clean-up held back.
     pub held_back: Option<String>,
 }
 
 fn held(why: &str) -> GcReport {
+    held_with(GcReport::default(), why)
+}
+
+/// `report` as it stands, with the reason nothing (more) was removed.
+fn held_with(mut report: GcReport, why: &str) -> GcReport {
     crate::diag::event("gc-held-back", why);
-    GcReport { held_back: Some(why.to_string()), ..Default::default() }
+    report.held_back = Some(why.to_string());
+    report
+}
+
+/// A name this app writes into `files/` (others are left alone, as are half-written `.part`/`.tmp` ones).
+fn is_file_blob(name: &str) -> bool {
+    safe_name(name) && !name.ends_with(".part") && !name.ends_with(".tmp")
+}
+
+fn blob_key(area: Area, name: &str) -> String {
+    format!("{}/{name}", area.dir())
+}
+
+/// What a `library.json` refers to: pages (ids) and attachments (names).
+struct Named {
+    pages: HashSet<u64>,
+    files: HashSet<String>,
+    /// An older version's locked section: its files can't be known, so everything counts as named.
+    everything: bool,
+}
+
+impl Named {
+    fn of(m: &RemoteManifest) -> Named {
+        let mut pages: HashSet<u64> = m.page_hashes.keys().copied().collect();
+        pages.extend(page_ids(&m.library));
+        let mut files: HashSet<String> = m.files.iter().cloned().collect();
+        files.extend(storage::store_files(&m.library));
+        Named { pages, files, everything: m.legacy_locked || storage::has_unmanifested_locked_section(&m.library) }
+    }
+
+    fn has(&self, area: Area, name: &str) -> bool {
+        self.everything
+            || match area {
+                Area::Pages => page_id(name).is_some_and(|id| self.pages.contains(&id)),
+                Area::Files => self.files.contains(name),
+            }
+    }
+}
+
+/// Move the blobs in `moved` back out of the trash (best effort; what can't go back stays trashed
+/// and is found again by the next clean-up, which restores whatever is named).
+fn put_back(remote: &dyn Remote, moved: &[(String, Area)], ledger: &mut Ledger, report: &mut GcReport) {
+    for (name, area) in moved {
+        let key = blob_key(*area, name);
+        match remote.restore_blob(*area, name) {
+            Ok(_) => {
+                ledger.trashed.remove(&key);
+                report.removed.retain(|k| *k != key);
+                report.restored.push(key);
+            }
+            Err(e) => crate::diag::event("gc-restore-failed", &format!("{key} kind={:?}", e.kind)),
+        }
+    }
 }
 
 /// Clean up the shared copy in the settings now (Settings ▸ Sync). `local`: the notes as synced.
@@ -152,6 +228,14 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
     let (Some(pages), Some(files)) = (remote.list(Area::Pages)?, remote.list(Area::Files)?) else {
         return Ok(held(tr("This place can't list its files, so nothing was removed.")));
     };
+    // nothing is deleted without a way back: a place without a trash is never cleaned up
+    if !remote.can_trash() {
+        return Ok(held(tr("This place can't keep a trash folder, so nothing was removed.")));
+    }
+    // (what is in the trash is not part of the shared copy: it is never counted below as unused or as live)
+    let (Some(trash_pages), Some(trash_files)) = (remote.list_trash(Area::Pages)?, remote.list_trash(Area::Files)?) else {
+        return Ok(held(tr("This place can't list its files, so nothing was removed.")));
+    };
 
     // everything in use
     let base = read_base(home, s);
@@ -191,7 +275,7 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
                 let page = match known.get(id) {
                     Some((bh, p)) if *bh == h => (*p).clone(),
                     _ => {
-                        let Some(b) = remote.get_page(*id)? else {
+                        let Some(b) = remote.fetch_page(*id)? else {
                             return Ok(held(tr("A page of the shared copy is missing: run Verify & repair first.")));
                         };
                         match serde_json::from_slice::<Page>(&b) {
@@ -205,6 +289,39 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
         }
     }
 
+    // the trash: what is named again goes back at once; what is still unused and was already in
+    // the trash at an earlier clean-up is up for the final delete (below); the rest waits
+    let mut report = GcReport::default();
+    let mut purge: Vec<(String, Area)> = vec![];
+    let mut in_trash: HashSet<String> = HashSet::new();
+    for (area, listing) in [(Area::Pages, &trash_pages), (Area::Files, &trash_files)] {
+        for (name, _) in listing {
+            let referenced = match area {
+                Area::Pages => page_id(name).map(|id| keep_pages.contains(&id)),
+                Area::Files => is_file_blob(name).then(|| keep_files.contains(name)),
+            };
+            // names this app never writes are left alone, here as in the shared copy
+            let Some(referenced) = referenced else { continue };
+            let key = blob_key(area, name);
+            if referenced {
+                if remote.restore_blob(area, name)? {
+                    report.restored.push(key.clone());
+                }
+                ledger.trashed.remove(&key);
+            } else {
+                in_trash.insert(key.clone());
+                // first sighting: recorded now; one recorded by an earlier run is up for the final delete
+                match ledger.trashed.entry(key) {
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        e.insert(now);
+                    }
+                    std::collections::btree_map::Entry::Occupied(_) => purge.push((name.clone(), area)),
+                }
+            }
+        }
+    }
+    ledger.trashed.retain(|k, _| in_trash.contains(k));
+
     // unused blobs (names this app never writes are left alone)
     let mut unused: Vec<(String, Area)> = vec![];
     for (name, _) in &pages {
@@ -213,22 +330,23 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
         }
     }
     for (name, _) in &files {
-        if safe_name(name) && !name.ends_with(".part") && !name.ends_with(".tmp") && !keep_files.contains(name) {
+        if is_file_blob(name) && !keep_files.contains(name) {
             unused.push((name.clone(), Area::Files));
         }
     }
     let total = pages.len() + files.len();
     if unused.len() > 25 && unused.len() * 2 > total {
         crate::diag::event("gc-suspicious", &format!("unused={} total={total}", unused.len()));
-        return Ok(held(tr("More than half of the shared copy looks unused, which is unexpected: nothing was removed. See docs/recovery.md.")));
+        save_ledger(home, &ledger);
+        return Ok(held_with(report, tr("More than half of the shared copy looks unused, which is unexpected: nothing was removed. See docs/recovery.md.")));
     }
 
     // sightings: first seen, how often
-    let keys: HashSet<String> = unused.iter().map(|(n, a)| format!("{}/{n}", a.dir())).collect();
+    let keys: HashSet<String> = unused.iter().map(|(n, a)| blob_key(*a, n)).collect();
     ledger.seen.retain(|k, _| keys.contains(k));
     let mut due: Vec<(String, Area)> = vec![];
     for (name, area) in &unused {
-        let e = ledger.seen.entry(format!("{}/{name}", area.dir())).or_insert(Sighting { first: now, times: 0 });
+        let e = ledger.seen.entry(blob_key(*area, name)).or_insert(Sighting { first: now, times: 0 });
         if e.first > now {
             // the clock went back: the week starts again
             e.first = now;
@@ -238,8 +356,9 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
             due.push((name.clone(), *area));
         }
     }
-    let mut report = GcReport { unused: unused.len(), waiting: unused.len() - due.len(), ..Default::default() };
-    if !due.is_empty() {
+    report.unused = unused.len();
+    report.waiting = unused.len() - due.len();
+    if !due.is_empty() || !purge.is_empty() {
         // the shared copy must still be the version all of this was worked out from
         match remote.get_library(Some(&tag))? {
             Got::Same => {}
@@ -253,23 +372,84 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
         }
         #[cfg(test)]
         seam::fire(seam::At::AfterRecheck);
+
+        // Phase one: out of `pages/` and `files/`, into the trash. Nothing is deleted yet, so a
+        // device that names one of these blobs right now (its round uploads it, then writes
+        // library.json) can still have it back.
+        let mut moved: Vec<(String, Area)> = vec![];
         for (name, area) in due {
-            let key = format!("{}/{name}", area.dir());
-            let r = match area {
-                Area::Pages => page_id(&name).map_or(Ok(()), |id| remote.delete_page(id)),
-                Area::Files => remote.delete_file(&name),
-            };
-            match r {
+            let key = blob_key(area, &name);
+            match remote.trash_blob(area, &name) {
                 Ok(()) => {
                     ledger.seen.remove(&key);
+                    ledger.trashed.insert(key.clone(), now);
                     report.removed.push(key);
+                    moved.push((name, area));
                 }
                 Err(e) => crate::diag::event("gc-remove-failed", &format!("{key} kind={:?}", e.kind)),
             }
         }
+        #[cfg(test)]
+        seam::fire(seam::At::AfterMoves);
+
+        // Whatever library.json names now (read again after the moves) goes back at once, and
+        // nothing is deleted for good unless it is still unnamed in that fresh copy. If it can't be
+        // read, everything just moved goes back and nothing is deleted.
+        let fresh = match remote.get_library(None) {
+            Ok(Got::Data(b, _)) => parse_manifest_v2(&b).map(|m| Some(Named::of(&m))),
+            Ok(_) => Ok(None),
+            Err(e) => Err(e),
+        };
+        match fresh {
+            Ok(Some(named)) => {
+                let back: Vec<(String, Area)> = moved.iter().filter(|(n, a)| named.has(*a, n)).cloned().collect();
+                put_back(remote, &back, &mut ledger, &mut report);
+                // Phase two: in the trash since an earlier clean-up, and still unused: gone for good
+                // (a blob moved in just now stays: it is only deleted by a later clean-up)
+                for (name, area) in purge {
+                    let key = blob_key(area, &name);
+                    if moved.iter().any(|(n, a)| *n == name && *a == area) {
+                        continue;
+                    }
+                    if named.has(area, &name) {
+                        // named again since the clean-up started: back it goes
+                        if remote.restore_blob(area, &name)? {
+                            ledger.trashed.remove(&key);
+                            report.restored.push(key);
+                        }
+                        continue;
+                    }
+                    match remote.purge_blob(area, &name) {
+                        Ok(()) => {
+                            ledger.trashed.remove(&key);
+                            report.purged.push(key);
+                        }
+                        Err(e) => crate::diag::event("gc-purge-failed", &format!("{key} kind={:?}", e.kind)),
+                    }
+                }
+            }
+            other => {
+                put_back(remote, &moved, &mut ledger, &mut report);
+                save_ledger(home, &ledger);
+                return match other {
+                    Err(e) => Err(e),
+                    _ => Ok(held_with(report, tr("Another device synced meanwhile; the clean-up tries again later."))),
+                };
+            }
+        }
     }
     save_ledger(home, &ledger);
-    crate::diag::event("gc", &format!("unused={} waiting={} removed={}", report.unused, report.waiting, report.removed.len()));
+    crate::diag::event(
+        "gc",
+        &format!(
+            "unused={} waiting={} trashed={} purged={} restored={}",
+            report.unused,
+            report.waiting,
+            report.removed.len(),
+            report.purged.len(),
+            report.restored.len()
+        ),
+    );
     Ok(report)
 }
 
@@ -283,6 +463,8 @@ pub(super) mod seam {
     pub(in crate::sync) enum At {
         /// The clean-up has re-checked `library.json` and is about to remove (or move) the due blobs.
         AfterRecheck,
+        /// The due blobs are in the trash; `library.json` is not read again yet.
+        AfterMoves,
     }
 
     type Hook = Box<dyn FnOnce()>;
@@ -353,6 +535,8 @@ pub struct VerifyReport {
     pub unused: usize,
     /// `library.json` was rebuilt from this device's notes.
     pub rebuilt: bool,
+    /// Blobs that were missing from their place but sat in the trash: moved back.
+    pub restored: usize,
 }
 
 impl VerifyReport {
@@ -389,7 +573,7 @@ pub fn verify(s: &SyncSettings, home: &Path, local: &Store, check: Check) -> Res
         Ok(v) => crate::diag::event(
             "verify",
             &format!(
-                "repair={} deep={} pages={} files={} problems={} fixed={} newer={} unused={} rebuilt={}",
+                "repair={} deep={} pages={} files={} problems={} fixed={} newer={} unused={} rebuilt={} restored={}",
                 check.repair,
                 check.deep,
                 v.pages,
@@ -398,7 +582,8 @@ pub fn verify(s: &SyncSettings, home: &Path, local: &Store, check: Check) -> Res
                 v.fixed(),
                 v.newer_pages,
                 v.unused,
-                v.rebuilt
+                v.rebuilt,
+                v.restored
             ),
         ),
         Err(e) => crate::diag::event("verify-failed", &format!("kind={:?} {e}", e.kind)),
@@ -471,7 +656,13 @@ pub(super) fn verify_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, loca
     report.pages = ids.len();
     for id in ids {
         let want = &manifest.page_hashes[&id];
-        let problem = match remote.get_page(id)? {
+        let mut got = remote.get_page(id)?;
+        // not there but in the trash (the clean-up moved it just as a device named it): back it goes
+        if got.is_none() && remote.restore_blob(Area::Pages, &format!("{id}.json"))? {
+            report.restored += 1;
+            got = remote.get_page(id)?;
+        }
+        let problem = match got {
             None => Problem::PageMissing(id),
             Some(b) if serde_json::from_slice::<Page>(&b).is_err() => Problem::PageDamaged(id),
             Some(b) => {
@@ -519,7 +710,13 @@ pub(super) fn verify_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, loca
         let listed = listing.as_ref().map(|l| l.get(name).copied());
         let mut problem = match listed {
             // not in the listing: make sure (a listing can lag behind)
-            Some(None) => (!remote.get_file(name, &tmp).unwrap_or(false)).then(|| Problem::FileMissing(name.clone())),
+            Some(None) => {
+                // (or in the trash: the download below moves it back as well, this is only to count it)
+                if remote.restore_blob(Area::Files, name)? {
+                    report.restored += 1;
+                }
+                (!remote.get_file(name, &tmp).unwrap_or(false)).then(|| Problem::FileMissing(name.clone()))
+            }
             Some(Some(Some(len))) if here_len.is_some_and(|h| h != len) => Some(Problem::FileDamaged(name.clone())),
             _ => None,
         };
@@ -897,6 +1094,288 @@ mod tests {
         }
     }
 
+    /// One ordinary round (no clean-up: these tests run their own at set times), committing its base.
+    fn round(s: &SyncSettings, home: &Path, notes: &Store, first: Option<super::super::First>) -> Store {
+        match super::super::run::run_on(&folder(s), s, home, notes, first, false) {
+            Ok(super::super::Outcome::Synced { store, base, .. }) => {
+                base.commit(home).unwrap();
+                store
+            }
+            Ok(_) => panic!("asked first"),
+            Err(e) => panic!("round failed: {e}"),
+        }
+    }
+
+    /// Change the shared `library.json` the way another device's round would (without any upload).
+    fn edit_library(lf: &Path, f: impl FnOnce(&mut serde_json::Value)) {
+        let path = lf.join("library.json");
+        let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        f(&mut v);
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn due_blobs_go_to_the_trash_first_and_a_later_clean_up_deletes_them_while_they_stay_unused() {
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        std::fs::write(lf.join("pages/999.json"), b"{}").unwrap();
+        std::fs::write(lf.join("files/orphan.png"), b"junk").unwrap();
+        std::fs::write(lf.join("files/big.wav.part"), b"half").unwrap();
+        let r = folder(&s);
+        let t0 = 1_800_000_000;
+        gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap();
+        gc_on(&r, &s, &a, &notes, None, t0 + DAY, GC_GRACE_SECS).unwrap();
+
+        // due: moved to trash/<same relative path>, not deleted
+        let rep = gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap();
+        assert_eq!(rep.removed, vec!["pages/999.json".to_string(), "files/orphan.png".to_string()], "{rep:?}");
+        assert!(rep.purged.is_empty() && rep.restored.is_empty(), "{rep:?}");
+        assert!(!lf.join("pages/999.json").exists() && !lf.join("files/orphan.png").exists());
+        assert_eq!(std::fs::read(lf.join("trash/files/orphan.png")).unwrap(), b"junk");
+        assert_eq!(std::fs::read(lf.join("trash/pages/999.json")).unwrap(), b"{}");
+        // what this app never writes is left alone, in the trash as outside it
+        std::fs::write(lf.join("trash/files/stray.tmp"), b"x").unwrap();
+        std::fs::write(lf.join("trash/pages/readme.txt"), b"not ours").unwrap();
+
+        // a later clean-up: still unused, so gone for good
+        let rep = gc_on(&r, &s, &a, &notes, None, t0 + 9 * DAY, GC_GRACE_SECS).unwrap();
+        assert_eq!(rep.purged, vec!["pages/999.json".to_string(), "files/orphan.png".to_string()], "{rep:?}");
+        assert!(rep.removed.is_empty() && rep.restored.is_empty() && rep.held_back.is_none(), "{rep:?}");
+        assert_eq!(names_in(&lf.join("trash/files")), vec!["stray.tmp".to_string()]);
+        assert_eq!(names_in(&lf.join("trash/pages")), vec!["readme.txt".to_string()]);
+        // what is in use stays, and the notes still sync
+        assert!(lf.join("files/pic1.png").exists() && lf.join("files/big.wav.part").exists());
+        assert!(super::super::same(&round(&s, &a, &notes, None), &notes));
+        for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_trashed_blob_is_not_deleted_by_the_next_clean_up_when_something_names_it_again() {
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        std::fs::write(lf.join("files/orphan.png"), b"junk").unwrap();
+        let a_page = std::fs::read(lf.join(format!(
+            "pages/{}.json",
+            serde_json::from_slice::<RemoteManifest>(&std::fs::read(lf.join("library.json")).unwrap()).unwrap().page_hashes.keys().min().unwrap()
+        )))
+        .unwrap();
+        std::fs::write(lf.join("pages/999.json"), &a_page).unwrap();
+        let r = folder(&s);
+        let t0 = 1_800_000_000;
+        gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap();
+        assert_eq!(gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap().removed.len(), 2);
+        assert!(lf.join("trash/files/orphan.png").exists() && lf.join("trash/pages/999.json").exists());
+
+        // a device that was away names both (its round wrote library.json, whose upload went to a place
+        // that didn't hold them: nothing re-uploaded them)
+        edit_library(&lf, |v| {
+            v["files"].as_array_mut().unwrap().push("orphan.png".into());
+            v["page_hashes"]["999"] = "x".into();
+        });
+        let rep = gc_on(&r, &s, &a, &notes, None, t0 + 9 * DAY, GC_GRACE_SECS).unwrap();
+        assert!(rep.purged.is_empty() && rep.held_back.is_none(), "{rep:?}");
+        assert_eq!(rep.restored, vec!["files/orphan.png".to_string()], "(the page is read for its files, which moves it back too): {rep:?}");
+        assert_eq!(std::fs::read(lf.join("files/orphan.png")).unwrap(), b"junk", "back in its place, bytes intact");
+        assert_eq!(std::fs::read(lf.join("pages/999.json")).unwrap(), a_page);
+        assert!(names_in(&lf.join("trash/files")).is_empty() && names_in(&lf.join("trash/pages")).is_empty());
+        for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn what_library_json_names_after_the_moves_goes_back_at_once() {
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        std::fs::write(lf.join("files/orphan.png"), b"junk").unwrap();
+        std::fs::write(lf.join("pages/999.json"), b"{}").unwrap();
+        std::fs::write(lf.join("files/other.png"), b"other").unwrap();
+        let r = folder(&s);
+        let t0 = 1_800_000_000;
+        gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap();
+        // a device's round had put the picture and the page up before the moves; its library.json lands right after them
+        let lf2 = lf.clone();
+        seam::on(seam::At::AfterMoves, move || {
+            edit_library(&lf2, |v| {
+                v["files"].as_array_mut().unwrap().push("orphan.png".into());
+                v["page_hashes"]["999"] = "x".into();
+            })
+        });
+        let rep = gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap();
+        assert_eq!(rep.restored.len(), 2, "{rep:?}");
+        assert_eq!(rep.removed, vec!["files/other.png".to_string()], "only what nothing names was taken out: {rep:?}");
+        assert!(lf.join("files/orphan.png").exists() && lf.join("pages/999.json").exists());
+        assert_eq!(names_in(&lf.join("trash/files")), vec!["other.png".to_string()]);
+        assert!(names_in(&lf.join("trash/pages")).is_empty());
+        for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn if_library_json_can_t_be_read_again_after_the_moves_everything_goes_back_and_nothing_is_deleted() {
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        std::fs::write(lf.join("files/older.png"), b"older").unwrap();
+        let r = folder(&s);
+        let t0 = 1_800_000_000;
+        gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap();
+        std::fs::write(lf.join("files/late.png"), b"late").unwrap();
+        // older.png is trashed by this one; late.png is seen for the first time
+        assert_eq!(gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap().removed, vec!["files/older.png".to_string()]);
+        // the next one: late.png is due, older.png is up for the final delete, but library.json is torn after the moves
+        let good = std::fs::read(lf.join("library.json")).unwrap();
+        let lf2 = lf.clone();
+        seam::on(seam::At::AfterMoves, move || std::fs::write(lf2.join("library.json"), b"{torn").unwrap());
+        assert!(gc_on(&r, &s, &a, &notes, None, t0 + 16 * DAY, GC_GRACE_SECS).is_err());
+        assert!(lf.join("files/late.png").exists(), "the blob just moved went back");
+        assert!(lf.join("trash/files/older.png").exists(), "nothing is deleted for good by a clean-up that can't check library.json");
+        std::fs::write(lf.join("library.json"), good).unwrap();
+        for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn the_trash_is_neither_live_nor_counted_in_the_half_unused_safety_check() {
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        std::fs::create_dir_all(lf.join("trash/files")).unwrap();
+        for i in 0..40 {
+            std::fs::write(lf.join(format!("trash/files/old{i}.png")), b"x").unwrap();
+        }
+        std::fs::write(lf.join("trash/files/notes.txt.part"), b"x").unwrap();
+        std::fs::write(lf.join("files/orphan.png"), b"junk").unwrap();
+        let r = folder(&s);
+        assert_eq!(
+            r.list(Area::Files).unwrap().unwrap().iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            vec!["orphan.png", "pic1.png"],
+            "trash is not listed as live"
+        );
+        let t0 = 1_800_000_000;
+        // 40 blobs in the trash would be "more than half of everything" if they counted
+        let rep = gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap();
+        assert_eq!((rep.unused, rep.held_back.as_ref()), (1, None), "{rep:?}");
+        let rep = gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap();
+        assert_eq!(rep.purged.len(), 40, "everything unused that sat in the trash since the earlier run: {rep:?}");
+        assert_eq!(rep.removed, vec!["files/orphan.png".to_string()]);
+        assert_eq!(names_in(&lf.join("trash/files")), vec!["notes.txt.part".to_string(), "orphan.png".to_string()]);
+        // and verify doesn't count it as unused either
+        assert_eq!(verify_on(&r, &s, &a, &notes, Check::default()).unwrap().unused, 0);
+        for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn verify_moves_a_named_blob_back_from_the_trash_instead_of_reporting_it_missing() {
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        let r = folder(&s);
+        let manifest: RemoteManifest = serde_json::from_slice(&std::fs::read(lf.join("library.json")).unwrap()).unwrap();
+        let id = *manifest.page_hashes.keys().min().unwrap();
+        let page = std::fs::read(lf.join(format!("pages/{id}.json"))).unwrap();
+        std::fs::create_dir_all(lf.join("trash/files")).unwrap();
+        std::fs::create_dir_all(lf.join("trash/pages")).unwrap();
+        std::fs::rename(lf.join("files/pic1.png"), lf.join("trash/files/pic1.png")).unwrap();
+        std::fs::rename(lf.join(format!("pages/{id}.json")), lf.join(format!("trash/pages/{id}.json"))).unwrap();
+        for check in [Check::default(), Check { repair: true, deep: true, rebuild: false }] {
+            let rep = verify_on(&r, &s, &a, &notes, check).unwrap();
+            assert!(rep.healthy(), "{rep:?}");
+            assert_eq!(rep.restored, 2, "{rep:?}");
+            assert_eq!(std::fs::read(lf.join("files/pic1.png")).unwrap(), vec![7u8; 4000]);
+            assert_eq!(std::fs::read(lf.join(format!("pages/{id}.json"))).unwrap(), page);
+            assert!(names_in(&lf.join("trash/files")).is_empty() && names_in(&lf.join("trash/pages")).is_empty());
+            // (and again, for the second kind of check)
+            std::fs::rename(lf.join("files/pic1.png"), lf.join("trash/files/pic1.png")).unwrap();
+            std::fs::rename(lf.join(format!("pages/{id}.json")), lf.join(format!("trash/pages/{id}.json"))).unwrap();
+        }
+        // verify when the blob is in neither place still says so
+        std::fs::remove_file(lf.join("trash/files/pic1.png")).unwrap();
+        let rep = verify_on(&r, &s, &a, &notes, Check::default()).unwrap();
+        assert_eq!(rep.findings.iter().map(|f| f.problem.clone()).collect::<Vec<_>>(), vec![Problem::FileMissing("pic1.png".into())]);
+        for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_device_downloading_a_named_blob_that_sits_in_the_trash_gets_it_and_the_blob_goes_back() {
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        let manifest: RemoteManifest = serde_json::from_slice(&std::fs::read(lf.join("library.json")).unwrap()).unwrap();
+        let id = *manifest.page_hashes.keys().min().unwrap();
+        std::fs::create_dir_all(lf.join("trash/files")).unwrap();
+        std::fs::create_dir_all(lf.join("trash/pages")).unwrap();
+        std::fs::rename(lf.join("files/pic1.png"), lf.join("trash/files/pic1.png")).unwrap();
+        std::fs::rename(lf.join(format!("pages/{id}.json")), lf.join(format!("trash/pages/{id}.json"))).unwrap();
+        // a device joining: page and picture are downloaded
+        let fresh = tmp("fresh");
+        let joined = round(&s, &fresh, &sample(), Some(super::super::First::UseShared));
+        assert!(super::super::same(&joined, &notes));
+        assert_eq!(std::fs::read(fresh.join("files/pic1.png")).unwrap(), vec![7u8; 4000], "downloaded, not reported missing");
+        assert!(lf.join("files/pic1.png").exists() && lf.join(format!("pages/{id}.json")).exists(), "and moved back");
+        assert!(names_in(&lf.join("trash/files")).is_empty() && names_in(&lf.join("trash/pages")).is_empty());
+        for d in [shared, a, fresh] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_place_that_can_t_keep_a_trash_is_never_cleaned_up() {
+        /// Lists like a folder but has no trash.
+        struct NoTrash<'a>(&'a FolderRemote);
+        impl Remote for NoTrash<'_> {
+            fn get_named_root(&self, name: &str, known: Option<&str>) -> SResult<Got> {
+                self.0.get_named_root(name, known)
+            }
+            fn put_library(&self, b: &[u8], e: Option<&str>) -> SResult<Put> {
+                self.0.put_library(b, e)
+            }
+            fn get_page(&self, id: u64) -> SResult<Option<Vec<u8>>> {
+                self.0.get_page(id)
+            }
+            fn put_page(&self, id: u64, b: &[u8]) -> SResult<()> {
+                self.0.put_page(id, b)
+            }
+            fn delete_page(&self, id: u64) -> SResult<()> {
+                self.0.delete_page(id)
+            }
+            fn put_file(&self, n: &str, f: &Path) -> SResult<()> {
+                self.0.put_file(n, f)
+            }
+            fn remove_file(&self, n: &str) -> SResult<()> {
+                self.0.remove_file(n)
+            }
+            fn download_file(&self, n: &str, t: &Path) -> SResult<bool> {
+                self.0.download_file(n, t)
+            }
+            fn list(&self, a: Area) -> SResult<Option<super::super::remote::Listing>> {
+                self.0.list(a)
+            }
+        }
+        let (shared, a, s, notes) = synced_folder();
+        std::fs::write(shared.join("LeafNotes/files/orphan.png"), b"junk").unwrap();
+        let f = folder(&s);
+        let r = NoTrash(&f);
+        let t0 = 1_800_000_000;
+        gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap();
+        let rep = gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap();
+        assert!(rep.held_back.is_some() && rep.removed.is_empty() && rep.purged.is_empty(), "{rep:?}");
+        assert!(shared.join("LeafNotes/files/orphan.png").exists());
+        for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
     #[test]
     fn the_daily_clean_up_after_a_round_runs_once_a_day() {
         let (shared, a, s, notes) = synced_folder();
@@ -1058,10 +1537,77 @@ mod tests {
         gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap();
         let rep = gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap();
         assert_eq!(rep.removed, vec!["files/left.png".to_string()]);
+        // moved to the trash folder on the server, not deleted
+        {
+            let d = state.lock().unwrap();
+            assert!(d.files.keys().any(|k| k.ends_with("/LeafNotes/files/pic1.png")) && !d.files.keys().any(|k| k.ends_with("/LeafNotes/files/left.png")));
+            assert_eq!(d.files.iter().find(|(k, _)| k.ends_with("/LeafNotes/trash/files/left.png")).unwrap().1, &vec![1, 2, 3]);
+            assert_eq!(d.files.iter().find(|(k, _)| k.ends_with("/LeafNotes/files/pic1.png")).unwrap().1.len(), 300);
+        }
+        assert_eq!(r.list(Area::Files).unwrap().unwrap().len(), 1, "the trash is not part of the live listing");
+        assert_eq!(r.list_trash(Area::Files).unwrap().unwrap(), vec![("left.png".to_string(), Some(3))]);
+        // a later clean-up deletes it for good
+        let rep = gc_on(&r, &s, &a, &notes, None, t0 + 9 * DAY, GC_GRACE_SECS).unwrap();
+        assert_eq!(rep.purged, vec!["files/left.png".to_string()], "{rep:?}");
         let d = state.lock().unwrap();
-        assert!(d.files.keys().any(|k| k.ends_with("/files/pic1.png")) && !d.files.keys().any(|k| k.ends_with("/files/left.png")));
-        assert_eq!(d.files.iter().find(|(k, _)| k.ends_with("/files/pic1.png")).unwrap().1.len(), 300);
+        assert!(!d.files.keys().any(|k| k.contains("left.png")));
         drop(d);
+        let _ = std::fs::remove_dir_all(a);
+    }
+
+    #[test]
+    fn webdav_moves_to_the_trash_and_back_and_a_server_without_move_gets_copy_then_delete() {
+        let (state, s, _server) = dav_server(false);
+        let a = tmp("dav-trash");
+        let r = DavRemote::connect(&s, Journal::new(&a, s.target()), false).unwrap();
+        std::fs::write(a.join("x.png"), b"picture").unwrap();
+        r.put_file("x.png", &a.join("x.png")).unwrap();
+        r.put_page(5, b"{\"p\":5}").unwrap();
+        let path = |rel: &str| format!("/dav/LeafNotes/{rel}");
+        // with MOVE
+        r.trash_blob(Area::Files, "x.png").unwrap();
+        r.trash_blob(Area::Pages, "5.json").unwrap();
+        {
+            let d = state.lock().unwrap();
+            assert!(!d.files.contains_key(&path("files/x.png")) && !d.files.contains_key(&path("pages/5.json")));
+            assert_eq!(d.files[&path("trash/files/x.png")], b"picture");
+            assert_eq!(d.files[&path("trash/pages/5.json")], b"{\"p\":5}");
+        }
+        assert!(r.get_page(5).unwrap().is_none());
+        assert_eq!(r.fetch_page(5).unwrap().unwrap(), b"{\"p\":5}", "fetching a page that sits in the trash moves it back");
+        assert!(r.restore_blob(Area::Files, "x.png").unwrap());
+        assert!(!r.restore_blob(Area::Files, "x.png").unwrap(), "not in the trash any more");
+        {
+            let d = state.lock().unwrap();
+            assert_eq!(d.files[&path("files/x.png")], b"picture");
+            assert!(!d.files.keys().any(|k| k.contains("/trash/") && k.ends_with("x.png")));
+        }
+        // a copy uploaded anew while the old one sat in the trash: the live one stays, the trashed one goes
+        r.trash_blob(Area::Files, "x.png").unwrap();
+        std::fs::write(a.join("x.png"), b"new picture").unwrap();
+        r.put_file("x.png", &a.join("x.png")).unwrap();
+        assert!(r.restore_blob(Area::Files, "x.png").unwrap());
+        {
+            let d = state.lock().unwrap();
+            assert_eq!(d.files[&path("files/x.png")], b"new picture");
+            assert!(!d.files.contains_key(&path("trash/files/x.png")));
+        }
+        // a server without MOVE: copied up under the new name, and only then deleted
+        state.lock().unwrap().no_move = true;
+        let before = state.lock().unwrap().log.len();
+        r.trash_blob(Area::Files, "x.png").unwrap();
+        {
+            let d = state.lock().unwrap();
+            assert_eq!(d.files[&path("trash/files/x.png")], b"new picture");
+            assert!(!d.files.contains_key(&path("files/x.png")));
+            let log: Vec<&String> = d.log[before..].iter().filter(|l| l.contains("x.png")).collect();
+            let at = |m: &str| log.iter().position(|l| l.starts_with(m)).unwrap_or(usize::MAX);
+            assert!(at("GET") < at("PUT") && at("PUT") < at("DELETE"), "copy first, then delete: {log:?}");
+        }
+        assert!(r.restore_blob(Area::Files, "x.png").unwrap());
+        assert_eq!(state.lock().unwrap().files[&path("files/x.png")], b"new picture");
+        r.purge_blob(Area::Pages, "5.json").unwrap();
+        assert!(r.list_trash(Area::Pages).unwrap().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(a);
     }
 }

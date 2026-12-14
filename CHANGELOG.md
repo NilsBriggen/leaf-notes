@@ -2,6 +2,14 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## Unreleased
+
+**Clean-up of the shared copy: no more delete-versus-re-upload race**
+- A device that had been away for more than a week could upload an unused-looking attachment or page and write `library.json` naming it in the instant between the clean-up's last check of `library.json` and its delete. The blob was gone while `library.json` named it, later rounds never uploaded it again (the manifest said it was there) and other devices skipped it as missing.
+- The clean-up now deletes in two phases: due blobs are moved to `LeafNotes/trash/` (same relative path; copy then delete where a server has no move). Right after the moves it reads `library.json` again and puts back at once whatever it names. A later clean-up deletes a trashed blob for good only if it is still unused then; if it is used again it goes back.
+- Check, Verify & repair and every download move a named blob that is missing from its place but sits in the trash back, instead of reporting it missing. The trash is never counted as live or unused (not in the "unknown names are left alone" rule, not in the half-of-everything check). A place that can't keep a trash folder is not cleaned up.
+- `docs/recovery.md` §5 describes the trash phase.
+
 ## 0.7.0 — 2026-12-15
 
 Vector PDF export, a clean-up for the shared copy, and Verify & repair with a recovery runbook.

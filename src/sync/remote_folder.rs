@@ -1,6 +1,6 @@
 //! Shared folder remote (Dropbox, OneDrive, Syncthing…): plain files under `LeafNotes/`.
 use super::lease::{Lease, LeaseConfig, LeaseError};
-use super::remote::{hash, Area, Got, Listing, Put, Remote};
+use super::remote::{hash, Area, Got, Listing, Put, Remote, TRASH_DIR};
 use super::retry::{io_kind, io_retry, Backoff, ErrKind, SResult, SyncError};
 use super::settings::SyncSettings;
 use super::LIBRARY_FILE;
@@ -33,6 +33,35 @@ impl FolderRemote {
             .and_then(|_| std::fs::create_dir_all(d.join("pages")))
             .map_err(|e| SyncError::new(ErrKind::Setup, tf!("Can't write to {d}: {e}", d = d.display(), e = e)))?;
         Ok(Self { dir: d, device: device.to_string(), lease: LeaseConfig::normal(quick), backoff: Backoff::normal(quick) })
+    }
+
+    /// Where a blob is in its place, and in the trash.
+    fn blob_paths(&self, area: Area, name: &str) -> (PathBuf, PathBuf) {
+        (self.dir.join(area.dir()).join(name), self.dir.join(TRASH_DIR).join(area.dir()).join(name))
+    }
+
+    /// Move `from` to `to` (an existing `to` is replaced; a rename that isn't possible is a copy, then a delete).
+    fn relocate(&self, from: &Path, to: &Path) -> SResult<()> {
+        if !from.is_file() {
+            // nothing to move: an older copy at `to` is left as it is
+            return Ok(());
+        }
+        let moved = io_retry(&self.backoff, "move", || {
+            if let Some(d) = to.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            // a rename onto an existing file fails on some systems
+            let _ = std::fs::remove_file(to);
+            std::fs::rename(from, to).or_else(|_| copy_resumable(from, to).and_then(|_| std::fs::remove_file(from)))
+        });
+        match moved {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !from.exists() => Ok(()),
+            Err(e) => {
+                let m = tf!("Couldn't write the synced notes: {e}", e = e);
+                Err(err(e, m))
+            }
+        }
     }
 
     fn read(&self, path: &Path) -> SResult<Option<Vec<u8>>> {
@@ -209,12 +238,56 @@ impl Remote for FolderRemote {
         Ok(true)
     }
 
+    fn can_trash(&self) -> bool {
+        true
+    }
+
+    fn trash_blob(&self, area: Area, name: &str) -> SResult<()> {
+        let (live, trash) = self.blob_paths(area, name);
+        self.relocate(&live, &trash)
+    }
+
+    fn restore_blob(&self, area: Area, name: &str) -> SResult<bool> {
+        let (live, trash) = self.blob_paths(area, name);
+        if !trash.is_file() {
+            return Ok(false);
+        }
+        if live.is_file() {
+            // a copy is there again (a device uploaded it anew): that one stays, the trashed one goes
+            let _ = std::fs::remove_file(&trash);
+            return Ok(true);
+        }
+        self.relocate(&trash, &live)?;
+        Ok(live.is_file())
+    }
+
+    fn list_trash(&self, area: Area) -> SResult<Option<Listing>> {
+        self.list_dir(&self.dir.join(TRASH_DIR).join(area.dir()), true).map(Some)
+    }
+
+    fn purge_blob(&self, area: Area, name: &str) -> SResult<()> {
+        let (_, trash) = self.blob_paths(area, name);
+        let _ = std::fs::remove_file(trash);
+        Ok(())
+    }
+
     fn list(&self, area: Area) -> SResult<Option<Listing>> {
-        let dir = self.dir.join(area.dir());
-        let entries = io_retry(&self.backoff, "list", || std::fs::read_dir(&dir).and_then(|d| d.collect::<std::io::Result<Vec<_>>>())).map_err(|e| {
-            let m = tf!("Couldn't read the synced notes: {e}", e = e);
-            err(e, m)
-        })?;
+        self.list_dir(&self.dir.join(area.dir()), false).map(Some)
+    }
+}
+
+impl FolderRemote {
+    /// The files in `dir`, sorted. `may_be_missing`: no such folder is an empty one (the trash is made when first used).
+    fn list_dir(&self, dir: &Path, may_be_missing: bool) -> SResult<Listing> {
+        let read = io_retry(&self.backoff, "list", || std::fs::read_dir(dir).and_then(|d| d.collect::<std::io::Result<Vec<_>>>()));
+        let entries = match read {
+            Err(e) if may_be_missing && e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => {
+                let m = tf!("Couldn't read the synced notes: {e}", e = e);
+                return Err(err(e, m));
+            }
+            Ok(v) => v,
+        };
         let mut out = vec![];
         for e in entries {
             let Ok(m) = e.metadata() else { continue };
@@ -225,7 +298,7 @@ impl Remote for FolderRemote {
             }
         }
         out.sort();
-        Ok(Some(out))
+        Ok(out)
     }
 }
 

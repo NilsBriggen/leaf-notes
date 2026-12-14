@@ -12,6 +12,8 @@ pub(super) struct Req {
     pub method: String,
     /// The path, without the query.
     pub path: String,
+    /// The query string (after `?`), as sent.
+    pub query: String,
     /// Lower-case names.
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
@@ -87,8 +89,8 @@ fn read_request(c: &mut TcpStream) -> Option<Req> {
         body.extend_from_slice(&chunk[..n]);
     }
     body.truncate(len);
-    let path = target.split_once('?').map_or(target.clone(), |(p, _)| p.to_string());
-    Some(Req { method, path, headers, body })
+    let (path, query) = target.split_once('?').map_or((target.clone(), String::new()), |(p, q)| (p.to_string(), q.to_string()));
+    Some(Req { method, path, query, headers, body })
 }
 
 fn answer(c: &mut TcpStream, status: u16, headers: &[(String, String)], body: &[u8]) {

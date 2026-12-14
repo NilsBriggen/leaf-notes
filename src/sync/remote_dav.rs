@@ -8,7 +8,7 @@
 //!   the next round. Other servers get the file under a temporary name, moved into place once
 //!   complete, so no device ever downloads half a recording;
 //! - downloads are checked against the size the server announced.
-use super::remote::{agent, hash, save_download, Area, Got, Listing, Put, Remote};
+use super::remote::{agent, hash, save_download, Area, Got, Listing, Put, Remote, TRASH_DIR};
 use super::resume::{read_chunk, Chunking, Journal};
 use super::retry::{passing_status, passing_transport, retry_after, skew, with_backoff, Backoff, ErrKind, SResult, Step, SyncError};
 use super::settings::SyncSettings;
@@ -151,6 +151,50 @@ impl DavRemote {
             200..=299 | 301 | 405 => Ok(()),
             404 | 409 => Err(SyncError::new(ErrKind::Setup, crate::tr("The server address doesn't point to a folder on the server."))),
             _ => Err(SyncError::new(ErrKind::Setup, tf!("The sync server answered {s} when creating its folder.", s = s))),
+        }
+    }
+
+    /// `trash/`, `trash/pages/` and `trash/files/` (made when the trash is first used).
+    fn make_trash(&self) -> SResult<()> {
+        self.mkcol(&format!("{TRASH_DIR}/"))?;
+        self.mkcol(&format!("{TRASH_DIR}/pages/"))?;
+        self.mkcol(&format!("{TRASH_DIR}/files/"))
+    }
+
+    /// Move `from` to `to` (both relative to `LeafNotes/`; an existing `to` is replaced). A server
+    /// without MOVE gets a copy (down, then up under the new name), then the delete: the old
+    /// one is only deleted once the new one is there. `Ok(false)`: there is no `from`.
+    fn relocate(&self, from: &str, to: &str) -> SResult<bool> {
+        let dest = format!("{}{to}", self.dir);
+        let st = self.dav("MOVE", from, &[("destination", &dest), ("overwrite", "T")], Body::Empty)?.status().as_u16();
+        match st {
+            s if ok(s) => return Ok(true),
+            404 => return Ok(false),
+            s => crate::diag::event("move-unavailable", &format!("status={s}")),
+        }
+        let tmp = std::env::temp_dir().join(format!("leafnotes-move-{}.tmp", crate::model::new_id()));
+        let mut resp = self.dav("GET", from, &[], Body::Empty)?;
+        match resp.status().as_u16() {
+            404 => return Ok(false),
+            200 => {}
+            s => return Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when reading the notes.", s = s))),
+        }
+        let expect = header(&resp, "content-length").and_then(|v| v.trim().parse().ok());
+        let r = save_download(resp.body_mut().as_reader(), &tmp, expect, from).and_then(|_| {
+            let st = self.dav("PUT", to, &[], Body::File(&tmp))?.status().as_u16();
+            if ok(st) {
+                Ok(())
+            } else {
+                Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when saving the notes.", s = st)))
+            }
+        });
+        let _ = std::fs::remove_file(&tmp);
+        r?;
+        let st = self.dav("DELETE", from, &[], Body::Empty)?.status().as_u16();
+        if ok(st) || st == 404 {
+            Ok(true)
+        } else {
+            Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when saving the notes.", s = st)))
         }
     }
 
@@ -359,12 +403,54 @@ impl Remote for DavRemote {
         self.skew.get()
     }
 
+    fn can_trash(&self) -> bool {
+        true
+    }
+
+    fn trash_blob(&self, area: Area, name: &str) -> SResult<()> {
+        self.make_trash()?;
+        self.relocate(&format!("{}/{name}", area.dir()), &format!("{TRASH_DIR}/{}/{name}", area.dir())).map(|_| ())
+    }
+
+    fn restore_blob(&self, area: Area, name: &str) -> SResult<bool> {
+        let (live, trash) = (format!("{}/{name}", area.dir()), format!("{TRASH_DIR}/{}/{name}", area.dir()));
+        if !ok(self.dav("HEAD", &trash, &[], Body::Empty)?.status().as_u16()) {
+            return Ok(false);
+        }
+        // a copy is there again (a device uploaded it anew): that one stays, the trashed one goes
+        if ok(self.dav("HEAD", &live, &[], Body::Empty)?.status().as_u16()) {
+            let st = self.dav("DELETE", &trash, &[], Body::Empty)?.status().as_u16();
+            return if ok(st) || st == 404 {
+                Ok(true)
+            } else {
+                Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when saving the notes.", s = st)))
+            };
+        }
+        self.relocate(&trash, &live)
+    }
+
+    fn list_trash(&self, area: Area) -> SResult<Option<Listing>> {
+        self.list_path(&format!("{TRASH_DIR}/{}/", area.dir()), area.dir(), true)
+    }
+
+    fn purge_blob(&self, area: Area, name: &str) -> SResult<()> {
+        let _ = self.dav("DELETE", &format!("{TRASH_DIR}/{}/{name}", area.dir()), &[], Body::Empty);
+        Ok(())
+    }
+
     fn list(&self, area: Area) -> SResult<Option<Listing>> {
+        self.list_path(&format!("{}/", area.dir()), area.dir(), false)
+    }
+}
+
+impl DavRemote {
+    /// What is in the folder `path` (named `leaf`). `may_be_missing`: no such folder is an empty one.
+    fn list_path(&self, path: &str, leaf: &str, may_be_missing: bool) -> SResult<Option<Listing>> {
         let q = br#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"#;
-        let mut resp =
-            self.dav("PROPFIND", &format!("{}/", area.dir()), &[("depth", "1"), ("content-type", "application/xml; charset=utf-8")], Body::Bytes(q))?;
+        let mut resp = self.dav("PROPFIND", path, &[("depth", "1"), ("content-type", "application/xml; charset=utf-8")], Body::Bytes(q))?;
         match resp.status().as_u16() {
             207 => {}
+            404 if may_be_missing => return Ok(Some(vec![])),
             // a server without PROPFIND can't be listed: nothing gets cleaned up
             405 | 501 => return Ok(None),
             s => return Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when reading the notes.", s = s))),
@@ -373,7 +459,7 @@ impl Remote for DavRemote {
         let mut out: Vec<(String, Option<u64>)> = propfind_sizes(&String::from_utf8_lossy(&xml))
             .into_iter()
             .map(|(name, len)| (super::url::dec(&name), Some(len)))
-            .filter(|(name, _)| name != area.dir())
+            .filter(|(name, _)| name != leaf)
             .collect();
         out.sort();
         Ok(Some(out))
@@ -408,6 +494,8 @@ pub(super) mod tests {
         pub date: Option<String>,
         /// Refuse every request with 401.
         pub refuse: bool,
+        /// Answer MOVE (other than a chunked upload's assembly) with 501: a server without it.
+        pub no_move: bool,
     }
 
     fn etag(b: &[u8]) -> String {
@@ -466,6 +554,7 @@ pub(super) mod tests {
                 d.files.insert(path, r.body.clone());
                 Reply::with(201, extra, vec![])
             }
+            "HEAD" => Reply::with(if d.files.contains_key(&path) { 200 } else { 404 }, extra, vec![]),
             "GET" => match d.files.get(&path) {
                 Some(b) => {
                     let t = etag(b);
@@ -489,6 +578,7 @@ pub(super) mod tests {
                 xml += "</d:multistatus>";
                 Reply::with(207, extra, xml.into_bytes())
             }
+            "MOVE" if d.no_move && !path.ends_with(".file") => Reply::with(501, extra, vec![]),
             "MOVE" => {
                 let Some(dest) = dest else { return Reply::with(400, extra, vec![]) };
                 if let Some(dir) = path.strip_suffix(".file") {

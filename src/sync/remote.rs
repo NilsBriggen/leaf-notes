@@ -40,6 +40,10 @@ impl Area {
     }
 }
 
+/// The folder the clean-up moves unused blobs to before deleting them for good, next to `pages/`
+/// and `files/`: `trash/pages/{id}.json`, `trash/files/{name}`.
+pub(super) const TRASH_DIR: &str = "trash";
+
 /// What is in one of the folders: names, and their sizes when the provider says.
 pub(super) type Listing = Vec<(String, Option<u64>)>;
 
@@ -87,6 +91,52 @@ pub(super) trait Remote {
         Ok(None)
     }
 
+    /// This place can move blobs into its trash folder and back (see `trash_blob`). One that can't
+    /// is never cleaned up: nothing is deleted without a way back.
+    fn can_trash(&self) -> bool {
+        false
+    }
+
+    /// Move `pages/{name}` or `files/{name}` to `trash/<same relative path>` (an older copy there is
+    /// replaced). Where the provider has no move this is a copy followed by a delete, in that
+    /// order. A blob that isn't there is not an error.
+    fn trash_blob(&self, area: Area, name: &str) -> SResult<()> {
+        let _ = (area, name);
+        Err(SyncError::new(ErrKind::Setup, crate::tr("This place can't keep a trash folder, so nothing was removed.")))
+    }
+
+    /// Move a blob from the trash back to its place. `Ok(true)`: it is in its place now (moved back,
+    /// or a copy was already there again, in which case the trashed one is dropped);
+    /// `Ok(false)`: it isn't in the trash (or this place has none).
+    fn restore_blob(&self, area: Area, name: &str) -> SResult<bool> {
+        let _ = (area, name);
+        Ok(false)
+    }
+
+    /// What is in `trash/pages/` or `trash/files/`. `Ok(None)`: this place has no trash. Never
+    /// mixed up with `list`: the trash is not part of the live shared copy.
+    fn list_trash(&self, area: Area) -> SResult<Option<Listing>> {
+        let _ = area;
+        Ok(None)
+    }
+
+    /// Delete a blob from the trash for good.
+    fn purge_blob(&self, area: Area, name: &str) -> SResult<()> {
+        let _ = (area, name);
+        Ok(())
+    }
+
+    /// A page; one that is missing from `pages/` but sits in the trash is moved back first.
+    fn fetch_page(&self, id: u64) -> SResult<Option<Vec<u8>>> {
+        if let Some(b) = self.get_page(id)? {
+            return Ok(Some(b));
+        }
+        if self.restore_blob(Area::Pages, &format!("{id}.json"))? {
+            return self.get_page(id);
+        }
+        Ok(None)
+    }
+
     fn get_library(&self, known: Option<&str>) -> SResult<Got> {
         self.get_named_root(LIBRARY_FILE, known)
     }
@@ -109,7 +159,12 @@ pub(super) trait Remote {
             std::fs::create_dir_all(dir).map_err(|e| SyncError::new(super::retry::io_kind(&e), e.to_string()))?;
         }
         let tmp = PathBuf::from(format!("{}.part", to.display()));
-        let r = match self.download_file(name, &tmp) {
+        let mut got = self.download_file(name, &tmp);
+        // not in `files/` but in the trash (the clean-up moved it just as a device named it): back it goes
+        if matches!(got, Ok(false)) && safe_name(name) && self.restore_blob(Area::Files, name)? {
+            got = self.download_file(name, &tmp);
+        }
+        let r = match got {
             Ok(false) => Ok(false),
             Ok(true) => {
                 storage::set_private_perms(&tmp);

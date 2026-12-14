@@ -151,7 +151,7 @@ fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>
                         continue;
                     }
                 }
-                let bytes = remote.get_page(p.id)?.ok_or_else(|| SyncError::new(ErrKind::Other, damaged().msg))?;
+                let bytes = remote.fetch_page(p.id)?.ok_or_else(|| SyncError::new(ErrKind::Other, damaged().msg))?;
                 let loaded: Page = serde_json::from_slice(&bytes)
                     .map_err(|e| SyncError::new(ErrKind::Other, tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e)))?;
                 let real = hash(&bytes);

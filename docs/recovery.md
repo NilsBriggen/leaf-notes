@@ -16,7 +16,8 @@ below apart. Do this before changing anything.
 ## 1. Find out what is wrong: Check
 
 Press **Check**. It reads the shared `library.json`, every page it names and the list of attachments,
-and compares attachment sizes with this device's copies. It changes nothing. Possible results:
+and compares attachment sizes with this device's copies. It changes nothing, with one exception: a
+page or attachment that is named but sits in the clean-up's trash is moved back (§5). Possible results:
 
 | Result | What it means | Go to |
 | --- | --- | --- |
@@ -79,17 +80,45 @@ themselves since.
 ## 5. The clean-up
 
 Unused pages and attachments (from rounds that broke off before naming them, failed deletes, older
-versions) are removed by the clean-up, by itself once a day after a sync or with **Clean up**. It is
-built to be safe to ignore:
+versions) are cleaned up by themselves once a day after a sync, or with **Clean up**. It is built to
+be safe to ignore, and it works in **two phases** so that a blob is never deleted in the same moment a
+device starts using it again:
 
-- it only removes what it saw unused in two clean-ups **at least a week apart**, so a device that
-  uploaded something and went offline before naming it has a week to come back (and even after that
-  its next sync simply uploads again whatever is missing);
-- it removes nothing when the shared copy has a missing or unreadable page, a damaged `library.json`,
-  a locked section from an older version (before per-file lists), or when another device synced in between;
-- it never removes more than half of everything at once. If you see "More than half of the shared
-  copy looks unused", something is off (settings pointing at an old or wrong folder, a provider that
-  lost `library.json`'s contents): run **Check**, compare with §1, and don't delete anything by hand.
+1. **Into the trash.** A blob that nothing refers to, seen unused in two clean-ups **at least a week
+   apart**, is *moved* to `LeafNotes/trash/` under the same relative path (`trash/files/NAME`,
+   `trash/pages/ID.json`; on a server without move it is copied there, and only then deleted from its
+   place). Nothing is deleted yet. A device that was away for weeks and names such a blob right then
+   (it uploads it, then writes `library.json`) does not lose it: right after the moves the clean-up
+   reads `library.json` again and puts back at once whatever it names now.
+2. **For good.** A *later* clean-up deletes a trashed blob only if it is still unused by what
+   `library.json`, this device's notes and this device's last synced state name at that moment. If
+   something refers to it again it is moved back to its place instead.
+
+Whenever a page or attachment that `library.json` names is missing from its place but sits in the
+trash, **Check**, **Verify & repair** and every sync round's download move it back by themselves and
+carry on as if it had never moved. It is not reported as missing (the sync report's `verify` line says how
+many it put back: `restored=N`).
+
+Other rules, unchanged:
+
+- a device that uploaded something and went offline before naming it has a week to come back (and
+  even after that its next sync simply uploads again whatever is missing);
+- the clean-up removes nothing when the shared copy has a missing or unreadable page, a damaged
+  `library.json`, a locked section from an older version (before per-file lists), or when another
+  device synced in between;
+- it never moves more than half of everything at once. If you see "More than half of the shared copy
+  looks unused", something is off (settings pointing at an old or wrong folder, a provider that lost
+  `library.json`'s contents): run **Check**, compare with §1, and don't delete anything by hand;
+- the `trash/` folder is not part of the shared copy as far as the clean-up and **Check** go: its
+  contents are never counted as unused or as live, and names this app never writes are left alone
+  there too;
+- a place that can't keep a trash folder is never cleaned up ("This place can't keep a trash folder,
+  so nothing was removed").
+
+If you ever need something back by hand (for example after deleting from the app's side by mistake):
+copy it from `LeafNotes/trash/files/` or `LeafNotes/trash/pages/` into the folder of the same name
+beside it, then run **Check**. The trash is emptied only by the second phase above; emptying it by
+hand is safe once no device is behind on syncing.
 
 Removing files by hand from `LeafNotes/files` or `LeafNotes/pages` is never needed. If you did, run
 **Verify & repair** on each device.
@@ -113,9 +142,9 @@ If none of this helps, open an issue with the exported sync report attached:
 In the app's data folder (Settings ▸ Your data shows how much is stored there):
 
 - `sync-base.json` — the last state this device and the shared copy agreed on (used to merge).
-- `sync-gc.json` — when the clean-up first saw each unused blob in the shared copy.
+- `sync-gc.json` — when the clean-up first saw each unused blob in the shared copy, and which blobs it moved to the trash and when.
 - `sync-health.json`, `logs/sync.log` — what the Sync health panel and the report show.
 - `sync-uploads.json` — big uploads that stopped part way and will resume.
 
 Deleting `sync-base.json` is safe but makes the next round merge everything again (possibly with
-conflict copies). Deleting `sync-gc.json` only restarts the clean-up's week.
+conflict copies). Deleting `sync-gc.json` only restarts the clean-up's week (and the trash's wait for the final delete).
