@@ -5,9 +5,10 @@
 //!
 //! Keys and plaintext buffers are zeroized on drop.
 use crate::model::{Lock, Page};
+use aes_gcm::aead::{AeadInOut, KeyInit};
+use aes_gcm::Aes256Gcm;
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine;
-use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use std::num::NonZeroU32;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -82,6 +83,16 @@ impl std::fmt::Debug for Key {
     }
 }
 
+/// Length of the AES-GCM tag, appended to the ciphertext.
+pub(crate) const TAG_LEN: usize = 16;
+
+/// AES-256-GCM under `key`. The cipher holds the AES round keys and the GHASH key: both are scrubbed
+/// when it is dropped (RustCrypto's `zeroize` feature; `ring`'s `LessSafeKey` left them in memory), so
+/// let it go out of scope as soon as the work is done.
+pub(crate) fn cipher(key: &Key) -> Aes256Gcm {
+    Aes256Gcm::new(key.as_bytes().into())
+}
+
 fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::STANDARD
 }
@@ -149,7 +160,7 @@ fn plain_json(pages: &[Page]) -> Result<Zeroizing<Vec<u8>>, String> {
     }
     let mut n = Count(0);
     serde_json::to_writer(&mut n, pages).map_err(|e| e.to_string())?;
-    let mut out = Zeroizing::new(Vec::with_capacity(n.0 + AES_256_GCM.tag_len()));
+    let mut out = Zeroizing::new(Vec::with_capacity(n.0 + TAG_LEN));
     serde_json::to_writer(&mut *out, pages).map_err(|e| e.to_string())?;
     Ok(out)
 }
@@ -158,9 +169,8 @@ fn plain_json(pages: &[Page]) -> Result<Zeroizing<Vec<u8>>, String> {
 pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lock, String> {
     let mut data = plain_json(pages)?;
     let nonce = random::<12>()?;
-    let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
     let aad = aad_v1(section_id, salt, V_ARGON2);
-    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&aad), &mut *data).map_err(|_| "encryption failed".to_string())?;
+    cipher(key).encrypt_in_place((&nonce).into(), &aad, &mut *data).map_err(|_| "encryption failed".to_string())?;
     Ok(Lock { v: V_ARGON2, salt: salt.to_string(), nonce: b64().encode(nonce), data: b64().encode(&*data) })
 }
 
@@ -169,8 +179,7 @@ pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lo
 pub fn seal_v0_for_test(key: &Key, salt: &str, pages: &[Page]) -> Result<Lock, String> {
     let mut data = plain_json(pages)?;
     let nonce = random::<12>()?;
-    let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
-    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut *data).map_err(|_| "encryption failed".to_string())?;
+    cipher(key).encrypt_in_place((&nonce).into(), &[], &mut *data).map_err(|_| "encryption failed".to_string())?;
     Ok(Lock { v: V_PBKDF2, salt: salt.to_string(), nonce: b64().encode(nonce), data: b64().encode(&*data) })
 }
 
@@ -181,11 +190,11 @@ pub fn open(key: &Key, section_id: u64, lock: &Lock) -> Result<Vec<Page>, String
     }
     let nonce: [u8; 12] = b64().decode(&lock.nonce).ok().and_then(|n| n.try_into().ok()).ok_or("damaged lock")?;
     let mut data = Zeroizing::new(b64().decode(&lock.data).map_err(|_| "damaged lock")?);
-    let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key")?);
     let aad_buf = if lock.v == V_ARGON2 { aad_v1(section_id, &lock.salt, lock.v) } else { Vec::new() };
-    let plain = k.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(&aad_buf[..]), &mut data).map_err(|_| "wrong password".to_string())?;
+    // in place; on success the tag is cut off, on failure `data` (scrubbed on drop) is thrown away
+    cipher(key).decrypt_in_place((&nonce).into(), &aad_buf, &mut *data).map_err(|_| "wrong password".to_string())?;
     // Authenticated but not pages: say "damaged", never echo serde's message (it can quote the plaintext).
-    serde_json::from_slice(plain).map_err(|_| "damaged lock".to_string())
+    serde_json::from_slice(&data).map_err(|_| "damaged lock".to_string())
 }
 
 #[cfg(test)]
@@ -454,9 +463,8 @@ mod tests {
         let (k, lock) = v1_fixture();
         let nonce = random::<12>().unwrap();
         let mut body = format!("{{\"not pages\": \"{SECRET}\"}}").into_bytes();
-        let lk = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, k.as_bytes()).unwrap());
         let aad = aad_v1(SID, &lock.salt, V_ARGON2);
-        lk.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&aad), &mut body).unwrap();
+        cipher(&k).encrypt_in_place((&nonce).into(), &aad, &mut body).unwrap();
         let l = Lock { nonce: b64().encode(nonce), data: b64().encode(&body), ..lock };
         assert_eq!(open(&k, SID, &l).err().unwrap(), "damaged lock");
     }
@@ -524,10 +532,10 @@ mod tests {
         let got = plain_json(&pages).unwrap();
         assert_eq!(&got[..], &want[..]);
         // the capacity it was created with, untouched: room for the JSON and the tag, nothing more
-        assert_eq!(got.capacity(), want.len() + AES_256_GCM.tag_len(), "the buffer grew (a plain copy was freed unscrubbed)");
+        assert_eq!(got.capacity(), want.len() + TAG_LEN, "the buffer grew (a plain copy was freed unscrubbed)");
         // and sealing appends the tag without growing it either
         let (k, _) = v1_fixture();
         let lock = seal(&k, SID, &new_salt().unwrap(), &pages).unwrap();
-        assert_eq!(raw(&lock.data).len(), want.len() + AES_256_GCM.tag_len());
+        assert_eq!(raw(&lock.data).len(), want.len() + TAG_LEN);
     }
 }

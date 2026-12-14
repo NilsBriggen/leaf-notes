@@ -18,13 +18,17 @@
 //! stay unique per key, a PDF and its printed pages (`123-page2.png`) keep their shared stem, and taking a
 //! lock off a section turns the names back into the plain ones.
 use crate::model::{collect_page_files, new_id, Kind, Page};
+use crate::vault::cipher;
 use crate::vault::Key;
-use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use aes_gcm::aead::AeadInOut;
+use aes_gcm::Aes256Gcm;
+use hkdf::Hkdf;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const MAGIC: &[u8; 5] = b"LNENC";
 const VERSION: u8 = 1;
@@ -38,20 +42,24 @@ pub type KeyId = [u8; 8];
 
 /// The file key of a locked section: derived from its section key and salt.
 pub fn file_key(section_key: &Key, lock_salt: &str) -> Key {
-    let salt = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"leafnotes-attachments-v1");
-    let prk = salt.extract(section_key.as_bytes());
+    let (mut prk, hkdf) = Hkdf::<Sha256>::extract(Some(b"leafnotes-attachments-v1"), section_key.as_bytes());
+    // `extract` hands the pseudorandom key out as well: scrub our copy. The `Hkdf` is the keyed HMAC state,
+    // scrubbed when it drops at the end of this function (sha2's `zeroize` feature, see Cargo.toml).
+    prk.as_mut_slice().zeroize();
     let info = [b"file-key".as_slice(), lock_salt.as_bytes()];
     // derived straight into the key's own (scrubbed) buffer: no copy of it left on the stack
-    Key::derive_with(|k| prk.expand(&info, ring::hkdf::HKDF_SHA256).and_then(|okm| okm.fill(k))).expect("HKDF-SHA256 gives 32 bytes")
+    Key::derive_with(|k| hkdf.expand_multi_info(&info, k)).expect("HKDF-SHA256 gives 32 bytes")
 }
 
 pub fn key_id(k: &Key) -> KeyId {
-    let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
-    ctx.update(b"leafnotes-attachment-key-id\0");
-    ctx.update(k.as_bytes());
-    let d = ctx.finish();
+    // the hasher has seen the key: it is scrubbed when dropped (sha2's `zeroize` feature)
+    let mut h = Sha256::new();
+    h.update(b"leafnotes-attachment-key-id\0");
+    h.update(k.as_bytes());
+    let mut d = h.finalize();
     let mut id = [0u8; 8];
-    id.copy_from_slice(&d.as_ref()[..8]);
+    id.copy_from_slice(&d[..8]);
+    d.as_mut_slice().zeroize();
     id
 }
 
@@ -82,16 +90,12 @@ fn lookup(id: &KeyId) -> Option<Key> {
     RING.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(_, i, _)| i == id).map(|(.., k)| k.clone())
 }
 
-fn aead(k: &Key) -> io::Result<LessSafeKey> {
-    UnboundKey::new(&AES_256_GCM, k.as_bytes()).map(LessSafeKey::new).map_err(|_| io::Error::other("bad key"))
-}
-
-fn nonce(prefix: &[u8; 8], i: u64) -> io::Result<Nonce> {
+fn nonce(prefix: &[u8; 8], i: u64) -> io::Result<[u8; 12]> {
     let i = u32::try_from(i).map_err(|_| io::Error::other("attachment too large"))?;
     let mut n = [0u8; 12];
     n[..8].copy_from_slice(prefix);
     n[8..].copy_from_slice(&i.to_be_bytes());
-    Ok(Nonce::assume_unique_for_key(n))
+    Ok(n)
 }
 
 fn aad(header: &[u8; HEADER], i: u64, last: bool) -> Vec<u8> {
@@ -111,7 +115,7 @@ fn chunks(len: u64, chunk: u64) -> u64 {
 /// Decrypting reader with random access: holds one decrypted chunk (scrubbed when dropped).
 pub struct SealedReader<R> {
     inner: R,
-    key: LessSafeKey,
+    key: Aes256Gcm,
     header: [u8; HEADER],
     prefix: [u8; 8],
     chunk: u64,
@@ -138,7 +142,7 @@ impl<R: Read + Seek> SealedReader<R> {
         if inner.seek(SeekFrom::End(0))? != want {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "damaged attachment (wrong length)"));
         }
-        Ok(Self { inner, key: aead(&key)?, header, prefix, chunk, len, pos: 0, buf: Zeroizing::new(Vec::new()), loaded: None })
+        Ok(Self { inner, key: cipher(&key), header, prefix, chunk, len, pos: 0, buf: Zeroizing::new(Vec::new()), loaded: None })
     }
 
     /// Length of the plain contents.
@@ -159,12 +163,11 @@ impl<R: Read + Seek> SealedReader<R> {
         self.inner.seek(SeekFrom::Start(HEADER as u64 + i * (self.chunk + TAG as u64)))?;
         self.inner.read_exact(&mut self.buf)?;
         let aad = aad(&self.header, i, i + 1 == n);
-        let out = self
-            .key
-            .open_in_place(nonce(&self.prefix, i)?, Aad::from(&aad[..]), &mut self.buf[..])
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the encrypted attachment is damaged or was changed"))?
-            .len();
-        self.buf.truncate(out);
+        // in place: the tag is cut off on success; on failure `loaded` stays `None` and the buffer (scrubbed on drop) is reused
+        let nonce = nonce(&self.prefix, i)?;
+        self.key
+            .decrypt_in_place((&nonce).into(), &aad, &mut *self.buf)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the encrypted attachment is damaged or was changed"))?;
         self.loaded = Some(i);
         Ok(())
     }
@@ -326,7 +329,7 @@ fn seal_into<R: Read>(mut input: R, len: u64, dst: &Path, key: &Key) -> io::Resu
     header[14..22].copy_from_slice(&prefix);
     header[22..26].copy_from_slice(&CHUNK.to_le_bytes());
     header[26..34].copy_from_slice(&len.to_le_bytes());
-    let k = aead(key)?;
+    let k = cipher(key);
     let tmp = temp_beside(dst);
     let written = (|| {
         let mut out = io::BufWriter::new(private_file(&tmp)?);
@@ -339,7 +342,7 @@ fn seal_into<R: Read>(mut input: R, len: u64, dst: &Path, key: &Key) -> io::Resu
             buf.resize(plain, 0);
             input.read_exact(&mut buf)?;
             let aad = aad(&header, i, i + 1 == n);
-            k.seal_in_place_append_tag(nonce(&prefix, i)?, Aad::from(&aad[..]), &mut *buf).map_err(|_| io::Error::other("encryption failed"))?;
+            k.encrypt_in_place((&nonce(&prefix, i)?).into(), &aad, &mut *buf).map_err(|_| io::Error::other("encryption failed"))?;
             out.write_all(&buf)?;
         }
         out.into_inner().map_err(|e| e.into_error())?.sync_all()

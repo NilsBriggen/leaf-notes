@@ -31,6 +31,8 @@ mod ime;
 // window insets and the soft keyboard as Android reports them, and when to show/hide it: the JNI glue is Android-only, the logic is tested everywhere
 #[cfg(test)]
 mod backup_tests;
+#[cfg(test)]
+mod crypto_kat_tests;
 pub mod headless;
 pub mod i18n;
 mod i18n_table;

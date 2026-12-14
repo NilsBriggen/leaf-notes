@@ -16,6 +16,7 @@ line (dd8241f).
 | F4 | `seal` serialized pages with `serde_json::to_vec`, whose buffer grows by doubling: each grow frees an unscrubbed partial copy of the plain text. | Medium | Exact size measured first; written into a `Zeroizing` buffer with room for the tag, never reallocated. | `vault::tests::page_json_is_built_without_reallocating` |
 | F5 | `attach::read` returned the decrypted bytes of a whole attachment in a plain `Vec`. | Low | Returns `Zeroizing<Vec<u8>>`, allocated at its final size. | existing attach/locks/sync tests (type change) |
 | F6 | Sync log redaction missed: later pairs of a bare query/form string (`grant_type=…&refresh_token=…&client_secret=…`), secrets written with a space (`token: x`, `password = x`), text in backticks (serde's quoting of data it couldn't parse). | Medium (secrets in an exportable log) | Each `&`/`;` pair is checked; a sensitive `key:`/`key=` word redacts the next word; backticks are treated as quotes; the Basic-auth form of the WebDAV sign-in is scrubbed too. | `diag::tests::redacts_form_strings_spaced_pairs_backticks_and_basic_credentials` |
+| F7 | `ring`'s `LessSafeKey` (every seal/open of a lock and of an attachment chunk), its HKDF `Prk` (the file key) and its SHA-256 context (the key id) kept the expanded key material (AES round keys, GHASH key, keyed HMAC state, a hash state that had absorbed the key) and never scrubbed it when dropped. | Medium (key material in freed memory) | RustCrypto `aes-gcm` 0.11 (`zeroize`), `hkdf` 0.13 and `sha2` 0.11 (`zeroize`, which is what scrubs the HMAC and hash state under `hkdf`). On-disk formats unchanged byte for byte. The cipher is built per operation (`vault::cipher`) and dropped right after, except inside a `SealedReader`, which holds it for the life of the reader. | `crypto_kat_tests` (published GCM vector, RFC 5869 vector, frozen locks/files written by the `ring` build, `ring` as a live reference for locks, `LNENC` files up to 3+ chunks, file keys and key ids, and drop-then-read-the-memory tests for the cipher, HKDF and SHA-256 state), `migration_tests` (0.4.1 and 0.5.0 fixtures, unchanged) |
 
 Also fixed in passing: the release job downloaded every CI artifact into the release, including the
 `layout-shots` PNGs; it now takes `LeafNotes-*` only.
@@ -37,9 +38,18 @@ Also fixed in passing: the release job downloaded every CI artifact into the rel
 
 ## Not fixed (residual risk, follow-ups)
 
-- `ring`'s `LessSafeKey` and HKDF `Prk` keep the expanded key (AES round keys / HMAC state) without scrubbing
-  it when dropped. The fix is a different AEAD/HKDF implementation (RustCrypto `aes-gcm`/`hkdf` with their
-  `zeroize` features); that is a crypto swap and gets its own card and review.
+- Best effort, not a guarantee: the RustCrypto crates scrub the state they own when it drops (checked by
+  `crypto_kat_tests`), but not the stack temporaries inside them: `hmac` XORs the PRK into a stack block when
+  it keys itself, `Hkdf::extract` returns the PRK by value (we scrub our copy), and AES key expansion may leave
+  copies on the stack (not inspected). Those are overwritten by later calls but not wiped. Closing them needs an
+  upstream change or our own primitives, which is not worth the risk. `ring` is still used for the legacy
+  v0 PBKDF2 (it derives the key from the password; its internal state was not inspected) and by TLS
+  (ureq/rustls); neither sees a section key after derivation.
+- Found while writing the swap tests, not changed (it would alter behaviour, not just the implementation):
+  an `LNENC` file of length 0 is never authenticated, because a reader that has nothing to read never opens
+  the one empty chunk, so its header and tag can be replaced undetected. The length check (file size must
+  match the header) still stops anyone turning a non-empty file into an empty one by editing the length
+  field alone; replacing the whole file by a header-only one is the same as deleting it.
 - While a locked section is open its pages are ordinary `String`s (undo stack, layout caches, textures,
   decoded pictures and PDFs) and are not scrubbed on relock beyond dropping them. Inherent to an editor;
   the derived caches are already cleared on every lock change.
