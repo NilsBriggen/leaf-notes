@@ -8,7 +8,7 @@
 //!   the next round. Other servers get the file under a temporary name, moved into place once
 //!   complete, so no device ever downloads half a recording;
 //! - downloads are checked against the size the server announced.
-use super::remote::{agent, hash, save_download, Got, Put, Remote};
+use super::remote::{agent, hash, save_download, Area, Got, Listing, Put, Remote};
 use super::resume::{read_chunk, Chunking, Journal};
 use super::retry::{passing_status, passing_transport, retry_after, skew, with_backoff, Backoff, ErrKind, SResult, Step, SyncError};
 use super::settings::SyncSettings;
@@ -357,6 +357,26 @@ impl Remote for DavRemote {
 
     fn clock_skew(&self) -> Option<i64> {
         self.skew.get()
+    }
+
+    fn list(&self, area: Area) -> SResult<Option<Listing>> {
+        let q = br#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"#;
+        let mut resp =
+            self.dav("PROPFIND", &format!("{}/", area.dir()), &[("depth", "1"), ("content-type", "application/xml; charset=utf-8")], Body::Bytes(q))?;
+        match resp.status().as_u16() {
+            207 => {}
+            // a server without PROPFIND can't be listed: nothing gets cleaned up
+            405 | 501 => return Ok(None),
+            s => return Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when reading the notes.", s = s))),
+        }
+        let xml = read_body(&mut resp, 1 << 28)?;
+        let mut out: Vec<(String, Option<u64>)> = propfind_sizes(&String::from_utf8_lossy(&xml))
+            .into_iter()
+            .map(|(name, len)| (super::url::dec(&name), Some(len)))
+            .filter(|(name, _)| name != area.dir())
+            .collect();
+        out.sort();
+        Ok(Some(out))
     }
 }
 

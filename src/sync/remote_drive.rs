@@ -8,7 +8,7 @@
 //!   kept in the upload journal, so an upload that broke off asks Drive how much arrived and sends
 //!   only the rest, in this round or a later one (sessions last a week; an expired one starts over).
 use super::oauth::google_access;
-use super::remote::{agent_with, offline_hint, save_download, Got, Put, Remote};
+use super::remote::{agent_with, offline_hint, save_download, Area, Got, Listing, Put, Remote};
 use super::resume::{read_chunk, Chunking, Journal};
 use super::retry::{passing_status, passing_transport, retry_after, skew, with_backoff, Backoff, ErrKind, SResult, Step, SyncError};
 use super::settings::SyncSettings;
@@ -446,6 +446,43 @@ impl Remote for DriveRemote {
 
     fn clock_skew(&self) -> Option<i64> {
         self.skew.get()
+    }
+
+    /// A fresh listing (the round's cache is replaced by it). Where Drive holds two files of the
+    /// same name, only the oldest is named: that is the one every device reads and deletes.
+    fn list(&self, area: Area) -> SResult<Option<Listing>> {
+        let parent = match area {
+            Area::Pages => &self.pages,
+            Area::Files => &self.files,
+        };
+        let q = format!("'{parent}' in parents and trashed=false");
+        let mut map: HashMap<String, (String, String)> = HashMap::new();
+        let mut out: Vec<(String, Option<u64>)> = vec![];
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut url =
+                format!("{}/files?q={}&orderBy=createdTime&fields=nextPageToken,files(id,name,version,size)&pageSize=1000&spaces=drive", self.api, enc(&q));
+            if let Some(tok) = &page_token {
+                url.push_str("&pageToken=");
+                url.push_str(&enc(tok));
+            }
+            let v = self.json("GET", &url, None)?;
+            for f in v["files"].as_array().into_iter().flatten() {
+                let (Some(name), Some(id)) = (f["name"].as_str(), f["id"].as_str()) else { continue };
+                if map.contains_key(name) {
+                    continue;
+                }
+                map.insert(name.to_string(), (id.to_string(), f["version"].as_str().unwrap_or("").to_string()));
+                out.push((name.to_string(), f["size"].as_str().and_then(|s| s.parse().ok())));
+            }
+            page_token = v["nextPageToken"].as_str().map(String::from).filter(|s| !s.is_empty());
+            if page_token.is_none() {
+                break;
+            }
+        }
+        self.listing.borrow_mut().insert(parent.to_string(), map);
+        out.sort();
+        Ok(Some(out))
     }
 }
 

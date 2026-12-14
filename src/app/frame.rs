@@ -529,6 +529,7 @@ impl eframe::App for NotesApp {
             Some(canvas::PageAction::Nav(back)) => self.go_back(back),
             Some(canvas::PageAction::Study) => self.start_deck(),
             Some(canvas::PageAction::Pdf(whole)) => self.export_pdf(whole),
+            Some(canvas::PageAction::PdfPicture) => self.export_pdf_picture(),
             Some(canvas::PageAction::ToggleFav) => {
                 let id = self.page().id;
                 if fav {

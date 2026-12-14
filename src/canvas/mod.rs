@@ -30,6 +30,8 @@ pub(crate) enum PageAction {
     ToggleFav,
     Study,
     Pdf(bool),
+    /// The page as a picture on A4 pages (screen capture).
+    PdfPicture,
     Retitled(String),
 }
 
@@ -99,12 +101,17 @@ pub(crate) fn page_menu(ui: &mut egui::Ui, page: &Page, st: &mut St, linked_from
             action = Some(PageAction::Pdf(false));
             ui.close();
         }
-        if ui.button(tr("⇩  Export whole page as PDF…")).clicked() {
+        if ui.button(tr("⇩  Export whole page as PDF…")).tip("Crisp vector ink and real text, with the imported PDF pages' own text kept").clicked() {
             action = Some(PageAction::Pdf(true));
             ui.close();
         }
-    } else if ui.button(tr("⇩  Export as PDF…")).tip("Just the part of the page you wrote on, with the title, on A4 pages").clicked() {
+    } else if ui.button(tr("⇩  Export as PDF…")).tip("Crisp vector ink and real text, with the title, on A4 pages").clicked() {
         action = Some(PageAction::Pdf(true));
+        ui.close();
+    }
+    if ui.button(tr("⇩  Export as picture (PDF)…")).tip("A picture of the page as it looks on screen, on A4 pages (keeps maths and every alphabet)").clicked()
+    {
+        action = Some(PageAction::PdfPicture);
         ui.close();
     }
     if ui.button(tr("⇪  Export as Markdown…")).clicked() {

@@ -14,10 +14,15 @@
 //! Hardening (0.6.0): failures carry a kind and passing ones are retried with backoff (retry.rs),
 //! big attachments go up in chunks that resume (resume.rs), the Sync health panel reads what each
 //! round records (health.rs), and faults.rs breaks every call of a round in every way it can fail.
+//!
+//! Upkeep (0.7.0): a clean-up removes pages and files nothing refers to after a week's grace, and
+//! Verify & repair checks every blob the shared copy names and puts back what it can (maint.rs;
+//! the runbook is docs/recovery.md).
 
 #[cfg(test)]
 mod faults;
 mod health;
+mod maint;
 mod merge;
 #[cfg(test)]
 mod mock_http;
@@ -40,6 +45,7 @@ mod lease;
 pub(crate) use lease::device_id;
 
 pub use health::{load as health, summary as health_summary, Health};
+pub use maint::{clean_up, finding_text, verify, verify_summary, Check, Finding, Fix, GcReport, Problem, VerifyReport, GC_GRACE_SECS};
 pub(crate) use merge::dedupe;
 pub use merge::merge;
 pub use oauth::{google_finish, google_ready, google_revoke, google_start, SignIn};

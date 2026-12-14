@@ -16,6 +16,8 @@ pub(crate) struct HealthAsk {
     pub clear: bool,
     /// Compare a page with the copy the other device kept: (this device's, the other device's).
     pub compare: Option<(u64, u64)>,
+    /// Upkeep of the shared copy.
+    pub maint: Option<MaintAsk>,
 }
 
 /// `12 KB`, `3.4 MB`.
@@ -45,7 +47,64 @@ fn provider(v: sync::Via) -> &'static str {
     }
 }
 
+/// One line about a clean-up.
+fn gc_summary(g: &sync::GcReport) -> String {
+    match &g.held_back {
+        Some(why) => tf!("Clean-up: nothing removed. {why}", why = why),
+        None if g.unused == 0 => tr("Clean-up: nothing unused in the shared copy.").to_string(),
+        None => tf!("Clean-up: {removed} unused item(s) removed; {waiting} wait out their week first.", removed = g.removed.len(), waiting = g.waiting),
+    }
+}
+
 impl NotesApp {
+    /// Start Verify & repair or the clean-up off the window's thread (not while a round runs; no
+    /// round starts until it is done).
+    pub(crate) fn start_maint(&mut self, m: MaintAsk) {
+        let st = &self.st.sync_st;
+        if st.maint_rx.is_some() || st.rx.is_some() || !self.st.persist || !st.settings.on() {
+            return;
+        }
+        let (s, home, local) = (st.settings.clone(), data_dir(), self.sealed().unwrap_or_else(|| self.store.clone()));
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let done = match m {
+                MaintAsk::CleanUp => MaintDone::CleanUp(sync::clean_up(&s, &home, &local)),
+                MaintAsk::Check => MaintDone::Verify(sync::verify(&s, &home, &local, sync::Check::default())),
+                MaintAsk::Repair => MaintDone::Verify(sync::verify(&s, &home, &local, sync::Check { repair: true, deep: true, rebuild: false })),
+                MaintAsk::Rebuild => MaintDone::Verify(sync::verify(&s, &home, &local, sync::Check { repair: true, deep: false, rebuild: true })),
+            };
+            let _ = tx.send(done);
+        });
+        self.st.sync_st.maint_rx = Some(rx);
+        self.st.sync_st.maint = None;
+    }
+
+    /// Take the upkeep's result when it is there.
+    pub(crate) fn poll_maint(&mut self) {
+        let Some(rx) = &self.st.sync_st.maint_rx else { return };
+        let done = match rx.try_recv() {
+            Ok(d) => d,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(_) => MaintDone::Verify(Err(sync::SyncError::new(sync::ErrKind::Other, tr("Sync stopped unexpectedly — trying again shortly.")))),
+        };
+        self.st.sync_st.maint_rx = None;
+        let say = match &done {
+            MaintDone::Verify(Ok(r)) => {
+                if r.fixed() > 0 {
+                    // what was put back goes round to the other devices
+                    self.st.sync_st.pending = true;
+                }
+                sync::verify_summary(r)
+            }
+            MaintDone::Verify(Err(e)) => tf!("⚠ The check of the shared copy failed: {e}", e = e),
+            MaintDone::CleanUp(Ok(g)) => gc_summary(g),
+            MaintDone::CleanUp(Err(e)) => tf!("⚠ The clean-up of the shared copy failed: {e}", e = e),
+        };
+        self.st.say(say);
+        self.st.sync_st.maint = Some(done);
+        self.st.sync_st.health = None;
+    }
+
     /// Work the figures out again when they are a few seconds old (and no round is running).
     fn refresh_health(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.st.sync_st.health_rx {
@@ -229,6 +288,92 @@ impl NotesApp {
                     );
                 }
             }
+
+            // upkeep of the shared copy: Verify & repair, the clean-up
+            ui.separator();
+            ui.label(RichText::new(tr("Shared copy upkeep")).strong());
+            let busy = st.maint_rx.is_some() || st.rx.is_some();
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(!busy && st.settings.on(), |ui| {
+                    if ui.button(tr("Check")).on_hover_text(tr("Is everything the shared copy names there and readable? Changes nothing.")).clicked() {
+                        ask.maint = Some(MaintAsk::Check);
+                    }
+                    if ui
+                        .button(tr("Verify & repair"))
+                        .on_hover_text(tr("Downloads every attachment to compare it with this device's copy, and puts back what is missing or damaged from this device."))
+                        .clicked()
+                    {
+                        ask.maint = Some(MaintAsk::Repair);
+                    }
+                    if ui.button(tr("Clean up")).on_hover_text(tr("Removes pages and files nothing uses any more, a week after they were last needed.")).clicked() {
+                        ask.maint = Some(MaintAsk::CleanUp);
+                    }
+                });
+                if st.maint_rx.is_some() {
+                    ui.spinner();
+                    ui.label(RichText::new(tr("Working on the shared copy…")).size(12.0).color(weak));
+                }
+            });
+            match &st.maint {
+                Some(MaintDone::Verify(Ok(r))) => {
+                    ui.label(RichText::new(sync::verify_summary(r)).color(if r.open() > 0 { warn } else { ok_col }));
+                    for f in r.findings.iter().take(10) {
+                        ui.label(RichText::new(format!("• {}", sync::finding_text(f))).size(12.0).color(weak));
+                    }
+                    if r.findings.len() > 10 {
+                        ui.label(RichText::new(tf!("…and {n} more.", n = r.findings.len() - 10)).size(12.0).color(weak));
+                    }
+                    if r.newer_pages > 0 {
+                        ui.label(
+                            RichText::new(tf!("{n} page(s) are newer than the shared library says (a device was mid-sync); the next sync sorts that out.", n = r.newer_pages))
+                                .size(12.0)
+                                .color(weak),
+                        );
+                    }
+                    if r.findings.iter().any(|f| f.problem == sync::Problem::LibraryDamaged && f.fix == sync::Fix::NotTried) {
+                        ui.label(
+                            RichText::new(tr(
+                                "The shared library.json is damaged, so no device can sync. Rebuild it from the device with the newest notes (see docs/recovery.md).",
+                            ))
+                            .size(12.0)
+                            .color(bad),
+                        );
+                        let sure_id = egui::Id::unique("rebuild-shared-sure");
+                        let sure = ui.data(|d| d.get_temp::<bool>(sure_id)).unwrap_or(false);
+                        ui.horizontal_wrapped(|ui| {
+                            if !sure {
+                                if ui.add_enabled(!busy, egui::Button::new(tr("Rebuild from this device…"))).clicked() {
+                                    ui.data_mut(|d| d.insert_temp(sure_id, true));
+                                }
+                            } else {
+                                ui.label(RichText::new(tr("Replace the shared library with this device's notes?")).color(warn));
+                                if ui.add_enabled(!busy, egui::Button::new(tr("Rebuild"))).clicked() {
+                                    ask.maint = Some(MaintAsk::Rebuild);
+                                    ui.data_mut(|d| d.remove::<bool>(sure_id));
+                                }
+                                if ui.button(tr("Cancel")).clicked() {
+                                    ui.data_mut(|d| d.remove::<bool>(sure_id));
+                                }
+                            }
+                        });
+                    }
+                }
+                Some(MaintDone::Verify(Err(e))) => {
+                    ui.label(RichText::new(tf!("⚠ The check of the shared copy failed: {e}", e = e)).size(12.0).color(warn));
+                }
+                Some(MaintDone::CleanUp(Ok(g))) => {
+                    ui.label(RichText::new(gc_summary(g)).size(12.0));
+                }
+                Some(MaintDone::CleanUp(Err(e))) => {
+                    ui.label(RichText::new(tf!("⚠ The clean-up of the shared copy failed: {e}", e = e)).size(12.0).color(warn));
+                }
+                None => {}
+            }
+            ui.label(
+                RichText::new(tr("The clean-up also runs by itself once a day after syncing. If the shared copy is damaged, see docs/recovery.md."))
+                    .size(11.5)
+                    .color(weak),
+            );
 
             // diagnostics
             ui.separator();

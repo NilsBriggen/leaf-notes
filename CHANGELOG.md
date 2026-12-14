@@ -2,6 +2,26 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.7.0 — 2026-12-15
+
+Vector PDF export, a clean-up for the shared copy, and Verify & repair with a recovery runbook.
+
+**Vector PDF export**
+- "Export as PDF" / "Export whole page as PDF" no longer take a screenshot of the page. Ink is written as real PDF paths: each stroke is split into runs of nearly the same width (pressure, calligraphy angle) and each run is one smooth curve through the pen's samples (Catmull-Rom, written as cubic Béziers), with round caps and joins. Highlighters blend with Multiply, so text underneath stays sharp. Typed notes are real, selectable and searchable PDF text; pictures are embedded once. The page is cut onto A4 pages at rows where as little as possible crosses the cut; whatever does cross is drawn on both pages, each clipped to its part.
+- Imported PDFs keep their text layer: each printed page goes into the export as a Form XObject built from its own content streams and resources (fonts, images, vector drawings), placed with its rotation, instead of its PNG preview. The source PDF's own page tree is dropped from the result.
+- "Export printout with notes" (the original PDF, page for page) now draws ink with the same smooth paths instead of one straight `m … l S` per pen sample.
+- "Export as picture (PDF)…" keeps the old screenshot export for notes that can't be written with the built-in PDF font (Greek, rendered maths); the export says when that is the case.
+
+**Clean-up of the shared copy** (orphan GC)
+- Sync already removes an attachment in the round that stops using it. The clean-up catches what that can't: pages and files written by a round that broke off before `library.json` named them, deletes that failed, leftovers of older versions. It lists `pages/` and `files/` (shared folder, WebDAV `PROPFIND`, Drive listing) and removes what nothing refers to: not `library.json`, not this device's notes, not this device's last synced state.
+- Safety: a blob is removed only after it was seen unused in two clean-ups at least a week apart (first sightings are kept in `sync-gc.json` on this device; a clock that went back restarts the week), only if `library.json` is still the same version right before the removal, never when the shared copy has a missing or unreadable page, a damaged or newer `library.json`, or an old-style locked section, and never when it would remove more than half of everything. Names this app never writes (`.part` files, anything else) are left alone. A device that uploaded something and stays offline longer than the week is still safe: its next round uploads whatever the shared copy lacks.
+- It runs by itself at most once a day after a successful round (not when closing the app), and from Settings ▸ Sync ▸ Sync health ▸ Clean up.
+
+**Verify & repair** (Settings ▸ Sync ▸ Sync health)
+- "Check" reads `library.json`, every page it names, and the listing of attachments (sizes against this device's copies); it changes nothing. "Verify & repair" also downloads every attachment and compares it byte for byte, then puts back what is missing or damaged from this device: a page in exactly the version `library.json` names (from the notes here or this device's last synced state), otherwise this device's version of it, which unblocks sync without rewriting `library.json` (a device that has the newer version keeps it); attachments from the files folder. What this device doesn't have is reported, to be repaired from a device that has it.
+- A damaged `library.json` (the one thing that stops every device) can be rebuilt from this device's notes after a confirmation; on a shared folder the damaged one is kept as `notes.prev.json`.
+- New runbook: [`docs/recovery.md`](docs/recovery.md) — what each finding means, which device to repair from, and what to do by hand when the app can't.
+
 ## 0.6.0 — 2026-12-14
 
 Sync that copes with bad networks, full servers and interrupted rounds, a Sync health panel, and a fix that makes WebDAV sync connect again.

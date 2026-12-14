@@ -46,7 +46,7 @@ impl NotesApp {
     }
 
     pub(crate) fn start_sync(&mut self, first: Option<sync::First>) {
-        if self.st.sync_st.rx.is_some() || !self.st.persist || !self.st.sync_st.settings.on() {
+        if self.st.sync_st.rx.is_some() || self.st.sync_st.maint_rx.is_some() || !self.st.persist || !self.st.sync_st.settings.on() {
             return;
         }
         let sent = self.sealed().unwrap_or_else(|| self.store.clone());
@@ -75,6 +75,7 @@ impl NotesApp {
     }
 
     pub(crate) fn poll_sync(&mut self) {
+        self.poll_maint();
         let Some((_, rx)) = &self.st.sync_st.rx else { return };
         let r = match rx.try_recv() {
             Ok(r) => r,

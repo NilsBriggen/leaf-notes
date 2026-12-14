@@ -591,6 +591,28 @@ pub(crate) struct SyncState {
     /// The Sync health panel's figures (when worked out), and where fresh ones arrive.
     pub health: Option<(f64, sync::Queue, sync::Health)>,
     pub health_rx: Option<Receiver<(sync::Queue, sync::Health)>>,
+    /// Verify & repair or the clean-up, running (sync waits for it), and the last one's result.
+    pub maint_rx: Option<Receiver<MaintDone>>,
+    pub maint: Option<MaintDone>,
+}
+
+/// Upkeep of the shared copy asked for in Sync health.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MaintAsk {
+    /// Check only (attachment sizes from the listing).
+    Check,
+    /// Check every attachment byte for byte and put back what is missing or damaged.
+    Repair,
+    /// Replace a damaged library.json with one built from this device's notes.
+    Rebuild,
+    /// Remove pages and files nothing uses (after their week of grace).
+    CleanUp,
+}
+
+/// What upkeep of the shared copy came back with.
+pub(crate) enum MaintDone {
+    Verify(Result<sync::VerifyReport, sync::SyncError>),
+    CleanUp(Result<sync::GcReport, sync::SyncError>),
 }
 
 impl SyncState {
@@ -612,6 +634,8 @@ impl SyncState {
             sync_saves: 0,
             health: None,
             health_rx: None,
+            maint_rx: None,
+            maint: None,
         }
     }
 }

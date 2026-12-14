@@ -9,6 +9,14 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
     (
+        "0.7.0",
+        &[
+            "Exporting a page as PDF now writes crisp vector ink and real, selectable text, and imported PDF pages keep their own text layer instead of becoming pictures.",
+            "Settings ▸ Sync ▸ Sync health can check the shared copy and put back missing or damaged pages and files from this device (Verify & repair).",
+            "Pages and files nothing uses any more are cleaned out of the shared copy a week after they were last needed.",
+        ],
+    ),
+    (
         "0.6.0",
         &[
             "Syncing rides out dropped connections and busy servers by itself, and big recordings and PDFs upload in chunks that carry on where they stopped.",

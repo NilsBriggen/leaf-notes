@@ -25,6 +25,7 @@ mod sync_health;
 mod transcribe;
 mod updates;
 pub mod vault;
+mod vector_pdf;
 mod welcome;
 // the keyboard bridge: the JNI glue is Android-only, the translation is tested everywhere
 #[cfg(any(target_os = "android", test))]

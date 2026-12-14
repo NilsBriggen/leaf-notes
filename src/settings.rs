@@ -381,6 +381,9 @@ impl NotesApp {
                                 if ask.compare.is_some() {
                                     compare = ask.compare;
                                 }
+                                if let Some(m) = ask.maint {
+                                    self.start_maint(m);
+                                }
                             }
                             if g_start {
                                 match sync::google_start() {

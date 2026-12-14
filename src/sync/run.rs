@@ -17,29 +17,29 @@ use std::time::Duration;
 
 /// The last state this device and the shared copy agreed on (`tag` identifies that version of `library.json`).
 #[derive(Serialize, Deserialize)]
-struct Base {
-    target: String,
-    tag: String,
+pub(super) struct Base {
+    pub(super) target: String,
+    pub(super) tag: String,
     #[serde(default)]
-    files: Vec<String>,
+    pub(super) files: Vec<String>,
     #[serde(default)]
-    page_hashes: HashMap<u64, String>,
+    pub(super) page_hashes: HashMap<u64, String>,
     #[serde(default)]
     legacy_locked: bool,
-    store: Store,
+    pub(super) store: Store,
 }
 
 /// Remote v2 manifest stored in `LeafNotes/library.json`.
 #[derive(Serialize, Deserialize)]
-struct RemoteManifest {
-    format: u64,
-    library: Store,
+pub(super) struct RemoteManifest {
+    pub(super) format: u64,
+    pub(super) library: Store,
     #[serde(default)]
-    page_hashes: HashMap<u64, String>,
+    pub(super) page_hashes: HashMap<u64, String>,
     #[serde(default)]
-    files: Vec<String>,
+    pub(super) files: Vec<String>,
     #[serde(default)]
-    legacy_locked: bool,
+    pub(super) legacy_locked: bool,
 }
 
 pub enum Outcome {
@@ -78,10 +78,10 @@ fn page_stub(p: &Page) -> Page {
     }
 }
 
-type PagePayloads = HashMap<u64, (String, Vec<u8>)>;
+pub(super) type PagePayloads = HashMap<u64, (String, Vec<u8>)>;
 
 /// Split a full `Store` into its manifest library (page stubs) and a map of serialized non-locked pages.
-fn split_store(store: &Store) -> Result<(Store, PagePayloads), String> {
+pub(super) fn split_store(store: &Store) -> Result<(Store, PagePayloads), String> {
     let mut pages = HashMap::new();
     let mut notebooks = Vec::with_capacity(store.notebooks.len());
     for n in &store.notebooks {
@@ -174,7 +174,14 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
     let started = begin(s, first, quick);
     let remote = connect(s, home, &super::device_id(home), quick);
     let (r, skew) = match &remote {
-        Ok(rm) => (round(rm.as_ref(), s, home, local, first, quick), rm.clock_skew()),
+        Ok(rm) => {
+            let r = round(rm.as_ref(), s, home, local, first, quick);
+            // the daily clean-up (not when closing the app: it would hold the window up)
+            if let (false, Ok(Outcome::Synced { store, .. })) = (quick, &r) {
+                super::maint::auto_clean_up(rm.as_ref(), s, home, local, store);
+            }
+            (r, rm.clock_skew())
+        }
         Err(e) => (Err(e.clone()), None),
     };
     finish(s, home, &r, started, skew);
@@ -487,7 +494,7 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
     Err(SyncError::new(ErrKind::Busy, crate::tr("Another device kept syncing at the same moment — trying again shortly.")))
 }
 
-fn parse_manifest_v2(bytes: &[u8]) -> SResult<RemoteManifest> {
+pub(super) fn parse_manifest_v2(bytes: &[u8]) -> SResult<RemoteManifest> {
     let v: Value = serde_json::from_slice(bytes).map_err(|_| damaged())?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
         return Err(SyncError::new(ErrKind::Damaged, crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.")));
@@ -527,7 +534,7 @@ fn has_notes(s: &Store) -> bool {
     })
 }
 
-fn list_files(dir: &Path) -> Vec<String> {
+pub(super) fn list_files(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()

@@ -1,6 +1,6 @@
 //! Shared folder remote (Dropbox, OneDrive, Syncthing…): plain files under `LeafNotes/`.
 use super::lease::{Lease, LeaseConfig, LeaseError};
-use super::remote::{hash, Got, Put, Remote};
+use super::remote::{hash, Area, Got, Listing, Put, Remote};
 use super::retry::{io_kind, io_retry, Backoff, ErrKind, SResult, SyncError};
 use super::settings::SyncSettings;
 use super::LIBRARY_FILE;
@@ -207,6 +207,25 @@ impl Remote for FolderRemote {
             ));
         }
         Ok(true)
+    }
+
+    fn list(&self, area: Area) -> SResult<Option<Listing>> {
+        let dir = self.dir.join(area.dir());
+        let entries = io_retry(&self.backoff, "list", || std::fs::read_dir(&dir).and_then(|d| d.collect::<std::io::Result<Vec<_>>>())).map_err(|e| {
+            let m = tf!("Couldn't read the synced notes: {e}", e = e);
+            err(e, m)
+        })?;
+        let mut out = vec![];
+        for e in entries {
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_file() {
+                if let Some(name) = e.file_name().to_str() {
+                    out.push((name.to_string(), Some(m.len())));
+                }
+            }
+        }
+        out.sort();
+        Ok(Some(out))
     }
 }
 

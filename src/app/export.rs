@@ -66,31 +66,48 @@ impl NotesApp {
         let page = self.page().clone();
         let title = if page.title.trim().is_empty() { "Untitled page".to_string() } else { page.title.clone() };
         let file = format!("{}.pdf", title.replace(['/', '\\', ':', '?', '*', '"', '<', '>', '|'], "-"));
-        if !whole && export::printout_source(&page, &hf).is_some() {
-            let Some(out) = self.ask_save_path(&file, "pdf") else { return };
-            let files = data_dir().join("files");
-            let note_size = self.st.p.note_size;
-            let (tx, rx) = channel();
-            std::thread::spawn(move || {
-                let r = export::export_printout(&page, &files, &hf, note_size, &out).map(|n| {
-                    shared(&out);
-                    let lost = export::unprintable(&page);
-                    let note = if lost > 0 {
-                        tf!(
-                            " ⚠ {k} character(s) (Greek, maths symbols…) can't be printed this way and show as ?. “Export whole page as PDF” keeps them.",
-                            k = lost
-                        )
-                    } else {
-                        String::new()
-                    };
-                    tf!("Exported the printout with your notes on {n} page(s) to {out}", n = n, out = where_saved(&out)) + &note
-                });
-                let _ = tx.send(r);
-            });
-            self.st.jobs.bg_jobs.push(BgJob { kind: BgJobKind::Note, rx });
-            self.st.say("Exporting the page as PDF…");
+        let printout = export::printout_source(&page, &hf).is_some();
+        if page.blocks.is_empty() && page.strokes.is_empty() {
+            self.st.say("This page is empty — nothing to export.");
             return;
         }
+        let Some(out) = self.ask_save_path(&file, "pdf") else { return };
+        let files = data_dir().join("files");
+        let note_size = self.st.p.note_size;
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let lost = export::unprintable(&page);
+            let note = if lost > 0 {
+                tf!(" ⚠ {k} character(s) (Greek, maths symbols…) can't be written as PDF text and show as ?. “Export as picture (PDF)” keeps them.", k = lost)
+            } else {
+                String::new()
+            };
+            let r = if !whole && printout {
+                export::export_printout(&page, &files, &hf, note_size, &out).map(|n| {
+                    shared(&out);
+                    tf!("Exported the printout with your notes on {n} page(s) to {out}", n = n, out = where_saved(&out)) + &note
+                })
+            } else {
+                // vector: ink as paths, typed notes as text, imported PDF pages with their own text layer
+                vector_pdf::export_vector(&page, &files, &hf, note_size, &out).map(|n| {
+                    shared(&out);
+                    tf!("Exported the page as a vector PDF ({n} page(s)) to {out}", n = n, out = where_saved(&out)) + &note
+                })
+            };
+            let _ = tx.send(r.map_err(|e| tf!("Export failed: {e}", e = e)));
+        });
+        self.st.jobs.bg_jobs.push(BgJob { kind: BgJobKind::Note, rx });
+        self.st.say("Exporting the page as PDF…");
+    }
+
+    /// The page as a picture on A4 pages (a screen capture of the canvas): for notes the vector
+    /// export can't write as PDF text (Greek, rendered maths).
+    pub(crate) fn export_pdf_picture(&mut self) {
+        let heights = self.st.canvas.heights.clone();
+        let hf = move |id: u64| heights.get(&id).copied();
+        let page = self.page().clone();
+        let title = if page.title.trim().is_empty() { "Untitled page".to_string() } else { page.title.clone() };
+        let file = format!("{}.pdf", title.replace(['/', '\\', ':', '?', '*', '"', '<', '>', '|'], "-"));
         let mut r: Option<egui::Rect> = None;
         for b in &page.blocks {
             let br = egui::Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, hf(b.id).unwrap_or(40.0) + 12.0));

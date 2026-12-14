@@ -22,6 +22,27 @@ pub(super) enum Put {
     Changed,
 }
 
+/// The two folders of blobs in the shared copy.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Area {
+    /// `pages/{id}.json`
+    Pages,
+    /// `files/{name}`
+    Files,
+}
+
+impl Area {
+    pub(super) fn dir(self) -> &'static str {
+        match self {
+            Area::Pages => "pages",
+            Area::Files => "files",
+        }
+    }
+}
+
+/// What is in one of the folders: names, and their sizes when the provider says.
+pub(super) type Listing = Vec<(String, Option<u64>)>;
+
 /// One place the shared copy can live. Each method is a single step of a sync round; the
 /// round itself (`run`) knows nothing about folders, WebDAV or Drive.
 ///
@@ -56,6 +77,14 @@ pub(super) trait Remote {
     /// Only shown (Sync health); sync never depends on it.
     fn clock_skew(&self) -> Option<i64> {
         None
+    }
+
+    /// What is in `pages/` or `files/`: names, with their sizes when the provider says. `Ok(None)`:
+    /// this place can't list its folders (the clean-up then leaves everything alone). A listing that
+    /// fails is an error, never an empty list.
+    fn list(&self, area: Area) -> SResult<Option<Listing>> {
+        let _ = area;
+        Ok(None)
     }
 
     fn get_library(&self, known: Option<&str>) -> SResult<Got> {
