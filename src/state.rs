@@ -604,7 +604,7 @@ impl SyncState {
 }
 
 pub(crate) type UnlockOutcome = Result<(String, vault::Key, Vec<Page>, Option<Lock>), String>;
-pub(crate) type LockOutcome = Result<(String, vault::Key, Lock), String>;
+pub(crate) type LockOutcome = Result<(String, vault::Key, Lock, Vec<String>), String>;
 
 /// Background Argon2id lock / unlock operation so key derivation never stalls the UI thread.
 pub(crate) enum PendingLockOp {
@@ -615,7 +615,7 @@ pub(crate) enum PendingLockOp {
     },
     Lock {
         section: u64,
-        /// `(salt, key, sealed_lock)`
+        /// `(salt, key, sealed_lock, attachment names after encrypting them)`
         rx: Receiver<LockOutcome>,
     },
 }
@@ -631,17 +631,31 @@ pub(crate) struct LockState {
     pub pending: Option<PendingLockOp>,
     /// When the person last did something (opened locked sections close after idle timeout).
     pub last_input: f64,
+    /// This window's entry in the attachment key ring (attach.rs).
+    pub ring: u64,
+    /// Attachments folder for an app that isn't saved to the data folder (tests).
+    pub files_dir: Option<PathBuf>,
 }
 
 impl LockState {
     pub(crate) fn new() -> Self {
-        Self { keys: HashMap::new(), seal_cache: HashMap::new(), unlock_pw: String::new(), unlock_err: String::new(), pending: None, last_input: now_f() }
+        Self {
+            keys: HashMap::new(),
+            seal_cache: HashMap::new(),
+            unlock_pw: String::new(),
+            unlock_err: String::new(),
+            pending: None,
+            last_input: now_f(),
+            ring: new_id(),
+            files_dir: None,
+        }
     }
 }
 
 impl Drop for LockState {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.unlock_pw);
+        crate::attach::set_keys(self.ring, []);
     }
 }
 
@@ -659,7 +673,7 @@ impl ImageLoader {
         std::thread::spawn(move || {
             while let Ok((file, path)) = req_rx.recv() {
                 let ci = (|| -> Option<egui::ColorImage> {
-                    let mut img = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+                    let mut img = crate::attach::image(&path)?;
                     if img.width().max(img.height()) > 4096 {
                         img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
                     }

@@ -110,7 +110,7 @@ For Google Drive, the Google Cloud project also needs the **Google Drive API** t
 - `backups/`: a copy of the notes from each of the last 7 days (Settings ▸ Your data ▸ Daily backups)
 - `.lock`: held while Leaf Notes is open, so a second window doesn't save over the first
 
-Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups. The pages of locked sections are stored, synced and backed up only in encrypted form; pictures, PDFs and recordings on them are not encrypted.
+Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups. The pages of locked sections are stored, synced and backed up only in encrypted form, and so are the pictures, PDFs and recordings on them (`files/<name>_e<key id>.<ext>`, AES-256-GCM in 64 KiB chunks under a key derived from the section's). Settings ▸ Sync ▸ Sync diagnostics keeps a redacted log of sync rounds in `logs/sync.log`.
 
 Your AI key, WebDAV password and Google sign-in are kept in the system keyring: Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring, KWallet). The settings files keep an empty field. On Android they are encrypted with a key held by Android's key store. If no keyring is running on Linux, they stay in the app's own folder.
 

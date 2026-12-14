@@ -13,6 +13,8 @@
 
 mod merge;
 mod oauth;
+#[cfg(test)]
+mod proptests;
 mod remote;
 mod remote_dav;
 mod remote_drive;
@@ -22,6 +24,9 @@ mod settings;
 #[cfg(test)]
 mod tests;
 mod url;
+
+mod lease;
+pub(crate) use lease::device_id;
 
 pub(crate) use merge::dedupe;
 pub use merge::merge;

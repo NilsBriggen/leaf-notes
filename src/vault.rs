@@ -28,6 +28,10 @@ impl Key {
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+    /// A key derived further down the hierarchy (attachment file keys, see attach.rs).
+    pub(crate) fn from_bytes(b: [u8; 32]) -> Key {
+        Key(b)
+    }
 }
 
 fn b64() -> base64::engine::GeneralPurpose {

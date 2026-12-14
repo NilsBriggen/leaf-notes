@@ -2,6 +2,19 @@
 use crate::*;
 
 impl NotesApp {
+    /// Save the sync diagnostics report (redacted: see diag.rs) where the person chooses.
+    pub(crate) fn export_sync_report(&mut self) {
+        let Some(path) = self.ask_save_path("leafnotes-sync-report.txt", "txt") else { return };
+        let text = diag::report(&data_dir(), &self.st.sync_st.settings);
+        match storage::write_atomic(&path, text.as_bytes()) {
+            Ok(()) => {
+                shared(&path);
+                self.st.say(tf!("Sync report saved to {path}", path = where_saved(&path)));
+            }
+            Err(e) => self.st.say(tf!("⚠ Couldn't save the sync report: {e}", e = e)),
+        }
+    }
+
     pub(crate) fn export_page(&mut self) {
         let page = self.page().clone();
         let name = format!(

@@ -131,19 +131,22 @@ pub fn markdown_with_files(page: &Page, files: &Path, out: &Path) -> Result<(), 
                     parts.push(format!("[{label}]({url})"));
                 }
                 Kind::Image { file } => {
+                    // pictures and files of an opened locked section are decrypted into the export
+                    let out = crate::attach::plain_name(file);
                     let copied = safe_name(file) && files.join(file).exists() && {
                         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                        std::fs::copy(files.join(file), dir.join(file)).is_ok()
+                        crate::attach::decrypt_file(&files.join(file), &dir.join(&out)).is_ok()
                     };
-                    parts.push(if copied { format!("![](<{dir_name}/{file}>)") } else { "[picture]".to_string() });
+                    parts.push(if copied { format!("![](<{dir_name}/{out}>)") } else { "[picture]".to_string() });
                 }
                 Kind::File { file, name, .. } => {
+                    let out = crate::attach::plain_name(file);
                     let copied = safe_name(file) && files.join(file).exists() && {
                         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                        std::fs::copy(files.join(file), dir.join(file)).is_ok()
+                        crate::attach::decrypt_file(&files.join(file), &dir.join(&out)).is_ok()
                     };
-                    let label = if name.trim().is_empty() { file.as_str() } else { name.as_str() };
-                    parts.push(if copied { format!("[{label}](<{dir_name}/{file}>)") } else { format!("[file: {label}]") });
+                    let label = if name.trim().is_empty() { out.as_str() } else { name.as_str() };
+                    parts.push(if copied { format!("[{label}](<{dir_name}/{out}>)") } else { format!("[file: {label}]") });
                 }
             }
         }
@@ -215,7 +218,8 @@ fn clone_page_resources(doc: &Document, pid: ObjectId) -> (Dictionary, Dictionar
 /// Returns how many pages carry notes.
 pub fn export_printout(page: &Page, files: &Path, heights: &dyn Fn(u64) -> Option<f32>, note_size: f32, out: &Path) -> Result<usize, String> {
     let (pdf, placed) = printout_source(page, heights).ok_or("This page has no PDF printout.")?;
-    let mut doc = Document::load(files.join(&pdf)).map_err(|e| format!("Couldn't open the original PDF ({e})"))?;
+    let raw = crate::attach::read(&files.join(&pdf)).map_err(|e| format!("Couldn't open the original PDF ({e})"))?;
+    let mut doc = Document::load_mem(&raw).map_err(|e| format!("Couldn't open the original PDF ({e})"))?;
     if doc.is_encrypted() {
         return Err("The original PDF is password-protected.".into());
     }

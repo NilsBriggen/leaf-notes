@@ -9,6 +9,15 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
     (
+        "0.5.0",
+        &[
+            "Pictures, PDFs and recordings in locked sections are now encrypted with the section's password too, on this device and wherever they sync.",
+            "Safer syncing through Dropbox, Syncthing or a network folder: clock differences between devices can no longer let two syncs collide or block syncing.",
+            "Settings ▸ Sync keeps a diagnostics log you can export as a report, without passwords, sign-ins or note text.",
+            "Sharing into Leaf Notes asks which page it goes to; writing mode, palm rejection and a floating toolbar make phones and tablets nicer to write on.",
+        ],
+    ),
+    (
         "0.4.1",
         &[
             "Pen drawing works on the first stroke over any note, switching to Draw arms the pen, and scribble-to-erase ignores shading and diagrams.",

@@ -2,7 +2,26 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
-## Unreleased
+## 0.5.0 — 2026-12-14
+
+Sync safety and encrypted attachments, plus the touch, sharing and writing-mode work below.
+
+**Pictures, PDFs and recordings in locked sections are encrypted**
+- A locked section's attachments are now encrypted on disk with the same password as its pages, one level down the same key hierarchy: password → Argon2id section key → HKDF-SHA256 file key. Locking a section encrypts the attachments it already has; anything added while it is open (pasted or imported pictures, PDFs and their printed pages, finished recordings, turned pictures) is encrypted at the next save. Sections locked with an older version get their attachments encrypted the first time they are opened.
+- The format (`LNENC` v1) is AES-256-GCM in 64 KiB chunks, each bound to its place in the file, so multi-hour recordings still stream from disk with seeking, and a changed, swapped or cut-off chunk is refused. Encrypted files carry the key's id in their name (`123_e…png`), so a PDF and its printed pages keep their shared stem.
+- Encrypted attachments sync as they are: the shared folder, WebDAV server or Google Drive never sees their contents. Plain copies left from before the lock are removed once the notes naming the encrypted copies are saved, on every device.
+- While the section is open, pictures show, recordings play and transcribe, PDFs print and export as before. "Open file" hands other apps a decrypted copy in a temporary folder that is emptied when the last locked section closes and at start (on Android, where other apps only get files through a copy in Downloads, Open stays greyed out for them). Taking the lock off a section turns its attachments back into plain files.
+
+**A safe lock for shared-folder sync (Dropbox, Syncthing, SMB)**
+- The `.sync.lock` file, judged stale by its modification time (which on a synced folder comes from another machine's clock), is replaced by a lease: `.sync.lease` with a device id, a random token, a heartbeat counter and a time-to-live. Taking it is an atomic rename followed by a read-back; the holder renews it every 10 s; a waiting device only takes over a lease it has itself watched stay unchanged for the whole 30 s, measured on its own monotonic clock. Clock differences between devices can no longer let two syncs write at once or block syncing for good. The lease is checked again right before `library.json` is written, which stays a compare-and-swap.
+- Update every device that syncs through the same folder: older versions don't know the lease.
+
+**Sync diagnostics**
+- `Settings ▸ Sync ▸ Sync diagnostics` keeps a small log of what each sync round did (provider, files up and down, retries, conflict copies, lease waits and take-overs, errors, timings) and exports it as a report to send along with a question. It rotates at 128 KB (three files at most), and every line is redacted twice: passwords, sign-ins, user names, e-mail addresses, server and folder paths, tokens and anything in quotes are replaced; note titles and text are never written to it.
+
+**Tests**
+- Property tests (`proptest`) of the merge and the sync round: random edits and syncs on two and three devices converge, merging is idempotent, which side is "this device" changes nothing about what survives, and no word anyone wrote is lost — through the merge alone and through real rounds over a shared folder.
+- The code base is formatted with `rustfmt` (`rustfmt.toml`: 160 columns), so `cargo fmt --check` can run in CI.
 
 **Share into Leaf Notes: you choose where it goes**
 - Sharing a link, text, a picture or a file from another app (Chrome, Gallery, Files, …) now opens an **Add to a page** sheet instead of dropping it onto the open page: pick the notebook, then the section, then a page or **New page here**, and tap Add. It starts where your last share went (the first time: the page you have open); Cancel, ✕, Back and Esc add nothing and delete the copy that was made for it.

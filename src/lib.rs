@@ -1,9 +1,11 @@
 pub mod ai;
 mod app;
+pub mod attach;
 mod audio;
 pub(crate) mod canvas;
 mod chrome;
 mod clip;
+pub mod diag;
 #[cfg(target_os = "android")]
 mod droid;
 mod export;
@@ -651,6 +653,10 @@ impl NotesApp {
         #[cfg(target_os = "android")]
         if persist {
             let _ = std::fs::remove_dir_all(data_dir().join("exports"));
+        }
+        // decrypted copies of locked-section attachments made for other apps never outlive a session
+        if persist && instance.is_ok() {
+            attach::clear_opened();
         }
         let (load_msg, store_ok) = if instance.is_err() {
             (Some(tr("⚠ Leaf Notes is already open in another window. This window shows your notes but doesn't save them.").to_string()), false)

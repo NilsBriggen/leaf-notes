@@ -10,6 +10,7 @@ impl NotesApp {
     pub(crate) fn settings_window(&mut self, ctx: &egui::Context, settings_tab: &mut u8) -> bool {
         let mut open = true;
         let mut test = false;
+        let (mut diag_export, mut diag_clear) = (false, false);
         #[allow(unused_mut)]
         let (mut restore, mut import, mut backup_to): (Option<std::path::PathBuf>, Vec<std::path::PathBuf>, Option<std::path::PathBuf>) = (None, vec![], None);
         #[cfg_attr(target_os = "android", allow(unused_mut))]
@@ -368,6 +369,12 @@ impl NotesApp {
                                     });
                                 });
                             }
+                            if self.st.sync_st.settings.via != sync::Via::Off || crate::diag::log_path(&data_dir()).exists() {
+                                row_below(ui, "Sync diagnostics", "A log of what syncing did, without passwords, sign-ins, addresses or note text. Send the report along when syncing misbehaves.", |ui| {
+                                    if ui.button(tr("Export report…")).clicked() { diag_export = true; }
+                                    if ui.button(tr("Clear log")).clicked() { diag_clear = true; }
+                                });
+                            }
                             if g_start {
                                 match sync::google_start() {
                                     Ok((url, sign_in, paste)) => {
@@ -480,6 +487,13 @@ impl NotesApp {
         }
         if test {
             self.test_ai();
+        }
+        if diag_export {
+            self.export_sync_report();
+        }
+        if diag_clear {
+            crate::diag::clear(&data_dir());
+            self.st.say("Sync log cleared.");
         }
         if let Some(f) = restore {
             self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None });

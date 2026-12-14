@@ -146,8 +146,44 @@ fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>
 }
 
 /// One sync round. `home` is this device's data folder. `quick` uses short timeouts (when closing the app).
+/// What it did goes to the sync diagnostics log (redacted, see diag.rs).
 pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, String> {
-    let remote = connect(s, quick)?;
+    let _log = crate::diag::begin(home, s);
+    let started = std::time::Instant::now();
+    crate::diag::event(
+        "start",
+        &format!(
+            "via={} quick={quick} first={}",
+            crate::diag::via_name(s.via),
+            first.map_or("none", |f| if f == First::Merge { "merge" } else { "use-shared" })
+        ),
+    );
+    let r = round(s, home, local, first, quick);
+    let ms = started.elapsed().as_millis();
+    match &r {
+        Ok(Outcome::Synced { up, down, problem, changed, store, .. }) => {
+            let copies = conflict_copies(local, store);
+            crate::diag::event("done", &format!("up={up} down={down} changed={changed} conflict_copies={copies} ms={ms}"));
+            if let Some(p) = problem {
+                crate::diag::event("files-incomplete", p);
+            }
+        }
+        Ok(Outcome::AskFirst { pages }) => crate::diag::event("ask-first", &format!("shared_pages={pages} ms={ms}")),
+        Err(e) => crate::diag::event("error", &format!("{e} ms={ms}")),
+    }
+    r
+}
+
+/// Pages and sections kept twice by this round ("… (other device)") that this device didn't have yet.
+fn conflict_copies(local: &Store, merged: &Store) -> usize {
+    let had: HashSet<u64> = local.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.id).collect();
+    let pages = merged.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).filter(|p| p.other_of.is_some() && !had.contains(&p.id)).count();
+    let sections = |s: &Store| s.notebooks.iter().flat_map(|n| &n.sections).filter(|x| x.name.ends_with("(other device)")).count();
+    pages + sections(merged).saturating_sub(sections(local))
+}
+
+fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, String> {
+    let remote = connect(s, &super::device_id(home), quick)?;
     // closing the app: the files get about 10 s in all, the rest go next time
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let base: Option<Base> = std::fs::read(home.join(BASE_FILE)).ok().and_then(|b| serde_json::from_slice::<Base>(&b).ok()).filter(|b| b.target == s.target());
@@ -159,7 +195,7 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
     let mut sent_pages: HashMap<u64, String> = HashMap::new();
 
     // Several tries: if another device writes in between, fetch its version and merge again.
-    for _ in 0..4 {
+    for attempt in 0..4 {
         let known = base.as_ref().map(|b| b.tag.as_str()).filter(|t| !t.is_empty());
         let shared: Option<SharedState> = match remote.get_library(known)? {
             Got::Same => {
@@ -245,7 +281,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
                     have.push(f);
                     up += 1;
                 }
-                Err(e) => failed.push((f, e)),
+                Err(e) => {
+                    crate::diag::event("upload-failed", &format!("file={f} {e}"));
+                    failed.push((f, e))
+                }
             }
             if quick && (!failed.is_empty() || std::time::Instant::now() > deadline) {
                 break;
@@ -260,7 +299,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             match remote.get_file(f, &files.join(f)) {
                 Ok(true) => down += 1,
                 Ok(false) => {}
-                Err(e) => failed.push((f.clone(), e)),
+                Err(e) => {
+                    crate::diag::event("download-failed", &format!("file={f} {e}"));
+                    failed.push((f.clone(), e))
+                }
             }
         }
 
@@ -314,7 +356,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             let expect = shared.as_ref().and_then(|sh| sh.tag.as_deref());
             match remote.put_library(&bytes, expect)? {
                 Put::Done(t) => t,
-                Put::Changed => continue,
+                Put::Changed => {
+                    crate::diag::event("retry", &format!("attempt={} reason=shared-copy-changed", attempt + 1));
+                    continue;
+                }
             }
         };
 

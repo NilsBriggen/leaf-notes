@@ -1001,7 +1001,9 @@ pub fn deck_page(title: &str) -> Page {
 /// Caps render scale to avoid OOM on oversized pages, catches parser/renderer panics, and writes atomically.
 pub fn print_pdf(pdf: &std::path::Path, max: usize) -> Result<String, String> {
     use hayro::{hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render, PixmapSettings, RenderCache, RenderSettings};
-    let raw = std::fs::read(pdf).map_err(|e| e.to_string())?;
+    let raw = crate::attach::read(pdf).map_err(|e| e.to_string())?;
+    // the pages of an encrypted PDF (an opened locked section) are written encrypted with its key
+    let like = crate::attach::sealed_with(pdf);
     let stem = pdf.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let pdf_dir = pdf.parent().unwrap_or_else(|| std::path::Path::new(".")).to_path_buf();
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
@@ -1015,7 +1017,7 @@ pub fn print_pdf(pdf: &std::path::Path, max: usize) -> Result<String, String> {
             let pix = PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
             let png = render(page, &cache, &settings, &RenderSettings::default(), &pix).into_png().map_err(|e| format!("{e:?}"))?;
             let name = format!("{stem}-page{}.png", i + 1);
-            crate::storage::write_atomic(&pdf_dir.join(&name), &png).map_err(|e| e.to_string())?;
+            crate::attach::write_like(&pdf_dir.join(&name), &png, like).map_err(|e| e.to_string())?;
             names.push(name);
         }
         if names.is_empty() {

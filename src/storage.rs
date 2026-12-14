@@ -412,6 +412,7 @@ impl SaveWorker {
                                 let _ = err_tx.send(e.to_string());
                             }
                             Ok(()) => {
+                                remove_stale_plaintexts(&job.dir, &job.store);
                                 if let Some(name) = job.backup_name {
                                     let bdir = job.dir.join("backups");
                                     if let Ok(b) = serde_json::to_vec(&job.store) {
@@ -470,6 +471,33 @@ impl SaveWorker {
             let _ = ack_rx.recv_timeout(std::time::Duration::from_secs(10));
         }
     }
+}
+
+/// Plain copies of attachments that a locked section now keeps encrypted (see attach.rs), removed
+/// once `store`, which names only the encrypted copies, is saved. Also catches plain copies that
+/// came from another device before the section was locked there. Returns how many went.
+pub(crate) fn remove_stale_plaintexts(dir: &Path, store: &Store) -> usize {
+    fn add(s: &Section, out: &mut Vec<String>) {
+        if s.lock.is_some() {
+            out.extend(s.locked_files.iter().filter(|f| crate::attach::is_sealed_name(f)).cloned());
+        }
+    }
+    let mut sealed = vec![];
+    for s in store.notebooks.iter().flat_map(|n| &n.sections) {
+        add(s, &mut sealed);
+    }
+    for t in &store.trash {
+        match &t.item {
+            TrashItem::Section { section, .. } => add(section, &mut sealed),
+            TrashItem::Notebook(n) => n.sections.iter().for_each(|s| add(s, &mut sealed)),
+            TrashItem::Page { .. } => {}
+        }
+    }
+    if sealed.is_empty() {
+        return 0;
+    }
+    let referenced = store_files(store);
+    crate::attach::stale_plaintexts(&sealed, &referenced).iter().filter(|f| std::fs::remove_file(dir.join("files").join(f)).is_ok()).count()
 }
 
 /// Every attachment filename referenced anywhere inside `store`: open pages, `Section::locked_files`
@@ -553,7 +581,11 @@ pub fn gc_local_files(store: &Store, dir: &Path, active_rec_file: Option<&str>, 
     if has_unmanifested_locked_section(store) {
         return 0;
     }
-    let live = live_files(store, dir, active_rec_file);
+    let mut live = live_files(store, dir, active_rec_file);
+    // the plain original of a freshly encrypted attachment stays until the notes naming the encrypted
+    // copy are saved (`remove_stale_plaintexts` then removes it): a crash in between must find it
+    let originals: Vec<String> = live.iter().filter(|f| crate::attach::is_sealed_name(f)).map(|f| crate::attach::plain_name(f)).collect();
+    live.extend(originals);
     let now = std::time::SystemTime::now();
     let mut removed = 0;
     for e in std::fs::read_dir(dir.join("files")).into_iter().flatten().flatten() {

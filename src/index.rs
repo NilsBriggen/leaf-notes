@@ -56,7 +56,7 @@ fn pdfs(p: &Page) -> Vec<String> {
 
 /// Text of a PDF (first 100 pages, at most 100 000 characters).
 fn pdf_text(path: &std::path::Path) -> String {
-    let Ok(doc) = lopdf::Document::load(path) else { return String::new() };
+    let Ok(doc) = crate::attach::read(path).map_err(|_| ()).and_then(|b| lopdf::Document::load_mem(&b).map_err(|_| ())) else { return String::new() };
     let pages: Vec<u32> = doc.get_pages().keys().copied().take(100).collect();
     doc.extract_text(&pages).unwrap_or_default().chars().take(100_000).collect()
 }

@@ -1,6 +1,6 @@
 [package]
 name = "leafnotes"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2021"
 description = "Notes with pen, maths, recordings and flashcards"
 authors = ["Nils Briggen"]
@@ -117,3 +117,6 @@ opt-level = 2
 # (see vendor/winit/src/platform_impl/android/mod.rs, "Leaf Notes"). Remove once winit reports the tool type.
 [patch.crates-io]
 winit = { path = "vendor/winit" }
+
+[dev-dependencies]
+proptest = "1"
