@@ -273,6 +273,10 @@ pub(crate) struct CanvasState {
     pub moving: bool,
     pub force: Option<f32>,
     pub frame_force: Option<f32>,
+    /// How flat the pen is held (0 upright, 1 lying down), when the device says; none for mouse and fingers.
+    pub tilt: Option<f32>,
+    /// The floating ink toolbar: out or away, flyout open.
+    pub dock: crate::chrome::ink_dock::DockState,
     pub editing: Option<u64>,
     /// Size of the page area last frame (to notice the on-screen keyboard taking room).
     pub canvas_avail: Vec2,
@@ -347,6 +351,8 @@ impl Default for CanvasState {
             moving: false,
             force: None,
             frame_force: None,
+            tilt: None,
+            dock: Default::default(),
             editing: None,
             canvas_avail: Vec2::ZERO,
             typing_kb: false,

@@ -174,6 +174,72 @@ pub(crate) mod tests {
         }
     }
 
+    /// The table itself is sound: no English text twice (the last would silently win), no blank German or
+    /// French, no sentence left in English, and no space or full stop lost or gained in translation.
+    #[test]
+    fn the_translation_table_is_complete() {
+        let mut seen = std::collections::HashSet::new();
+        let mut problems = vec![];
+        for (en, de, fr) in crate::i18n_table::TABLE {
+            if en.trim().is_empty() {
+                problems.push("an empty English key".to_string());
+            }
+            if !seen.insert(*en) {
+                problems.push(format!("listed twice: {en}"));
+            }
+            for (lang, text) in [("de", de), ("fr", fr)] {
+                if text.trim().is_empty() {
+                    problems.push(format!("{lang} is blank: {en}"));
+                    continue;
+                }
+                // short words are often the same in two languages ("Menu", "Page"); a sentence is not
+                if text == en && en.split_whitespace().count() >= 4 {
+                    problems.push(format!("{lang} is still English: {en}"));
+                }
+                if en.starts_with(char::is_whitespace) != text.starts_with(char::is_whitespace) {
+                    problems.push(format!("{lang} leading space differs: {en}"));
+                }
+                if en.ends_with(' ') != text.ends_with(' ') {
+                    problems.push(format!("{lang} trailing space differs: {en}"));
+                }
+                if text
+                    .chars()
+                    .any(|c| ('\u{f0000}'..='\u{ffffd}').contains(&c))
+                    != en.chars().any(|c| ('\u{f0000}'..='\u{ffffd}').contains(&c))
+                {
+                    problems.push(format!("{lang} gained or lost an icon: {en}"));
+                }
+            }
+        }
+        problems.sort();
+        assert!(
+            problems.is_empty(),
+            "fix these in i18n_table.rs:\n{}",
+            problems.join("\n")
+        );
+    }
+
+    /// Texts that reach the screen through a variable (so the scan above cannot see them) are in the table.
+    #[test]
+    fn texts_chosen_in_code_are_translated() {
+        let keys: std::collections::HashSet<&str> =
+            crate::i18n_table::TABLE.iter().map(|t| t.0).collect();
+        let mut missing: Vec<&str> = crate::chrome::ink_dock::indirect_texts()
+            .into_iter()
+            .filter(|t| !keys.contains(t))
+            .collect();
+        missing.extend(
+            crate::model::PenKind::ALL
+                .iter()
+                .map(|k| k.name())
+                .filter(|t| !keys.contains(t)),
+        );
+        assert!(
+            missing.is_empty(),
+            "add these to i18n_table.rs: {missing:?}"
+        );
+    }
+
     /// The literal up to its closing quote (skipping escaped quotes), unescaped as Rust would; it must be a
     /// key of the table when it has words in it.
     fn check(

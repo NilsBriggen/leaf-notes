@@ -506,6 +506,412 @@ mod clickthrough {
         assert!(!h.app.st.modals.has_tour() && h.app.store.notebooks.len() == before);
     }
 
+    /// A page with nothing on it, the mouse allowed to draw, the pen in hand.
+    fn blank_page_with_pen(h: &mut Harness) {
+        let page = h.app.page();
+        page.blocks.clear();
+        page.strokes.clear();
+        h.app.st.p.draw_mouse = true;
+        h.app.st.canvas.tool = crate::Tool::Pen;
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
+    }
+
+    fn write_a_line(h: &mut Harness, from: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        h.run(vec![egui::Event::PointerMoved(from)]);
+        h.run(vec![button(true)]);
+        for i in 1..10 {
+            h.run(vec![egui::Event::PointerMoved(
+                from + egui::vec2(i as f32 * 14.0, (i as f32 * 0.6).sin() * 10.0),
+            )]);
+        }
+    }
+
+    fn finish_the_line(h: &mut Harness, at: egui::Pos2) {
+        h.run(vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        }]);
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
+    }
+
+    #[test]
+    fn the_pen_toolbar_slides_away_while_writing_and_an_edge_tap_brings_it_back() {
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        blank_page_with_pen(&mut h);
+        let pill = h
+            .app
+            .st
+            .canvas
+            .dock
+            .rect
+            .expect("the pill is out with the pen in hand");
+        assert!(h.app.st.canvas.dock.open);
+        let from = egui::pos2(500.0, 300.0);
+        assert!(
+            !pill.contains(from),
+            "the line starts away from the toolbar"
+        );
+        write_a_line(&mut h, from);
+        assert!(h.app.st.canvas.current.is_some(), "the pen is writing");
+        assert!(
+            !h.app.st.canvas.dock.open,
+            "the toolbar slid away at the first stroke"
+        );
+        finish_the_line(&mut h, from + egui::vec2(126.0, 0.0));
+        assert_eq!(h.app.page().strokes.len(), 1, "the line was written");
+        assert!(
+            !h.app.st.canvas.dock.open && h.app.st.canvas.dock.rect.is_none(),
+            "and stays away after the pen lifts"
+        );
+        h.click("Show the pen toolbar");
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
+        assert!(h.app.st.canvas.dock.open && h.app.st.canvas.dock.rect.is_some());
+        assert_eq!(
+            h.app.st.canvas.tool,
+            crate::Tool::Pen,
+            "the tool did not change"
+        );
+    }
+
+    #[test]
+    fn with_auto_hide_off_the_toolbar_stays_out_while_writing() {
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        blank_page_with_pen(&mut h);
+        h.app.st.p.ink_autohide = false;
+        write_a_line(&mut h, egui::pos2(500.0, 300.0));
+        assert!(h.app.st.canvas.current.is_some());
+        finish_the_line(&mut h, egui::pos2(626.0, 300.0));
+        assert!(h.app.st.canvas.dock.open && h.app.st.canvas.dock.rect.is_some());
+    }
+
+    #[test]
+    fn the_edge_handle_in_type_mode_starts_drawing() {
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        for _ in 0..10 {
+            h.run(vec![]);
+        }
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Type);
+        assert!(
+            h.app.st.canvas.dock.rect.is_none(),
+            "no pill over typed notes"
+        );
+        h.click("Show the pen toolbar");
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen);
+        assert!(h.app.st.canvas.dock.rect.is_some());
+        // the first pen button is the pen in hand; tapping Type goes back
+        h.click("Type");
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Type);
+        assert!(h.app.st.canvas.dock.rect.is_none());
+    }
+
+    #[test]
+    fn a_quick_pen_is_picked_from_the_toolbar() {
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        blank_page_with_pen(&mut h);
+        h.app.st.p.pen = 0;
+        let second = h.app.st.p.pens[1];
+        h.click(&format!(
+            "{}, size {:.1}",
+            crate::tr(second.kind.name()),
+            second.width
+        ));
+        assert_eq!(h.app.st.p.pen, 1);
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen);
+        h.click("Eraser (E)");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Eraser);
+        h.click("Select ink");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Lasso);
+    }
+
+    #[test]
+    fn the_lasso_flyout_deletes_the_selection() {
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        blank_page_with_pen(&mut h);
+        let make = |id: u64| crate::model::Stroke {
+            id,
+            points: vec![
+                [100.0 + id as f32 * 50.0, 200.0, 0.8],
+                [140.0 + id as f32 * 50.0, 210.0, 0.8],
+            ],
+            color: [30, 30, 30, 255],
+            width: 3.0,
+            highlighter: false,
+            pen: crate::model::PenKind::Fountain,
+            t: 0.0,
+        };
+        h.app.page().strokes = vec![make(1), make(2)];
+        h.app.st.canvas.tool = crate::Tool::Lasso;
+        h.app.st.canvas.selected = vec![1];
+        h.app.st.canvas.dock.flyout = true;
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
+        h.click(&crate::icons::ti(crate::icons::TRASH, "Delete selection"));
+        h.run(vec![]);
+        assert_eq!(
+            h.app
+                .page()
+                .strokes
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+        assert!(h.app.st.canvas.selected.is_empty());
+        assert!(
+            h.app.st.canvas.dock.flyout,
+            "the flyout stays for the next selection"
+        );
+    }
+
+    /// The colours that paint on the page, taken from a rendering with the stroke and one without it.
+    fn ink_pixels(h: &mut Harness) -> (Vec<[u8; 3]>, Vec<[u8; 3]>) {
+        use eframe::App;
+        let size = |h: &Harness| {
+            let (_, _, ppp) = h.pixels.as_ref().unwrap();
+            (
+                (h.size.x * ppp).round() as usize,
+                (h.size.y * ppp).round() as usize,
+            )
+        };
+        let capture = |h: &mut Harness| -> Vec<[u8; 3]> {
+            for _ in 0..4 {
+                h.run(vec![]);
+            }
+            let (tex, prims, ppp) = h.pixels.as_ref().unwrap();
+            let (w, hgt) = size(h);
+            let mut px = vec![h.app.clear_color(&h.ctx.global_style().visuals); w * hgt];
+            for p in prims {
+                super::paint(&mut px, w, hgt, *ppp, p, tex);
+            }
+            px.iter()
+                .map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8))
+                .collect()
+        };
+        let strokes = std::mem::take(&mut h.app.page().strokes);
+        let without = capture(h);
+        h.app.page().strokes = strokes;
+        let with = capture(h);
+        (without, with)
+    }
+
+    #[test]
+    fn dark_pages_paint_dark_ink_light_and_the_stored_colour_never_changes() {
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let luma = |c: [u8; 3]| 0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32;
+        let stored = [20u8, 24, 30, 255];
+        let mut h = Harness::sized(egui::vec2(1000.0, 700.0), Some(1.0), false);
+        // an empty page with one thick dark stroke on it, the toolbar out of the way
+        h.app.st.p.ink_dock = false;
+        {
+            let page = h.app.page();
+            page.blocks.clear();
+            page.strokes = vec![crate::model::Stroke {
+                id: 4242,
+                points: (0..40)
+                    .map(|i| [200.0 + i as f32 * 8.0, 260.0, 1.0])
+                    .collect(),
+                color: stored,
+                width: 14.0,
+                highlighter: false,
+                pen: crate::model::PenKind::Ballpoint,
+                t: 0.0,
+            }];
+        }
+        let mut seen = vec![];
+        for dark in [true, false, true] {
+            h.app.st.p.dark = dark;
+            crate::apply_prefs(&h.ctx, &h.app.st.p);
+            let (without, with) = ink_pixels(&mut h);
+            let changed: Vec<[u8; 3]> = with
+                .iter()
+                .zip(&without)
+                .filter(|(a, b)| a != b)
+                .map(|(a, _)| *a)
+                .collect();
+            assert!(
+                changed.len() > 500,
+                "the stroke was drawn ({} px)",
+                changed.len()
+            );
+            // the page colour behind it
+            let page = without[(260usize + 100) * 1000 + 300];
+            let ink = *changed
+                .iter()
+                .max_by(|a, b| {
+                    (luma(**a) - luma(page))
+                        .abs()
+                        .total_cmp(&(luma(**b) - luma(page)).abs())
+                })
+                .unwrap();
+            seen.push((dark, luma(ink), luma(page)));
+            assert_eq!(
+                h.app.page().strokes[0].color,
+                stored,
+                "painting on {} changed the stored colour",
+                if dark { "dark" } else { "light" }
+            );
+        }
+        for (dark, ink, page) in seen {
+            if dark {
+                assert!(
+                    ink > page + 60.0,
+                    "light ink on the dark page: {ink} on {page}"
+                );
+            } else {
+                assert!(
+                    ink < page - 60.0,
+                    "dark ink on the light page: {ink} on {page}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_lasso_loop_selects_moves_and_deletes_ink() {
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.0), false);
+        blank_page_with_pen(&mut h);
+        h.app.st.p.ink_dock = false;
+        let make = |id: u64, x: f32| crate::model::Stroke {
+            id,
+            points: (0..12).map(|i| [x + i as f32 * 6.0, 150.0, 0.8]).collect(),
+            color: [30, 30, 30, 255],
+            width: 3.0,
+            highlighter: false,
+            pen: crate::model::PenKind::Fountain,
+            t: 0.0,
+        };
+        h.app.page().strokes = vec![make(1, 300.0), make(2, 700.0)];
+        h.app.st.canvas.tool = crate::Tool::Lasso;
+        // where the page's origin is on screen: the strokes are the only difference between two renderings
+        // (the first pair settles the page's fit-to-width zoom, the second one is measured)
+        for _ in 0..40 {
+            h.run(vec![]);
+        }
+        let _ = ink_pixels(&mut h);
+        let (without, with) = ink_pixels(&mut h);
+        let (mut left, mut top, mut right) = (usize::MAX, usize::MAX, 0usize);
+        for (i, (a, b)) in with.iter().zip(&without).enumerate() {
+            // only the dark ink on the page: the status line, rules and margins may change a little
+            let (x, y) = (i % 1280, i / 1280);
+            let dark = |c: &[u8; 3]| c[0] as u32 + c[1] as u32 + c[2] as u32;
+            if dark(a) + 150 < dark(b) && x > 470 && (300..760).contains(&y) {
+                left = left.min(x);
+                right = right.max(x);
+                top = top.min(y);
+            }
+        }
+        assert!(left < 1280, "the strokes are on screen");
+        // the page is zoomed to fit the window: the two strokes span 466 page units
+        let k = (right - left) as f32 / 466.0;
+        let o = egui::pos2(left as f32 - 300.0 * k, top as f32 - 149.0 * k);
+        let at = |x: f32, y: f32| o + egui::vec2(x, y) * k;
+        let button = |p, pressed| egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        // a loop around the first stroke only
+        let loop_pts = [
+            (280.0, 110.0),
+            (390.0, 110.0),
+            (390.0, 190.0),
+            (280.0, 190.0),
+            (280.0, 112.0),
+        ];
+        h.run(vec![egui::Event::PointerMoved(at(
+            loop_pts[0].0,
+            loop_pts[0].1,
+        ))]);
+        h.run(vec![button(at(loop_pts[0].0, loop_pts[0].1), true)]);
+        for (x, y) in &loop_pts[1..] {
+            h.run(vec![egui::Event::PointerMoved(at(*x, *y))]);
+        }
+        h.run(vec![button(at(280.0, 112.0), false)]);
+        h.run(vec![]);
+        assert_eq!(
+            h.app.st.canvas.selected,
+            vec![1],
+            "only the ink in the loop"
+        );
+        let before = h.app.page().strokes[0].points[0];
+        // drag it
+        let grab = at(330.0, 150.0);
+        h.run(vec![egui::Event::PointerMoved(grab)]);
+        h.run(vec![button(grab, true)]);
+        for k in 1..=5 {
+            h.run(vec![egui::Event::PointerMoved(
+                grab + egui::vec2(10.0 * k as f32, 6.0 * k as f32),
+            )]);
+        }
+        h.run(vec![button(grab + egui::vec2(50.0, 30.0), false)]);
+        h.run(vec![]);
+        let after = h.app.page().strokes[0].points[0];
+        assert!(
+            after[0] > before[0] + 20.0 && after[1] > before[1] + 10.0,
+            "moved: {before:?} -> {after:?}"
+        );
+        assert_eq!(
+            h.app.page().strokes[1].points[0][0],
+            700.0,
+            "the other stroke stayed"
+        );
+        assert_eq!(h.app.page().strokes[0].color, [30, 30, 30, 255]);
+        // delete with the toolbar's Delete key
+        key(&mut h, egui::Key::Delete, Default::default());
+        h.run(vec![]);
+        assert_eq!(
+            h.app
+                .page()
+                .strokes
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+    }
+
     fn key(h: &mut Harness, key: egui::Key, modifiers: egui::Modifiers) {
         h.run(vec![egui::Event::Key {
             key,
@@ -813,6 +1219,77 @@ mod clickthrough {
         }
     }
 
+    /// Frames enough for the toolbar to have slid in, so the next change shows on its own.
+    fn settle(h: &mut Harness) {
+        for _ in 0..30 {
+            h.run(vec![]);
+        }
+    }
+
+    /// A few handwritten-looking lines on the open page: black, blue, a highlighter band.
+    fn sample_ink(h: &mut Harness) {
+        let wave = |x0: f32, y0: f32, n: usize, amp: f32| -> Vec<[f32; 3]> {
+            (0..n)
+                .map(|i| {
+                    let t = i as f32;
+                    [
+                        x0 + t * 7.0,
+                        y0 + (t * 0.5).sin() * amp + (t * 1.7).cos() * 2.0,
+                        0.35 + 0.6 * ((t * 0.21).sin() * 0.5 + 0.5),
+                    ]
+                })
+                .collect()
+        };
+        let mk = |id: u64, pts, color, width, highlighter| crate::model::Stroke {
+            id,
+            points: pts,
+            color,
+            width,
+            highlighter,
+            pen: crate::model::PenKind::Fountain,
+            t: 0.0,
+        };
+        let page = h.app.page();
+        page.blocks.clear();
+        page.strokes = vec![
+            mk(
+                1,
+                wave(60.0, 120.0, 46, 14.0),
+                [20, 24, 30, 255],
+                3.0,
+                false,
+            ),
+            mk(
+                2,
+                wave(60.0, 190.0, 38, 10.0),
+                [30, 41, 59, 255],
+                3.0,
+                false,
+            ),
+            mk(
+                3,
+                wave(60.0, 260.0, 30, 12.0),
+                [37, 99, 235, 255],
+                3.0,
+                false,
+            ),
+            mk(
+                4,
+                wave(60.0, 330.0, 34, 6.0),
+                [220, 38, 38, 255],
+                3.0,
+                false,
+            ),
+            mk(
+                5,
+                wave(80.0, 395.0, 40, 3.0),
+                [253, 224, 71, 120],
+                16.0,
+                true,
+            ),
+        ];
+    }
+
     /// Draws the main screens at laptop, narrow and phone sizes, light and dark, English and German, to
     /// look the layout over (not a check).
     #[test]
@@ -840,6 +1317,47 @@ mod clickthrough {
                 h.app.st.tab = crate::Tab::Draw;
                 h.app.st.canvas.tool = crate::Tool::Pen;
                 h.app.st.p.ribbon_open = true;
+            }),
+            ("dock", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+            }),
+            ("dock-flyout", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                settle(h);
+                h.app.st.canvas.dock.flyout = true;
+            }),
+            ("dock-hl", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Highlighter;
+                settle(h);
+                h.app.st.canvas.dock.flyout = true;
+            }),
+            ("dock-eraser", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Eraser;
+                settle(h);
+                h.app.st.canvas.dock.flyout = true;
+            }),
+            ("dock-away", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                // out first, so that the slide-away is the pen's doing, not a new tool
+                for _ in 0..4 {
+                    h.run(vec![]);
+                }
+                h.app.st.canvas.dock.open = false;
+            }),
+            ("dock-type", |h| {
+                sample_ink(h);
+            }),
+            ("dock-left", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Lasso;
+                h.app.st.p.ink_dock_edge = crate::chrome::ink_dock::Edge::Left;
+                settle(h);
+                h.app.st.canvas.dock.flyout = true;
             }),
             ("tab-ai", |h| {
                 h.app.st.tab = crate::Tab::Ai;

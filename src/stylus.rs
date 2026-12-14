@@ -44,6 +44,16 @@ pub(crate) const PALM_GRACE: f64 = 0.5;
 /// A pen that has been silent this long is no longer "down" (its End event got lost).
 const STALE: f64 = 3.0;
 
+/// How far the pen is tipped over, 0 (upright) to 1 (lying down), when the device says; none for a finger,
+/// a mouse or a pen that does not report it. Only Android reports it (winit has it as a Leaf Notes addition).
+pub(crate) fn pen_tilt() -> Option<f32> {
+    #[cfg(target_os = "android")]
+    let angle = winit::platform::android::stylus_tilt();
+    #[cfg(not(target_os = "android"))]
+    let angle: Option<f32> = None;
+    angle.map(crate::canvas::ink_style::tilt_from_angle)
+}
+
 /// What to do with one touch event.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Verdict {

@@ -4,13 +4,17 @@ mod audio_bar;
 mod blocks;
 mod deck;
 mod ink;
+pub(crate) mod ink_style;
+pub(crate) mod lasso;
 mod popup;
 pub(crate) mod taper;
 
 pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
-pub(crate) use ink::{ink_input, paint_stroke, selection_bounds, selection_handles, trail};
+pub(crate) use ink::{
+    ink_input, paint_stroke, paint_stroke_as, selection_bounds, selection_handles, trail,
+};
 pub(crate) use popup::Popup;
 
 use crate::chrome::format_date;
@@ -731,13 +735,12 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         if !pictures {
             let dark = ui.visuals().dark_mode;
             for s in page.strokes.iter().filter(|s| s.highlighter) {
-                if dark {
-                    let mut f = s.clone();
-                    f.color[3] = (f.color[3] as f32 * 0.6) as u8;
-                    paint_stroke(&ui.painter_at(rect), &f, o);
-                } else {
-                    paint_stroke(&ui.painter_at(rect), s, o);
-                }
+                paint_stroke_as(
+                    &ui.painter_at(rect),
+                    s,
+                    o,
+                    ink_style::stroke_color(s, dark, false),
+                );
             }
         }
         for b in page
@@ -853,33 +856,23 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         vec![]
     };
     let dark = ui.visuals().dark_mode;
-    let shown = |s: &Stroke| -> Option<Stroke> {
-        let [r, g, b, a] = s.color;
-        if !dark || 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32 >= 60.0 {
-            return None;
-        }
-        let p = s.points.get(s.points.len() / 2)?;
-        if pictures.iter().any(|q| q.contains(Pos2::new(p[0], p[1]))) {
-            return None;
-        }
-        Some(Stroke {
-            color: [226, 230, 228, a],
-            ..s.clone()
-        })
+    // The colour a stroke is painted in on this page. The stroke itself keeps the colour it was drawn with.
+    let shown = |s: &Stroke| -> [u8; 4] {
+        let over_picture = s
+            .points
+            .get(s.points.len() / 2)
+            .is_some_and(|p| pictures.iter().any(|q| q.contains(Pos2::new(p[0], p[1]))));
+        ink_style::stroke_color(s, dark, over_picture)
     };
     for s in page.strokes.iter().filter(|s| !s.highlighter) {
-        let light = shown(s);
-        let s = light.as_ref().unwrap_or(s);
+        let mut col = shown(s);
         if later.as_ref().is_some_and(|f| f(s.t)) {
-            let mut faded = s.clone();
-            faded.color[3] = (faded.color[3] as f32 * 0.22) as u8;
-            paint_stroke(&painter, &faded, o);
-        } else {
-            paint_stroke(&painter, s, o);
+            col[3] = (col[3] as f32 * 0.22) as u8;
         }
+        paint_stroke_as(&painter, s, o, col);
     }
     if let Some(s) = &st.canvas.current {
-        paint_stroke(&painter, shown(s).as_ref().unwrap_or(s), o);
+        paint_stroke_as(&painter, s, o, shown(s));
     }
     if st.canvas.tool == Tool::Eraser {
         st.canvas.selected.clear();
@@ -1053,8 +1046,8 @@ mod tests {
             pos2(10.0, 10.0),
             pos2(0.0, 10.0),
         ];
-        assert!(super::ink::point_in_poly(pos2(5.0, 5.0), &sq));
-        assert!(!super::ink::point_in_poly(pos2(15.0, 5.0), &sq));
+        assert!(super::lasso::point_in_poly(pos2(5.0, 5.0), &sq));
+        assert!(!super::lasso::point_in_poly(pos2(15.0, 5.0), &sq));
         let mut t = String::from("x + ");
         assert_eq!(
             super::blocks::insert_snippet(&mut t, 4, 4, r"\frac{}{}"),

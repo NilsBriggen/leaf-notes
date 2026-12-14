@@ -232,6 +232,12 @@ pub(crate) struct Prefs {
     pub check_updates: bool,
     /// The left rail is folded down to icons.
     pub rail_collapsed: bool,
+    /// The floating ink toolbar is on.
+    pub ink_dock: bool,
+    /// Which page edge it sits on.
+    pub ink_dock_edge: chrome::ink_dock::Edge,
+    /// It slides away while the pen writes.
+    pub ink_autohide: bool,
 }
 
 impl Default for Prefs {
@@ -287,6 +293,9 @@ impl Default for Prefs {
             high_contrast: false,
             check_updates: true,
             rail_collapsed: false,
+            ink_dock: true,
+            ink_dock_edge: chrome::ink_dock::Edge::default(),
+            ink_autohide: true,
         }
     }
 }
@@ -3253,6 +3262,7 @@ impl eframe::App for NotesApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.st.canvas.frame_force = None;
+        self.st.canvas.tilt = None;
         if let Some(t) = self.st.canvas.stylus.take_restore() {
             self.st.canvas.tool = t;
         }
@@ -3317,6 +3327,7 @@ impl eframe::App for NotesApp {
                         if let Some(f) = pressure {
                             self.st.canvas.force = Some(f);
                             self.st.canvas.frame_force = Some(f);
+                            self.st.canvas.tilt = stylus::pen_tilt();
                             self.st.canvas.last_pen_at = i.time;
                         }
                         if *phase == egui::TouchPhase::Start
@@ -3681,7 +3692,7 @@ impl eframe::App for NotesApp {
         // On phones / narrow drawers, when a full-width drawer (Nav or AI) is open, skip CentralPanel so no sliver renders.
         let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W
             && (self.st.p.show_nav || self.st.p.show_ai);
-        egui::CentralPanel::default()
+        let central = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 if phone_covered {
@@ -3732,6 +3743,16 @@ impl eframe::App for NotesApp {
                     &self.store.study,
                 );
             });
+        if !phone_covered
+            && !self.st.canvas.typing_kb
+            && self.st.canvas.capture.is_none()
+            && self.st.modals.is_empty()
+        {
+            chrome::ink_dock::show(&ctx, &mut self.st, central.response.rect);
+        }
+        if std::mem::take(&mut self.st.canvas.dock.delete) {
+            self.delete_selected_ink();
+        }
         if let Some(t) = self.st.canvas.open_link.take() {
             self.open_title(&t);
         }

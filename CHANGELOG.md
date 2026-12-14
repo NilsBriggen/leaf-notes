@@ -2,6 +2,25 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.6.0 — 2026-12-14
+
+A floating pen toolbar that gets out of the way, ink that stays readable on dark pages, and a lasso you can trust.
+
+**Pen toolbar**
+- A glass pill on the page edge (bottom by default; left, top or right from its options) with three quick pens, the highlighter, eraser, lasso and a flyout for colour, size and pressure feel. While you write it slides away; a tap on the thin bar at the edge brings it back. Turn auto-hide or the toolbar off in Settings › Pen & input. On a phone held upright it stands on the right edge instead of a row that would not fit.
+
+**Dark pages**
+- Black and dark-grey ink is painted light on a dark page (white and light-grey ink dark on a light one), and dark colours keep their hue but are lifted until they can be read. Only the painting changes: the stored colour of every stroke stays as it was drawn, so the same note reads right in both themes. Ink on a picture keeps its own colour.
+
+**Lasso**
+- Selection is by the path inside the loop, not by point count, so a long line drawn with two points no longer jumps into a small loop. Moving a selection now marks the page as changed so it is saved.
+
+**Pen feel**
+- Soft, Medium and Firm pressure curves (the slider in the ribbon still sets any value in between). A tilted highlighter lays a broader band, on pens that report their tilt.
+
+**Translations**
+- A test checks the German and French table for blanks, duplicates, copies of the English and lost placeholders.
+
 ## 0.5.0 — 2026-12-14
 
 A OneNote-style sidebar, smooth ink that never jumps, native S Pen handling and a real vector icon set.

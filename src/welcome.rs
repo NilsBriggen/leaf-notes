@@ -8,6 +8,12 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
+    ("0.6.0", &[
+        "A floating pen toolbar: three quick pens, highlighter, eraser and lasso on a glass pill. It slides away while you write and comes back with a tap on the thin bar at the page edge.",
+        "Dark pages show black ink as light ink, and white ink on a light page as dark ink, without changing what was stored: notes stay readable in both themes.",
+        "Lasso: draw a loop around ink to select it, drag to move it, or delete it. Long straight lines are picked by their length.",
+        "Choose how pen pressure feels (Soft, Medium, Firm) and tilt the highlighter on pens that report tilt for a broader band.",
+    ]),
     ("0.5.0", &[
         "A cleaner sidebar: notebooks and shortcuts on the left, your sections as tabs above the pages, and a rail that folds down to icons.",
         "Ink is smoother and never jumps when the pen lifts: strokes are drawn as tapered curves while you write.",

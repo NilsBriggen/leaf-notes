@@ -125,6 +125,8 @@ impl NotesApp {
                             row(ui, "Draw with the mouse or trackpad", "On Linux, drawing tablets act like a mouse — switch this on to draw with them.", |ui| { toggle(ui, &mut p.draw_mouse); });
                             row(ui, "Draw with a finger", "Some phones report finger pressure like a pen; on those, fingers may still draw.", |ui| { toggle(ui, &mut p.draw_finger); });
                             row(ui, "Pressure-sensitive lines", "Press harder for thicker ink (fountain pen, pencil). Off: even lines.", |ui| { toggle(ui, &mut p.pressure); });
+                            row(ui, "Floating pen toolbar", "A glass pill over the page with three quick pens, the highlighter, eraser and lasso.", |ui| { toggle(ui, &mut p.ink_dock); });
+                            row(ui, "Auto-hide the pen toolbar", "It slides away while the pen writes; tap the thin bar at the page edge to bring it back.", |ui| { toggle(ui, &mut p.ink_autohide); });
                             row(ui, "Smoothing", "Irons out shaky lines; higher values trail the pen slightly.", |ui| { ui.add(egui::Slider::new(&mut p.stabilizer, 0.0..=1.0).show_value(false)); });
                             row_below(ui, "Hold still to snap shapes", "Draw a line, box or circle and keep the pen still at the end: it turns into a perfect one.", |ui| {
                                 toggle(ui, &mut p.snap_shapes);

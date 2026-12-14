@@ -725,16 +725,7 @@ impl NotesApp {
                     pts.push([x, y, pr]);
                 }
                 let dark = ui.visuals().dark_mode;
-                let preview_col = if dark {
-                    let [r, g, b, a] = pen.color;
-                    if 0.2126 * (r as f32) + 0.7152 * (g as f32) + 0.0722 * (b as f32) < 60.0 {
-                        [226, 230, 228, a]
-                    } else {
-                        pen.color
-                    }
-                } else {
-                    pen.color
-                };
+                let preview_col = crate::canvas::ink_style::display_color(pen.color, dark);
                 let sample = Stroke {
                     id: 0,
                     points: pts,

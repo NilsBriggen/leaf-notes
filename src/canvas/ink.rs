@@ -1,6 +1,6 @@
 //! Ink drawing, smoothing, painting, erasing, lasso selection, and transform handles.
 
-use super::taper;
+use super::{ink_style, lasso, taper};
 use crate::*;
 use eframe::egui::{Align2, FontId, Rect, Sense};
 
@@ -27,7 +27,7 @@ pub(crate) fn sel_button_tap(page: &mut Page, st: &mut St, p: Pos2) -> bool {
     st.snap(page);
     if k == 0 {
         let sel = std::mem::take(&mut st.canvas.selected);
-        page.strokes.retain(|s| !sel.contains(&s.id));
+        lasso::remove(&mut page.strokes, &sel);
         st.say("Deleted. Undo brings it back.");
     } else {
         let copies: Vec<Stroke> = page
@@ -185,6 +185,11 @@ fn stroke_extent(s: &Stroke) -> f32 {
 }
 
 pub(crate) fn paint_stroke(painter: &egui::Painter, s: &Stroke, o: Pos2) {
+    paint_stroke_as(painter, s, o, s.color);
+}
+
+/// Paint the stroke in `color` instead of its own (dark pages show dark ink light). The stroke is not changed.
+pub(crate) fn paint_stroke_as(painter: &egui::Painter, s: &Stroke, o: Pos2, color: [u8; 4]) {
     if s.points.is_empty() {
         return;
     }
@@ -203,7 +208,7 @@ pub(crate) fn paint_stroke(painter: &egui::Painter, s: &Stroke, o: Pos2) {
     if !painter.clip_rect().intersects(bounds) {
         return;
     }
-    let col = c4(s.color);
+    let col = c4(color);
     if s.points.len() == 1 {
         painter.circle_filled(
             Pos2::new(o.x + s.points[0][0], o.y + s.points[0][1]),
@@ -283,27 +288,14 @@ pub(crate) fn seg_width(s: &Stroke, p: f32, dx: f32, dy: f32) -> f32 {
         return s.width;
     }
     match s.pen {
-        PenKind::Fountain => s.width * (0.35 + 0.65 * p),
-        PenKind::Ballpoint => s.width * (0.8 + 0.2 * p),
-        PenKind::Pencil => s.width * (0.55 + 0.45 * p),
+        PenKind::Fountain | PenKind::Ballpoint | PenKind::Pencil => {
+            s.width * ink_style::width_share(s.pen, p)
+        }
         PenKind::Calligraphy => {
             s.width * 1.8 * (0.18 + 0.82 * (dy.atan2(dx) - std::f32::consts::FRAC_PI_4).sin().abs())
         }
         PenKind::Marker => s.width * 1.6,
     }
-}
-
-pub(crate) fn point_in_poly(p: Pos2, poly: &[Pos2]) -> bool {
-    let mut inside = false;
-    let mut j = poly.len() - 1;
-    for i in 0..poly.len() {
-        let (a, b) = (poly[i], poly[j]);
-        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
 }
 
 /// Pen, highlighter, shapes, eraser and lasso.
@@ -394,14 +386,18 @@ pub(crate) fn ink_input(
                             if st.p.pressure {
                                 st.canvas
                                     .frame_force
-                                    .map(|f| f.clamp(0.0, 1.0).powf(st.p.pressure_curve))
+                                    .map(|f| ink_style::shape_pressure(f, st.p.pressure_curve))
                                     .unwrap_or(0.8)
                             } else {
                                 0.85
                             },
                         ]],
                         color: if hl { st.p.hl_color } else { pen.color },
-                        width: if hl { st.p.hl_width } else { pen.width },
+                        width: if hl {
+                            ink_style::highlighter_width(st.p.hl_width, st.canvas.tilt)
+                        } else {
+                            pen.width
+                        },
                         highlighter: hl,
                         pen: pen.kind,
                         t: now_f(),
@@ -510,7 +506,7 @@ pub(crate) fn ink_input(
                                 } else {
                                     force
                                         .or(st.canvas.frame_force)
-                                        .map(|f| f.clamp(0.0, 1.0).powf(st.p.pressure_curve))
+                                        .map(|f| ink_style::shape_pressure(f, st.p.pressure_curve))
                                         .unwrap_or_else(|| {
                                             last[2] * 0.75
                                                 + (1.1 - d / 28.0).clamp(0.45, 1.0) * 0.25
@@ -562,17 +558,8 @@ pub(crate) fn ink_input(
                 }
                 Tool::Lasso => {
                     if st.canvas.moving {
-                        let d = resp.drag_delta();
-                        for s in page
-                            .strokes
-                            .iter_mut()
-                            .filter(|s| st.canvas.selected.contains(&s.id))
-                        {
-                            for q in &mut s.points {
-                                q[0] += d.x;
-                                q[1] += d.y;
-                            }
-                        }
+                        lasso::translate(&mut page.strokes, &st.canvas.selected, resp.drag_delta());
+                        st.dirty = true;
                     } else if st.canvas.sel_press.is_none() {
                         st.canvas.lasso.push(p);
                     }
@@ -666,19 +653,7 @@ pub(crate) fn ink_input(
                     }
                 } else if st.canvas.lasso.len() > 2 {
                     let poly = std::mem::take(&mut st.canvas.lasso);
-                    st.canvas.selected = page
-                        .strokes
-                        .iter()
-                        .filter(|s| {
-                            let inside = s
-                                .points
-                                .iter()
-                                .filter(|q| point_in_poly(Pos2::new(q[0], q[1]), &poly))
-                                .count();
-                            inside * 2 > s.points.len()
-                        })
-                        .map(|s| s.id)
-                        .collect();
+                    st.canvas.selected = lasso::select(&page.strokes, &poly);
                     if st.canvas.selected.is_empty() {
                         st.say("Nothing selected — draw a loop around the ink.");
                     } else if st.canvas.selected.len() == 1 {
@@ -708,15 +683,7 @@ pub(crate) fn ink_input(
             Tool::Pen => {
                 let pen = *st.pen();
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-                let [r, g, b, a] = pen.color;
-                let dark = ui.visuals().dark_mode;
-                let col = if dark
-                    && 0.2126 * (r as f32) + 0.7152 * (g as f32) + 0.0722 * (b as f32) < 60.0
-                {
-                    c4([226, 230, 228, a])
-                } else {
-                    c4(pen.color)
-                };
+                let col = c4(ink_style::display_color(pen.color, ui.visuals().dark_mode));
                 painter.circle_filled(h, (pen.width * 0.5).max(1.5), col);
             }
             Tool::Highlighter => {

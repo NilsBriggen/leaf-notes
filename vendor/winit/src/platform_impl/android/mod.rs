@@ -415,6 +415,10 @@ impl<T: 'static> EventLoop<T> {
                             PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
                         let id = pointer.pointer_id() as u64;
                         let stylus = matches!(pointer.tool_type(), android_activity::input::ToolType::Stylus | android_activity::input::ToolType::Eraser);
+                        // Leaf Notes: remember how far this stylus is tipped, for the app to ask for.
+                        crate::platform::android::set_stylus_tilt(
+                            stylus.then(|| pointer.axis_value(android_activity::input::Axis::Tilt)),
+                        );
                         if stylus {
                             match phase {
                                 event::TouchPhase::Started => {

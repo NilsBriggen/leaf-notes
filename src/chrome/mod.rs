@@ -2,6 +2,7 @@
 
 mod ai_pane;
 mod dialogs;
+pub(crate) mod ink_dock;
 mod nav;
 mod rail;
 mod ribbon;
