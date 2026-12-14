@@ -153,7 +153,9 @@ fn parse_host(rest: &str) -> Option<String> {
 /// True only for loopback addresses (`localhost`, `127.0.0.1`, `::1`, or `127.x.x.x`).
 /// Auto-allowed over `http://` because traffic never leaves the local machine.
 pub(crate) fn is_loopback_host(rest: &str) -> bool {
-    let Some(host) = parse_host(rest) else { return false };
+    let Some(host) = parse_host(rest) else {
+        return false;
+    };
     match host.parse::<std::net::IpAddr>() {
         Ok(ip) => ip.is_loopback(),
         Err(_) => host == "localhost",
@@ -163,7 +165,9 @@ pub(crate) fn is_loopback_host(rest: &str) -> bool {
 /// True for non-loopback private LAN / link-local / `.local` hosts where `http://` requires
 /// an explicit opt-in (`allow_lan_http`) and warning.
 pub(crate) fn is_private_lan_host(rest: &str) -> bool {
-    let Some(host) = parse_host(rest) else { return false };
+    let Some(host) = parse_host(rest) else {
+        return false;
+    };
     if is_loopback_host(rest) {
         return false;
     }
@@ -210,7 +214,8 @@ pub struct PendingBase(Vec<u8>);
 
 impl PendingBase {
     pub fn commit(&self, home: &Path) -> Result<(), String> {
-        write_atomic(&home.join(BASE_FILE), &self.0).map_err(|e| tf!("Couldn't save the sync state: {e}", e = e))
+        write_atomic(&home.join(BASE_FILE), &self.0)
+            .map_err(|e| tf!("Couldn't save the sync state: {e}", e = e))
     }
 }
 
@@ -250,11 +255,21 @@ fn split_store(store: &Store) -> Result<(Store, PagePayloads), String> {
                     stubs.push(page_stub(p));
                 }
             }
-            sections.push(Section { pages: stubs, ..s.clone_meta() });
+            sections.push(Section {
+                pages: stubs,
+                ..s.clone_meta()
+            });
         }
-        notebooks.push(Notebook { sections, ..n.clone_meta() });
+        notebooks.push(Notebook {
+            sections,
+            ..n.clone_meta()
+        });
     }
-    let library = Store { notebooks, trash: store.trash.clone(), study: store.study.clone() };
+    let library = Store {
+        notebooks,
+        trash: store.trash.clone(),
+        study: store.study.clone(),
+    };
     Ok((library, pages))
 }
 
@@ -314,7 +329,10 @@ fn hydrate_v2(
                         .to_string()
                 })?;
                 let loaded: Page = serde_json::from_slice(&bytes).map_err(|e| {
-                    tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e)
+                    tf!(
+                        "The synced notes couldn't be read ({e}), so nothing was changed.",
+                        e = e
+                    )
                 })?;
                 *p = loaded;
             }
@@ -331,7 +349,13 @@ fn hydrate_v2(
 }
 
 /// One sync round. `home` is this device's data folder. `quick` uses short timeouts (when closing the app).
-pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, String> {
+pub fn run(
+    s: &SyncSettings,
+    home: &Path,
+    local: &Store,
+    first: Option<First>,
+    quick: bool,
+) -> Result<Outcome, String> {
     let remote = Remote::new(s, quick)?;
     // closing the app: the files get about 10 s in all, the rest go next time
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -348,7 +372,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
 
     // Several tries: if another device writes in between, fetch its version and merge again.
     for _ in 0..4 {
-        let known = base.as_ref().map(|b| b.tag.as_str()).filter(|t| !t.is_empty());
+        let known = base
+            .as_ref()
+            .map(|b| b.tag.as_str())
+            .filter(|t| !t.is_empty());
         let shared: Option<SharedState> = match remote.get_library(known)? {
             Got::Same => {
                 let b = base.as_ref().expect("Same only with a base");
@@ -391,7 +418,11 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             (Some(sh), _, Some(First::UseShared)) => sh.store.clone(),
             (Some(sh), Some(b), _) => merge(&b.store, local, &sh.store)?,
             (Some(sh), None, Some(First::Merge)) => merge(
-                &Store { notebooks: vec![], trash: vec![], study: HashMap::new() },
+                &Store {
+                    notebooks: vec![],
+                    trash: vec![],
+                    study: HashMap::new(),
+                },
                 local,
                 &sh.store,
             )?,
@@ -399,7 +430,13 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
                 // the untouched sample notebook isn't "this device's notes": the synced ones simply replace it
                 if has_notes(local) && !untouched_sample(local) {
                     return Ok(Outcome::AskFirst {
-                        pages: sh.store.notebooks.iter().flat_map(|n| &n.sections).map(|s| s.pages.len()).sum(),
+                        pages: sh
+                            .store
+                            .notebooks
+                            .iter()
+                            .flat_map(|n| &n.sections)
+                            .map(|s| s.pages.len())
+                            .sum(),
                     });
                 }
                 sh.store.clone()
@@ -410,8 +447,13 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
         // Compute referenced attachments so we never upload local orphan files.
         let referenced = storage::store_files(&merged);
         let merged_legacy_locked = storage::has_unmanifested_locked_section(&merged)
-            || shared.as_ref().is_some_and(|sh| sh.legacy_locked && storage::has_unmanifested_locked_section(&sh.store));
-        let mut have: Vec<String> = shared.as_ref().map(|sh| sh.files.clone()).unwrap_or_default();
+            || shared.as_ref().is_some_and(|sh| {
+                sh.legacy_locked && storage::has_unmanifested_locked_section(&sh.store)
+            });
+        let mut have: Vec<String> = shared
+            .as_ref()
+            .map(|sh| sh.files.clone())
+            .unwrap_or_default();
         let mut have_set: HashSet<String> = have.iter().cloned().collect();
         let (mut up, mut down) = (0, 0);
 
@@ -425,7 +467,8 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             }
             if s.max_recording_mb > 0
                 && f.ends_with(".wav")
-                && std::fs::metadata(files.join(&f)).is_ok_and(|m| m.len() > s.max_recording_mb as u64 * 1_000_000)
+                && std::fs::metadata(files.join(&f))
+                    .is_ok_and(|m| m.len() > s.max_recording_mb as u64 * 1_000_000)
             {
                 continue;
             }
@@ -481,7 +524,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
 
         // Split merged store into library stubs + per-page payloads and upload only changed pages.
         let (library, merged_pages) = split_store(&merged)?;
-        let merged_page_hashes: HashMap<u64, String> = merged_pages.iter().map(|(&id, (h, _))| (id, h.clone())).collect();
+        let merged_page_hashes: HashMap<u64, String> = merged_pages
+            .iter()
+            .map(|(&id, (h, _))| (id, h.clone()))
+            .collect();
         let remote_hashes = shared.as_ref().map(|sh| &sh.page_hashes);
 
         let need_write = shared.as_ref().is_none_or(|sh| {
@@ -493,7 +539,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
         });
 
         let tag = if !need_write {
-            shared.as_ref().and_then(|sh| sh.tag.clone()).unwrap_or_default()
+            shared
+                .as_ref()
+                .and_then(|sh| sh.tag.clone())
+                .unwrap_or_default()
         } else {
             for (&id, (h, bytes)) in &merged_pages {
                 let already_remote = remote_hashes.and_then(|m| m.get(&id)) == Some(h);
@@ -542,9 +591,14 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             store: merged.clone(),
         })
         .map_err(|e| e.to_string())?;
-        let problem = failed
-            .first()
-            .map(|(f, e)| tf!("{n} file(s) couldn't be synced this time (first: {f}: {e}).", n = failed.len(), f = f, e = e));
+        let problem = failed.first().map(|(f, e)| {
+            tf!(
+                "{n} file(s) couldn't be synced this time (first: {f}: {e}).",
+                n = failed.len(),
+                f = f,
+                e = e
+            )
+        });
         let changed = canon(&merged) != canon(local);
         return Ok(Outcome::Synced {
             store: merged,
@@ -563,10 +617,17 @@ fn parse_manifest_v2(bytes: &[u8]) -> Result<RemoteManifest, String> {
         crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string()
     })?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
-        return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
+        return Err(crate::tr(
+            "The synced notes come from a newer Leaf Notes — update this app to keep syncing.",
+        )
+        .into());
     }
-    serde_json::from_value::<RemoteManifest>(v)
-        .map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))
+    serde_json::from_value::<RemoteManifest>(v).map_err(|e| {
+        tf!(
+            "The synced notes couldn't be read ({e}), so nothing was changed.",
+            e = e
+        )
+    })
 }
 
 fn parse_shared_v1(bytes: &[u8]) -> Result<(Store, Vec<String>), String> {
@@ -574,14 +635,26 @@ fn parse_shared_v1(bytes: &[u8]) -> Result<(Store, Vec<String>), String> {
         crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string()
     })?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
-        return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
+        return Err(crate::tr(
+            "The synced notes come from a newer Leaf Notes — update this app to keep syncing.",
+        )
+        .into());
     }
     let store: Store = serde_json::from_value(v.get("store").cloned().unwrap_or(Value::Null))
-        .map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))?;
+        .map_err(|e| {
+            tf!(
+                "The synced notes couldn't be read ({e}), so nothing was changed.",
+                e = e
+            )
+        })?;
     let files = v
         .get("files")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| f.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     Ok((store, files))
 }
@@ -603,12 +676,16 @@ fn untouched_sample(s: &Store) -> bool {
 }
 
 fn has_notes(s: &Store) -> bool {
-    s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).any(|p| {
-        !p.blocks.is_empty()
-            || !p.strokes.is_empty()
-            || p.cards.iter().any(|c| !c.front.is_empty())
-            || (!p.title.trim().is_empty() && p.title != "Untitled page")
-    })
+    s.notebooks
+        .iter()
+        .flat_map(|n| &n.sections)
+        .flat_map(|s| &s.pages)
+        .any(|p| {
+            !p.blocks.is_empty()
+                || !p.strokes.is_empty()
+                || p.cards.iter().any(|c| !c.front.is_empty())
+                || (!p.title.trim().is_empty() && p.title != "Untitled page")
+        })
 }
 
 fn list_files(dir: &Path) -> Vec<String> {
@@ -626,7 +703,10 @@ fn list_files(dir: &Path) -> Vec<String> {
 
 /// Floats and maps compare reliably only after a round trip through JSON text.
 fn canon<T: Serialize>(v: &T) -> Value {
-    serde_json::to_vec(v).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+    serde_json::to_vec(v)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(Value::Null)
 }
 
 pub fn same(a: &Store, b: &Store) -> bool {
@@ -650,8 +730,12 @@ pub fn merge(base: &Store, local: &Store, remote: &Store) -> Result<Store, Strin
         return Ok(s);
     }
     let v = mv(&b, &l, &r, false, None).unwrap_or(l);
-    let mut s: Store = serde_json::from_value(v)
-        .map_err(|e| tf!("Couldn't combine the changes ({e}); nothing was changed.", e = e))?;
+    let mut s: Store = serde_json::from_value(v).map_err(|e| {
+        tf!(
+            "Couldn't combine the changes ({e}); nothing was changed.",
+            e = e
+        )
+    })?;
     tidy(&mut s);
     dedupe(&mut s);
     Ok(s)
@@ -756,7 +840,10 @@ fn mv(b: &Value, l: &Value, r: &Value, strict: bool, field: Option<&str>) -> Res
             for k in lo.keys().chain(ro.keys().filter(|k| !lo.contains_key(*k))) {
                 match (bo.get(k), lo.get(k), ro.get(k)) {
                     (bv, Some(lv), Some(rv)) => {
-                        out.insert(k.clone(), mv(bv.unwrap_or(&Value::Null), lv, rv, strict, Some(k.as_str()))?);
+                        out.insert(
+                            k.clone(),
+                            mv(bv.unwrap_or(&Value::Null), lv, rv, strict, Some(k.as_str()))?,
+                        );
                     }
                     // removed on one side: gone, unless the other side changed it (then keep the change)
                     (Some(bv), Some(v), None) | (Some(bv), None, Some(v)) => {
@@ -789,8 +876,16 @@ fn mv(b: &Value, l: &Value, r: &Value, strict: bool, field: Option<&str>) -> Res
         (Value::Array(la), Value::Array(ra)) if !strict && field == Some("trash") => {
             let empty = vec![];
             let ba = b.as_array().unwrap_or(&empty);
-            let mut out: Vec<Value> = la.iter().filter(|v| !ba.contains(v) || ra.contains(v)).cloned().collect();
-            out.extend(ra.iter().filter(|v| !ba.contains(v) && !la.contains(v)).cloned());
+            let mut out: Vec<Value> = la
+                .iter()
+                .filter(|v| !ba.contains(v) || ra.contains(v))
+                .cloned()
+                .collect();
+            out.extend(
+                ra.iter()
+                    .filter(|v| !ba.contains(v) && !la.contains(v))
+                    .cloned(),
+            );
             Ok(Value::Array(out))
         }
         // `Section::locked_files` manifest (string set): union of both sides so no attachment is lost.
@@ -846,11 +941,17 @@ fn merge_ids(
                 let bv = bv.copied().unwrap_or(&Value::Null);
                 // A locked section's pages are one encrypted blob: if changed on both sides, keep both.
                 let lock = |v: &Value| v.get("lock").cloned().unwrap_or(Value::Null);
-                if is_sections && lock(lv) != lock(bv) && lock(rv) != lock(bv) && lock(lv) != lock(rv) {
+                if is_sections
+                    && lock(lv) != lock(bv)
+                    && lock(rv) != lock(bv)
+                    && lock(lv) != lock(rv)
+                {
                     kept.push(lv.clone());
                     kept_ids.insert(i);
                     let copy = section_copy(rv);
-                    if let Some(cid) = id_of(&copy) { kept_ids.insert(cid); }
+                    if let Some(cid) = id_of(&copy) {
+                        kept_ids.insert(cid);
+                    }
                     kept.push(copy);
                     continue;
                 }
@@ -864,7 +965,9 @@ fn merge_ids(
                             kept.push(lv.clone());
                             kept_ids.insert(i);
                             let copy = conflict_copy(rv);
-                            if let Some(cid) = id_of(&copy) { kept_ids.insert(cid); }
+                            if let Some(cid) = id_of(&copy) {
+                                kept_ids.insert(cid);
+                            }
                             kept.push(copy);
                         }
                     }
@@ -908,7 +1011,8 @@ fn merge_ids(
         }
     }
 
-    let mut out = Vec::with_capacity(kept.len() + front.len() + after.values().map(Vec::len).sum::<usize>());
+    let mut out =
+        Vec::with_capacity(kept.len() + front.len() + after.values().map(Vec::len).sum::<usize>());
     out.extend(front);
     for v in kept {
         let i = id_of(&v).unwrap_or_default();
@@ -938,7 +1042,15 @@ fn conflict_copy(v: &Value) -> Value {
     c["other_of"] = c["id"].clone();
     c["id"] = new_id().into();
     let t = c["title"].as_str().unwrap_or("").to_string();
-    c["title"] = format!("{} (other device)", if t.trim().is_empty() { "Untitled page" } else { &t }).into();
+    c["title"] = format!(
+        "{} (other device)",
+        if t.trim().is_empty() {
+            "Untitled page"
+        } else {
+            &t
+        }
+    )
+    .into();
     for list in ["blocks", "strokes", "cards", "recordings"] {
         if let Some(a) = c[list].as_array_mut() {
             for x in a {
@@ -1006,9 +1118,9 @@ enum Put {
 
 fn hash(b: &[u8]) -> String {
     // FNV-1a: stable across runs and Rust versions (the tag is saved)
-    let h = b
-        .iter()
-        .fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3));
+    let h = b.iter().fold(0xcbf29ce484222325u64, |h, &x| {
+        (h ^ x as u64).wrapping_mul(0x100000001b3)
+    });
     format!("{h:016x}-{}", b.len())
 }
 
@@ -1019,7 +1131,11 @@ impl FolderLock {
     fn acquire(dir: &Path) -> Result<Self, String> {
         let path = dir.join(".sync.lock");
         for _ in 0..10 {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
                 Ok(_) => return Ok(Self(path)),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     // Clean up stale lock left by a crashed process (> 120s old).
@@ -1037,7 +1153,10 @@ impl FolderLock {
                 Err(e) => return Err(tf!("Can't lock sync folder: {e}", e = e)),
             }
         }
-        Err(crate::tr("Another device kept syncing at the same moment — trying again shortly.").into())
+        Err(
+            crate::tr("Another device kept syncing at the same moment — trying again shortly.")
+                .into(),
+        )
     }
 }
 
@@ -1054,7 +1173,10 @@ impl Remote {
             Via::Folder => {
                 let root = PathBuf::from(s.folder.trim());
                 if !root.is_dir() {
-                    return Err(tf!("The folder {root} doesn't exist.", root = root.display()));
+                    return Err(tf!(
+                        "The folder {root} doesn't exist.",
+                        root = root.display()
+                    ));
                 }
                 let d = root.join("LeafNotes");
                 std::fs::create_dir_all(d.join("files"))
@@ -1076,7 +1198,13 @@ impl Remote {
                 let folder = r.drive_folder("Leaf Notes", "root")?;
                 let files = r.drive_folder("files", &folder)?;
                 let pages = r.drive_folder("pages", &folder)?;
-                if let Remote::Drive { folder: f, pages: pg, files: fl, .. } = &mut r {
+                if let Remote::Drive {
+                    folder: f,
+                    pages: pg,
+                    files: fl,
+                    ..
+                } = &mut r
+                {
                     (*f, *pg, *fl) = (folder, pages, files);
                 }
                 Ok(r)
@@ -1088,9 +1216,17 @@ impl Remote {
                 let agent = agent(quick);
                 let auth = format!(
                     "Basic {}",
-                    base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", s.user.trim(), s.password))
+                    base64::engine::general_purpose::STANDARD.encode(format!(
+                        "{}:{}",
+                        s.user.trim(),
+                        s.password
+                    ))
                 );
-                let r = Remote::Dav { agent, dir: format!("{url}/LeafNotes/"), auth };
+                let r = Remote::Dav {
+                    agent,
+                    dir: format!("{url}/LeafNotes/"),
+                    auth,
+                };
                 r.mkcol("")?;
                 r.mkcol("files/")?;
                 r.mkcol("pages/")?;
@@ -1106,7 +1242,9 @@ impl Remote {
         headers: &[(&str, &str)],
         body: Option<Vec<u8>>,
     ) -> Result<ureq::http::Response<ureq::Body>, String> {
-        let Remote::Dav { agent, dir, auth } = self else { unreachable!() };
+        let Remote::Dav { agent, dir, auth } = self else {
+            unreachable!()
+        };
         let mut b = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{dir}{path}"))
@@ -1120,7 +1258,9 @@ impl Remote {
         };
         let resp = r.map_err(|e| tf!("Couldn't reach the sync server: {e}", e = e))?;
         match resp.status().as_u16() {
-            401 | 403 => Err(crate::tr("The sync server refused the user name or password.").into()),
+            401 | 403 => {
+                Err(crate::tr("The sync server refused the user name or password.").into())
+            }
             507 => Err(crate::tr("The sync server is full.").into()),
             _ => Ok(resp),
         }
@@ -1130,8 +1270,13 @@ impl Remote {
         let s = self.dav("MKCOL", path, &[], None)?.status().as_u16();
         match s {
             200..=299 | 301 | 405 => Ok(()),
-            404 | 409 => Err(crate::tr("The server address doesn't point to a folder on the server.").into()),
-            _ => Err(tf!("The sync server answered {s} when creating its folder.", s = s)),
+            404 | 409 => {
+                Err(crate::tr("The server address doesn't point to a folder on the server.").into())
+            }
+            _ => Err(tf!(
+                "The sync server answered {s} when creating its folder.",
+                s = s
+            )),
         }
     }
 
@@ -1142,7 +1287,11 @@ impl Remote {
                 Err(e) => Err(tf!("Couldn't read the synced notes: {e}", e = e)),
                 Ok(b) => {
                     let t = hash(&b);
-                    Ok(if known == Some(t.as_str()) { Got::Same } else { Got::Data(b, t) })
+                    Ok(if known == Some(t.as_str()) {
+                        Got::Same
+                    } else {
+                        Got::Data(b, t)
+                    })
                 }
             },
             Remote::Drive { folder, .. } => match self.drive_find_live(name, folder)? {
@@ -1151,7 +1300,10 @@ impl Remote {
                 Some((id, v)) => {
                     let mut resp = self.gd("GET", &format!("{API}/files/{id}?alt=media"), None)?;
                     if resp.status().as_u16() != 200 {
-                        return Err(tf!("Google Drive answered {status} when reading the notes.", status = resp.status()));
+                        return Err(tf!(
+                            "Google Drive answered {status} when reading the notes.",
+                            status = resp.status()
+                        ));
                     }
                     let b = resp
                         .body_mut()
@@ -1163,13 +1315,20 @@ impl Remote {
                 }
             },
             Remote::Dav { .. } => {
-                let h: Vec<(&str, &str)> = known.map(|t| vec![("if-none-match", t)]).unwrap_or_default();
+                let h: Vec<(&str, &str)> = known
+                    .map(|t| vec![("if-none-match", t)])
+                    .unwrap_or_default();
                 let mut resp = self.dav("GET", name, &h, None)?;
                 match resp.status().as_u16() {
                     404 => Ok(Got::Missing),
                     304 => Ok(Got::Same),
                     200 => {
-                        let tag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                        let tag = resp
+                            .headers()
+                            .get("etag")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            .to_string();
                         let b = resp
                             .body_mut()
                             .with_config()
@@ -1178,7 +1337,10 @@ impl Remote {
                             .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
                         Ok(Got::Data(b, tag))
                     }
-                    s => Err(tf!("The sync server answered {s} when reading the notes.", s = s)),
+                    s => Err(tf!(
+                        "The sync server answered {s} when reading the notes.",
+                        s = s
+                    )),
                 }
             }
         }
@@ -1205,7 +1367,8 @@ impl Remote {
                 if let Some(prev) = &now {
                     let _ = write_atomic(&d.join("notes.prev.json"), prev);
                 }
-                write_atomic(&path, bytes).map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))?;
+                write_atomic(&path, bytes)
+                    .map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))?;
                 Ok(Put::Done(hash(bytes)))
             }
             Remote::Drive { folder, .. } => {
@@ -1213,8 +1376,15 @@ impl Remote {
                 if now.as_ref().map(|(_, v)| v.as_str()) != expect {
                     return Ok(Put::Changed);
                 }
-                let meta = self.drive_upload(now.as_ref().map(|(id, _)| id.as_str()), LIBRARY_FILE, folder, bytes.to_vec())?;
-                Ok(Put::Done(meta["version"].as_str().unwrap_or("").to_string()))
+                let meta = self.drive_upload(
+                    now.as_ref().map(|(id, _)| id.as_str()),
+                    LIBRARY_FILE,
+                    folder,
+                    bytes.to_vec(),
+                )?;
+                Ok(Put::Done(
+                    meta["version"].as_str().unwrap_or("").to_string(),
+                ))
             }
             Remote::Dav { .. } => {
                 let h: Vec<(&str, &str)> = match expect {
@@ -1225,10 +1395,17 @@ impl Remote {
                 let resp = self.dav("PUT", LIBRARY_FILE, &h, Some(bytes.to_vec()))?;
                 match resp.status().as_u16() {
                     200..=299 => Ok(Put::Done(
-                        resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string(),
+                        resp.headers()
+                            .get("etag")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            .to_string(),
                     )),
                     412 => Ok(Put::Changed),
-                    s => Err(tf!("The sync server answered {s} when saving the notes.", s = s)),
+                    s => Err(tf!(
+                        "The sync server answered {s} when saving the notes.",
+                        s = s
+                    )),
                 }
             }
         }
@@ -1243,10 +1420,15 @@ impl Remote {
                 Ok(b) => Ok(Some(b)),
             },
             Remote::Drive { pages, .. } => {
-                let Some((fid, _)) = self.drive_find_cached(&name, pages)? else { return Ok(None) };
+                let Some((fid, _)) = self.drive_find_cached(&name, pages)? else {
+                    return Ok(None);
+                };
                 let mut resp = self.gd("GET", &format!("{API}/files/{fid}?alt=media"), None)?;
                 if resp.status().as_u16() != 200 {
-                    return Err(tf!("Google Drive answered {status} when reading the notes.", status = resp.status()));
+                    return Err(tf!(
+                        "Google Drive answered {status} when reading the notes.",
+                        status = resp.status()
+                    ));
                 }
                 let b = resp
                     .body_mut()
@@ -1269,7 +1451,10 @@ impl Remote {
                             .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
                         Ok(Some(b))
                     }
-                    s => Err(tf!("The sync server answered {s} when reading the notes.", s = s)),
+                    s => Err(tf!(
+                        "The sync server answered {s} when reading the notes.",
+                        s = s
+                    )),
                 }
             }
         }
@@ -1282,15 +1467,26 @@ impl Remote {
                 .map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e)),
             Remote::Drive { pages, .. } => {
                 let existing = self.drive_find_cached(&name, pages)?;
-                self.drive_upload(existing.as_ref().map(|(fid, _)| fid.as_str()), &name, pages, bytes.to_vec())
-                    .map(|_| ())
+                self.drive_upload(
+                    existing.as_ref().map(|(fid, _)| fid.as_str()),
+                    &name,
+                    pages,
+                    bytes.to_vec(),
+                )
+                .map(|_| ())
             }
             Remote::Dav { .. } => {
-                let s = self.dav("PUT", &format!("pages/{name}"), &[], Some(bytes.to_vec()))?.status().as_u16();
+                let s = self
+                    .dav("PUT", &format!("pages/{name}"), &[], Some(bytes.to_vec()))?
+                    .status()
+                    .as_u16();
                 if (200..300).contains(&s) {
                     Ok(())
                 } else {
-                    Err(tf!("The sync server answered {s} when saving the notes.", s = s))
+                    Err(tf!(
+                        "The sync server answered {s} when saving the notes.",
+                        s = s
+                    ))
                 }
             }
         }
@@ -1327,16 +1523,25 @@ impl Remote {
                 if self.drive_find_cached(name, files)?.is_some() {
                     return Ok(());
                 }
-                let data = std::fs::read(from).map_err(|e| tf!("Couldn't read {name}: {e}", name = name, e = e))?;
+                let data = std::fs::read(from)
+                    .map_err(|e| tf!("Couldn't read {name}: {e}", name = name, e = e))?;
                 self.drive_upload(None, name, files, data).map(|_| ())
             }
             Remote::Dav { .. } => {
-                let data = std::fs::read(from).map_err(|e| tf!("Couldn't read {name}: {e}", name = name, e = e))?;
-                let s = self.dav("PUT", &format!("files/{name}"), &[], Some(data))?.status().as_u16();
+                let data = std::fs::read(from)
+                    .map_err(|e| tf!("Couldn't read {name}: {e}", name = name, e = e))?;
+                let s = self
+                    .dav("PUT", &format!("files/{name}"), &[], Some(data))?
+                    .status()
+                    .as_u16();
                 if (200..300).contains(&s) {
                     Ok(())
                 } else {
-                    Err(tf!("The sync server answered {s} when uploading {name}.", s = s, name = name))
+                    Err(tf!(
+                        "The sync server answered {s} when uploading {name}.",
+                        s = s,
+                        name = name
+                    ))
                 }
             }
         }
@@ -1376,10 +1581,16 @@ impl Remote {
                     .map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
             }
             Remote::Drive { files, .. } => {
-                let Some((id, _)) = self.drive_find_cached(name, files)? else { return Ok(false) };
+                let Some((id, _)) = self.drive_find_cached(name, files)? else {
+                    return Ok(false);
+                };
                 let resp = self.gd("GET", &format!("{API}/files/{id}?alt=media"), None)?;
                 if resp.status().as_u16() != 200 {
-                    return Err(tf!("Google Drive answered {status} when downloading {name}.", status = resp.status(), name = name));
+                    return Err(tf!(
+                        "Google Drive answered {status} when downloading {name}.",
+                        status = resp.status(),
+                        name = name
+                    ));
                 }
                 let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
                 std::io::copy(&mut resp.into_body().into_reader().take(1 << 33), &mut f)
@@ -1394,9 +1605,15 @@ impl Remote {
                         let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
                         std::io::copy(&mut resp.into_body().into_reader().take(1 << 33), &mut f)
                             .map(|_| ())
-                            .map_err(|e| tf!("The download of {name} broke off: {e}", name = name, e = e))
+                            .map_err(|e| {
+                                tf!("The download of {name} broke off: {e}", name = name, e = e)
+                            })
                     }
-                    s => Err(tf!("The sync server answered {s} when downloading {name}.", s = s, name = name)),
+                    s => Err(tf!(
+                        "The sync server answered {s} when downloading {name}.",
+                        s = s,
+                        name = name
+                    )),
                 }
             }
         };
@@ -1438,17 +1655,29 @@ pub fn google_ready() -> bool {
 }
 
 impl Remote {
-    fn gd(&self, method: &str, url: &str, body: Option<(&str, Vec<u8>)>) -> Result<ureq::http::Response<ureq::Body>, String> {
-        let Remote::Drive { agent, token, .. } = self else { unreachable!() };
+    fn gd(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<(&str, Vec<u8>)>,
+    ) -> Result<ureq::http::Response<ureq::Body>, String> {
+        let Remote::Drive { agent, token, .. } = self else {
+            unreachable!()
+        };
         let b = ureq::http::Request::builder()
             .method(method)
             .uri(url)
             .header("authorization", format!("Bearer {token}", token = token));
         let r = match body {
-            Some((ct, data)) => agent.run(b.header("content-type", ct).body(data).map_err(|e| e.to_string())?),
+            Some((ct, data)) => agent.run(
+                b.header("content-type", ct)
+                    .body(data)
+                    .map_err(|e| e.to_string())?,
+            ),
             None => agent.run(b.body(()).map_err(|e| e.to_string())?),
         };
-        let resp = r.map_err(|e| tf!("Couldn't reach Google Drive: {e}", e = e) + offline_hint(&e))?;
+        let resp =
+            r.map_err(|e| tf!("Couldn't reach Google Drive: {e}", e = e) + offline_hint(&e))?;
         match resp.status().as_u16() {
             401 => Err(crate::tr("Google Drive refused the sign-in — sign in again in Settings › Sync.").into()),
             403 => Err(crate::tr("Google Drive refused access (is the Drive API on for this app, or is the Drive full?).").into()),
@@ -1458,21 +1687,41 @@ impl Remote {
     }
 
     fn json(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value, String> {
-        let mut resp = self.gd(method, url, body.map(|v| ("application/json; charset=UTF-8", v.to_string().into_bytes())))?;
+        let mut resp = self.gd(
+            method,
+            url,
+            body.map(|v| {
+                (
+                    "application/json; charset=UTF-8",
+                    v.to_string().into_bytes(),
+                )
+            }),
+        )?;
         let st = resp.status().as_u16();
-        let v: Value = resp
-            .body_mut()
-            .read_json()
-            .map_err(|e| tf!("Google Drive sent an unexpected answer ({st}): {e}", st = st, e = e))?;
+        let v: Value = resp.body_mut().read_json().map_err(|e| {
+            tf!(
+                "Google Drive sent an unexpected answer ({st}): {e}",
+                st = st,
+                e = e
+            )
+        })?;
         if (200..300).contains(&st) {
             Ok(v)
         } else {
-            Err(tf!("Google Drive answered {st}: {x}", st = st, x = v["error"]["message"].as_str().unwrap_or("")))
+            Err(tf!(
+                "Google Drive answered {st}: {x}",
+                st = st,
+                x = v["error"]["message"].as_str().unwrap_or("")
+            ))
         }
     }
 
     /// Live lookup for a single file (used for optimistic concurrency check on `library.json`).
-    fn drive_find_live(&self, name: &str, parent: &str) -> Result<Option<(String, String)>, String> {
+    fn drive_find_live(
+        &self,
+        name: &str,
+        parent: &str,
+    ) -> Result<Option<(String, String)>, String> {
         let q = format!("name='{name}' and '{parent}' in parents and trashed=false");
         let v = self.json(
             "GET",
@@ -1489,7 +1738,9 @@ impl Remote {
 
     /// Batch-list all files in a Drive folder once (paginated) and cache them by name.
     fn drive_ensure_listed(&self, parent: &str) -> Result<(), String> {
-        let Remote::Drive { listing, .. } = self else { unreachable!() };
+        let Remote::Drive { listing, .. } = self else {
+            unreachable!()
+        };
         if listing.borrow().contains_key(parent) {
             return Ok(());
         }
@@ -1507,12 +1758,17 @@ impl Remote {
             }
             let v = self.json("GET", &url, None)?;
             for f in v["files"].as_array().into_iter().flatten() {
-                let (Some(name), Some(id)) = (f["name"].as_str(), f["id"].as_str()) else { continue };
+                let (Some(name), Some(id)) = (f["name"].as_str(), f["id"].as_str()) else {
+                    continue;
+                };
                 let ver = f["version"].as_str().unwrap_or("").to_string();
                 // Keep oldest matching entry so every device picks the same file if duplicates ever exist.
                 map.entry(name.to_string()).or_insert((id.to_string(), ver));
             }
-            page_token = v["nextPageToken"].as_str().map(String::from).filter(|s| !s.is_empty());
+            page_token = v["nextPageToken"]
+                .as_str()
+                .map(String::from)
+                .filter(|s| !s.is_empty());
             if page_token.is_none() {
                 break;
             }
@@ -1521,14 +1777,26 @@ impl Remote {
         Ok(())
     }
 
-    fn drive_find_cached(&self, name: &str, parent: &str) -> Result<Option<(String, String)>, String> {
+    fn drive_find_cached(
+        &self,
+        name: &str,
+        parent: &str,
+    ) -> Result<Option<(String, String)>, String> {
         self.drive_ensure_listed(parent)?;
-        let Remote::Drive { listing, .. } = self else { unreachable!() };
-        Ok(listing.borrow().get(parent).and_then(|m| m.get(name)).cloned())
+        let Remote::Drive { listing, .. } = self else {
+            unreachable!()
+        };
+        Ok(listing
+            .borrow()
+            .get(parent)
+            .and_then(|m| m.get(name))
+            .cloned())
     }
 
     fn drive_delete_cached(&self, name: &str, parent: &str) -> Result<(), String> {
-        let Some((id, _)) = self.drive_find_cached(name, parent)? else { return Ok(()) };
+        let Some((id, _)) = self.drive_find_cached(name, parent)? else {
+            return Ok(());
+        };
         let _ = self.gd("DELETE", &format!("{API}/files/{id}"), None);
         if let Remote::Drive { listing, .. } = self {
             if let Some(m) = listing.borrow_mut().get_mut(parent) {
@@ -1547,31 +1815,73 @@ impl Remote {
             &format!("{API}/files?fields=id"),
             Some(serde_json::json!({ "name": name, "mimeType": "application/vnd.google-apps.folder", "parents": [parent] })),
         )?;
-        v["id"].as_str().map(String::from).ok_or(crate::tr("Google Drive didn't create the folder.").into())
+        v["id"]
+            .as_str()
+            .map(String::from)
+            .ok_or(crate::tr("Google Drive didn't create the folder.").into())
     }
 
     /// Resumable upload (works for any size): a new file, or new contents for `existing`.
-    fn drive_upload(&self, existing: Option<&str>, name: &str, parent: &str, data: Vec<u8>) -> Result<Value, String> {
+    fn drive_upload(
+        &self,
+        existing: Option<&str>,
+        name: &str,
+        parent: &str,
+        data: Vec<u8>,
+    ) -> Result<Value, String> {
         let up = "https://www.googleapis.com/upload/drive/v3/files";
         let (method, url, meta) = match existing {
-            Some(id) => ("PATCH", format!("{up}/{id}?uploadType=resumable&fields=id,version"), serde_json::json!({})),
-            None => ("POST", format!("{up}?uploadType=resumable&fields=id,version"), serde_json::json!({ "name": name, "parents": [parent] })),
+            Some(id) => (
+                "PATCH",
+                format!("{up}/{id}?uploadType=resumable&fields=id,version"),
+                serde_json::json!({}),
+            ),
+            None => (
+                "POST",
+                format!("{up}?uploadType=resumable&fields=id,version"),
+                serde_json::json!({ "name": name, "parents": [parent] }),
+            ),
         };
-        let resp = self.gd(method, &url, Some(("application/json; charset=UTF-8", meta.to_string().into_bytes())))?;
+        let resp = self.gd(
+            method,
+            &url,
+            Some((
+                "application/json; charset=UTF-8",
+                meta.to_string().into_bytes(),
+            )),
+        )?;
         let st = resp.status().as_u16();
-        let loc = resp.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from);
+        let loc = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .map(String::from);
         let Some(loc) = loc.filter(|_| st == 200) else {
-            return Err(tf!("Google Drive answered {st} when starting the upload of {name}.", st = st, name = name));
+            return Err(tf!(
+                "Google Drive answered {st} when starting the upload of {name}.",
+                st = st,
+                name = name
+            ));
         };
         let mut resp = self.gd("PUT", &loc, Some(("application/octet-stream", data)))?;
         let st = resp.status().as_u16();
         if !(200..300).contains(&st) {
-            return Err(tf!("Google Drive answered {st} when uploading {name}.", st = st, name = name));
+            return Err(tf!(
+                "Google Drive answered {st} when uploading {name}.",
+                st = st,
+                name = name
+            ));
         }
         let v: Value = resp.body_mut().read_json().map_err(|e| e.to_string())?;
         if let Remote::Drive { listing, .. } = self {
             if let (Some(id), Some(m)) = (v["id"].as_str(), listing.borrow_mut().get_mut(parent)) {
-                m.insert(name.to_string(), (id.to_string(), v["version"].as_str().unwrap_or("").to_string()));
+                m.insert(
+                    name.to_string(),
+                    (
+                        id.to_string(),
+                        v["version"].as_str().unwrap_or("").to_string(),
+                    ),
+                );
             }
         }
         Ok(v)
@@ -1589,15 +1899,22 @@ fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String, String> {
             ("grant_type", "refresh_token"),
         ])
         .map_err(|e| tf!("Couldn't reach Google: {e}", e = e))?;
-    let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
+    let v: Value = resp
+        .body_mut()
+        .read_json()
+        .map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
     match v["access_token"].as_str() {
         Some(t) => Ok(t.to_string()),
-        None if v["error"] == "invalid_grant" => {
-            Err(crate::tr("Your Google sign-in expired or was removed — sign in again in Settings › Sync.").into())
-        }
+        None if v["error"] == "invalid_grant" => Err(crate::tr(
+            "Your Google sign-in expired or was removed — sign in again in Settings › Sync.",
+        )
+        .into()),
         None => Err(tf!(
             "Google refused the sign-in: {x}",
-            x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("unknown error")
+            x = v["error_description"]
+                .as_str()
+                .or(v["error"].as_str())
+                .unwrap_or("unknown error")
         )),
     }
 }
@@ -1622,15 +1939,20 @@ pub struct SignIn {
 pub fn google_start() -> Result<(String, SignIn, std::sync::mpsc::Sender<String>), String> {
     use base64::Engine;
     use sha2::Digest;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| tf!("Couldn't start the sign-in: {e}", e = e))?;
-    let redirect = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| tf!("Couldn't start the sign-in: {e}", e = e))?;
+    let redirect = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().map_err(|e| e.to_string())?.port()
+    );
     let rand = |n: usize| -> Result<String, String> {
         let mut b = vec![0u8; n];
         getrandom::fill(&mut b).map_err(|e| e.to_string())?;
         Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
     };
     let (verifier, state) = (rand(48)?, rand(16)?);
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()));
     let url = format!(
         "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={challenge}&code_challenge_method=S256&state={state}&access_type=offline&prompt=consent",
         enc(GOOGLE_ID),
@@ -1638,7 +1960,17 @@ pub fn google_start() -> Result<(String, SignIn, std::sync::mpsc::Sender<String>
         enc(SCOPE)
     );
     let (tx, paste) = std::sync::mpsc::channel();
-    Ok((url, SignIn { listener, verifier, state, redirect, paste }, tx))
+    Ok((
+        url,
+        SignIn {
+            listener,
+            verifier,
+            state,
+            redirect,
+            paste,
+        },
+        tx,
+    ))
 }
 
 /// The code in an address Google sent back: Some(code) for this sign-in, None when it belongs to
@@ -1657,11 +1989,13 @@ fn redirect_code(address: &str, state: &str) -> Result<Option<String>, String> {
     }
     match q.get("code") {
         Some(c) => Ok(Some(c.clone())),
-        None => Err(if q.get("error").map(String::as_str) == Some("access_denied") {
-            crate::tr("Sign-in was cancelled.").into()
-        } else {
-            crate::tr("Google didn't sign you in — try again.").into()
-        }),
+        None => Err(
+            if q.get("error").map(String::as_str) == Some("access_denied") {
+                crate::tr("Sign-in was cancelled.").into()
+            } else {
+                crate::tr("Google didn't sign you in — try again.").into()
+            },
+        ),
     }
 }
 
@@ -1689,7 +2023,9 @@ fn read_http_request(conn: &mut std::net::TcpStream) -> String {
 pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
     use std::io::Write;
     let deadline = std::time::Instant::now() + Duration::from_secs(300);
-    s.listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    s.listener
+        .set_nonblocking(true)
+        .map_err(|e| e.to_string())?;
     let code = loop {
         if std::time::Instant::now() > deadline {
             return Err(crate::tr("Sign-in timed out — try again.").into());
@@ -1700,9 +2036,16 @@ pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
                 match s.paste.try_recv() {
                     Ok(address) => match redirect_code(address.trim(), &s.state)? {
                         Some(c) => break c,
-                        None => return Err(crate::tr("That address is from another sign-in — sign in again.").into()),
+                        None => {
+                            return Err(crate::tr(
+                                "That address is from another sign-in — sign in again.",
+                            )
+                            .into())
+                        }
                     },
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(crate::tr("Sign-in was cancelled.").into()),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        return Err(crate::tr("Sign-in was cancelled.").into())
+                    }
                     Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 }
                 std::thread::sleep(Duration::from_millis(200));
@@ -1715,7 +2058,9 @@ pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
         let req = read_http_request(&mut conn);
         let path = req.split_whitespace().nth(1).unwrap_or("");
         if !path.contains('?') {
-            let _ = conn.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let _ = conn.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
             continue;
         }
         let found = redirect_code(path, &s.state);
@@ -1755,18 +2100,27 @@ pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
                 return Err(tf!("Couldn't reach Google: {e}", e = e) + offline_hint(&e));
             }
             Err(_) => {
-                if matches!(s.paste.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) {
+                if matches!(
+                    s.paste.try_recv(),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected)
+                ) {
                     return Err(crate::tr("Sign-in was cancelled.").into());
                 }
                 std::thread::sleep(Duration::from_secs(2));
             }
         }
     };
-    let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
+    let v: Value = resp
+        .body_mut()
+        .read_json()
+        .map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
     let Some(refresh) = v["refresh_token"].as_str() else {
         return Err(tf!(
             "Google didn't sign you in: {x}",
-            x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("no lasting sign-in was given")
+            x = v["error_description"]
+                .as_str()
+                .or(v["error"].as_str())
+                .unwrap_or("no lasting sign-in was given")
         ));
     };
     // Verify identity via Google's userinfo endpoint using the fresh access token (fallback to id_token email).
@@ -1805,7 +2159,11 @@ fn id_email(jwt: &str) -> String {
     use base64::Engine;
     jwt.split('.')
         .nth(1)
-        .and_then(|p| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(p.trim_end_matches('=')).ok())
+        .and_then(|p| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(p.trim_end_matches('='))
+                .ok()
+        })
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|v| v["email"].as_str().map(String::from))
         .unwrap_or_default()
@@ -1813,7 +2171,13 @@ fn id_email(jwt: &str) -> String {
 
 fn enc(s: &str) -> String {
     s.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect()
 }
 
@@ -1823,14 +2187,16 @@ fn dec(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'%' if i + 2 < b.len() => match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
-                Ok(x) => {
-                    out.push(x);
-                    i += 3;
-                    continue;
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
+                    Ok(x) => {
+                        out.push(x);
+                        i += 3;
+                        continue;
+                    }
+                    Err(_) => out.push(b'%'),
                 }
-                Err(_) => out.push(b'%'),
-            },
+            }
             b'+' => out.push(b' '),
             c => out.push(c),
         }
@@ -1847,8 +2213,15 @@ mod tests {
     fn sign_in_code_from_a_pasted_address() {
         let a = "http://127.0.0.1:33669/?state=abc&code=4%2F0Ab_x-y&scope=email%20openid";
         assert_eq!(redirect_code(a, "abc"), Ok(Some("4/0Ab_x-y".into())));
-        assert_eq!(redirect_code(a, "other"), Ok(None), "another sign-in's address");
-        assert_eq!(redirect_code("http://127.0.0.1:1/favicon.ico", "abc"), Ok(None));
+        assert_eq!(
+            redirect_code(a, "other"),
+            Ok(None),
+            "another sign-in's address"
+        );
+        assert_eq!(
+            redirect_code("http://127.0.0.1:1/favicon.ico", "abc"),
+            Ok(None)
+        );
         assert!(redirect_code("http://127.0.0.1:1/?error=access_denied&state=abc", "abc").is_err());
     }
 
@@ -1858,10 +2231,20 @@ mod tests {
         d
     }
     fn page_mut<'a>(s: &'a mut Store, title: &str) -> &'a mut Page {
-        s.notebooks.iter_mut().flat_map(|n| &mut n.sections).flat_map(|s| &mut s.pages).find(|p| p.title == title).unwrap()
+        s.notebooks
+            .iter_mut()
+            .flat_map(|n| &mut n.sections)
+            .flat_map(|s| &mut s.pages)
+            .find(|p| p.title == title)
+            .unwrap()
     }
     fn titles(s: &Store) -> Vec<String> {
-        s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.title.clone()).collect()
+        s.notebooks
+            .iter()
+            .flat_map(|n| &n.sections)
+            .flat_map(|s| &s.pages)
+            .map(|p| p.title.clone())
+            .collect()
     }
     fn text(p: &Page) -> String {
         p.plain_text()
@@ -1878,7 +2261,10 @@ mod tests {
             pos: [0.0, 0.0],
             width: 300.0,
             tag: Default::default(),
-            kind: Kind::Text { text: "flip and slide".into(), heading: 0 },
+            kind: Kind::Text {
+                text: "flip and slide".into(),
+                heading: 0,
+            },
             t: 0.0,
         });
         r.notebooks[0].sections[0].pages.push(Page::new("Week 3"));
@@ -1886,7 +2272,9 @@ mod tests {
         let m = merge(&base, &l, &r).unwrap();
         let t = titles(&m);
         assert!(
-            t.contains(&crate::tr("Week 1 — Introduction").to_string()) && t.contains(&"Week 3".to_string()) && !t.contains(&"Groceries".to_string()),
+            t.contains(&crate::tr("Week 1 — Introduction").to_string())
+                && t.contains(&"Week 3".to_string())
+                && !t.contains(&"Groceries".to_string()),
             "{t:?}"
         );
         assert!(text(page_mut(&mut m.clone(), "Week 2 — Convolution")).contains("flip and slide"));
@@ -1895,32 +2283,64 @@ mod tests {
         // The same text block edited on both sides: the page is kept twice, nothing lost, and inner IDs regenerated.
         let (mut l2, mut r2) = (m.clone(), m.clone());
         for (s, w) in [(&mut l2, "here"), (&mut r2, "there")] {
-            if let Kind::Text { text, .. } = &mut page_mut(s, "Week 2 — Convolution").blocks.last_mut().unwrap().kind {
+            if let Kind::Text { text, .. } = &mut page_mut(s, "Week 2 — Convolution")
+                .blocks
+                .last_mut()
+                .unwrap()
+                .kind
+            {
                 *text = w.into();
             }
         }
         let m2 = merge(&m, &l2, &r2).unwrap();
         let t2 = titles(&m2);
-        assert!(t2.contains(&crate::tr("Week 2 — Convolution (other device)").to_string()), "{t2:?}");
-        let all: String = m2.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(text).collect();
+        assert!(
+            t2.contains(&crate::tr("Week 2 — Convolution (other device)").to_string()),
+            "{t2:?}"
+        );
+        let all: String = m2
+            .notebooks
+            .iter()
+            .flat_map(|n| &n.sections)
+            .flat_map(|s| &s.pages)
+            .map(text)
+            .collect();
         assert!(all.contains("here") && all.contains("there"));
 
         // Deleted here but edited there: kept.
         let (mut l3, mut r3) = (m.clone(), m.clone());
-        l3.notebooks[0].sections[0].pages.retain(|p| p.title != "Week 3");
+        l3.notebooks[0].sections[0]
+            .pages
+            .retain(|p| p.title != "Week 3");
         page_mut(&mut r3, "Week 3").title = crate::tr("Week 3 — Sampling").into();
-        assert!(titles(&merge(&m, &l3, &r3).unwrap()).contains(&crate::tr("Week 3 — Sampling").to_string()));
+        assert!(titles(&merge(&m, &l3, &r3).unwrap())
+            .contains(&crate::tr("Week 3 — Sampling").to_string()));
 
         // Both sides added to Recently deleted: both kept.
         let (mut l4, mut r4) = (m.clone(), m.clone());
-        l4.trash.push(Trashed { label: "a".into(), deleted: 1, item: TrashItem::Notebook(l4.notebooks[1].clone()), at: None });
-        r4.trash.push(Trashed { label: "b".into(), deleted: 2, item: TrashItem::Notebook(r4.notebooks[1].clone()), at: None });
+        l4.trash.push(Trashed {
+            label: "a".into(),
+            deleted: 1,
+            item: TrashItem::Notebook(l4.notebooks[1].clone()),
+            at: None,
+        });
+        r4.trash.push(Trashed {
+            label: "b".into(),
+            deleted: 2,
+            item: TrashItem::Notebook(r4.notebooks[1].clone()),
+            at: None,
+        });
         assert_eq!(merge(&m, &l4, &r4).unwrap().trash.len(), 2);
 
         // A locked section changed on both devices: both encrypted versions are kept.
         let mut b5 = m.clone();
         let sec = &mut b5.notebooks[1].sections[0];
-        sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n0".into(), data: "d0".into() });
+        sec.lock = Some(Lock {
+            v: 1,
+            salt: "s".into(),
+            nonce: "n0".into(),
+            data: "d0".into(),
+        });
         sec.pages = vec![sec.placeholder()];
         let (mut l5, mut r5) = (b5.clone(), b5.clone());
         l5.notebooks[1].sections[0].lock.as_mut().unwrap().data = "here".into();
@@ -1930,7 +2350,10 @@ mod tests {
         assert_eq!(secs.len(), 2);
         assert!(secs[1].name.ends_with("(other device)") && secs[1].pages[0].id == secs[1].id);
         assert_eq!(
-            (secs[0].lock.as_ref().unwrap().data.as_str(), secs[1].lock.as_ref().unwrap().data.as_str()),
+            (
+                secs[0].lock.as_ref().unwrap().data.as_str(),
+                secs[1].lock.as_ref().unwrap().data.as_str()
+            ),
             ("here", "there")
         );
     }
@@ -1940,7 +2363,12 @@ mod tests {
         let base = sample();
         let locked = |s: &mut Store| {
             let sec = &mut s.notebooks[0].sections[0];
-            sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into() });
+            sec.lock = Some(Lock {
+                v: 1,
+                salt: "s".into(),
+                nonce: "n".into(),
+                data: "d".into(),
+            });
             sec.pages = vec![sec.placeholder()];
         };
         let mut edited = base.clone();
@@ -1948,19 +2376,34 @@ mod tests {
         page_mut(&mut edited, &t).title = "written meanwhile".into();
         let mut l = base.clone();
         locked(&mut l);
-        for m in [merge(&base, &l, &edited).unwrap(), merge(&base, &edited, &l).unwrap()] {
+        for m in [
+            merge(&base, &l, &edited).unwrap(),
+            merge(&base, &edited, &l).unwrap(),
+        ] {
             let secs = &m.notebooks[0].sections;
-            assert!(secs[0].sealed() && secs[0].pages.len() == 1, "the locked section holds only its placeholder");
+            assert!(
+                secs[0].sealed() && secs[0].pages.len() == 1,
+                "the locked section holds only its placeholder"
+            );
             assert!(secs[1].lock.is_none() && secs[1].name.ends_with("(other device)"));
             assert!(secs[1].pages.iter().any(|p| p.title == "written meanwhile"));
         }
         let mut bad = l.clone();
         bad.notebooks[0].sections[0].pages.push(Page::new("stray"));
         let m = merge(&l, &l, &bad).unwrap();
-        assert!(m.notebooks[0].sections[0].sealed() && m.notebooks[0].sections[1].pages[0].title == "stray");
+        assert!(
+            m.notebooks[0].sections[0].sealed()
+                && m.notebooks[0].sections[1].pages[0].title == "stray"
+        );
     }
 
-    fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, String> {
+    fn run(
+        s: &SyncSettings,
+        home: &Path,
+        local: &Store,
+        first: Option<First>,
+        quick: bool,
+    ) -> Result<Outcome, String> {
         let r = super::run(s, home, local, first, quick);
         if let Ok(Outcome::Synced { base, .. }) = &r {
             base.commit(home).unwrap();
@@ -1972,20 +2415,40 @@ mod tests {
     fn syncs_two_devices_through_a_folder() {
         let shared = tmp("shared");
         let (a, b) = (tmp("a"), tmp("b"));
-        let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), ..Default::default() };
+        let cfg = SyncSettings {
+            via: Via::Folder,
+            folder: shared.display().to_string(),
+            ..Default::default()
+        };
 
         // Device A starts with a referenced picture AND an unreferenced local orphan.
         std::fs::create_dir_all(a.join("files")).unwrap();
         std::fs::write(a.join("files/123.png"), b"png").unwrap();
         std::fs::write(a.join("files/orphan.png"), b"junk").unwrap();
         let mut sa = sample();
-        sa.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 200.0, Kind::Image { file: "123.png".into() }));
-        let Ok(Outcome::Synced { store: s1, up: 1, .. }) = run(&cfg, &a, &sa, None, false) else {
+        sa.notebooks[0].sections[0].pages[0].blocks.push(block(
+            0.0,
+            0.0,
+            200.0,
+            Kind::Image {
+                file: "123.png".into(),
+            },
+        ));
+        let Ok(Outcome::Synced {
+            store: s1, up: 1, ..
+        }) = run(&cfg, &a, &sa, None, false)
+        else {
             panic!("first sync should upload only the 1 referenced file")
         };
         sa = s1;
-        assert!(shared.join("LeafNotes/library.json").exists(), "v2 manifest written");
-        assert!(!shared.join("LeafNotes/files/orphan.png").exists(), "unreferenced local orphan never uploaded");
+        assert!(
+            shared.join("LeafNotes/library.json").exists(),
+            "v2 manifest written"
+        );
+        assert!(
+            !shared.join("LeafNotes/files/orphan.png").exists(),
+            "unreferenced local orphan never uploaded"
+        );
 
         // A new device with only the untouched sample notebook takes the synced notes without asking.
         let c = tmp("c");
@@ -1998,8 +2461,16 @@ mod tests {
         // Device B has its own notes: asked first, then joins.
         let mut sb = sample();
         sb.notebooks[0].sections[0].pages[0].title = "My own page".into();
-        assert!(matches!(run(&cfg, &b, &sb, None, false), Ok(Outcome::AskFirst { .. })));
-        let Ok(Outcome::Synced { store: mut sb, down: 1, .. }) = run(&cfg, &b, &sb, Some(First::UseShared), false) else {
+        assert!(matches!(
+            run(&cfg, &b, &sb, None, false),
+            Ok(Outcome::AskFirst { .. })
+        ));
+        let Ok(Outcome::Synced {
+            store: mut sb,
+            down: 1,
+            ..
+        }) = run(&cfg, &b, &sb, Some(First::UseShared), false)
+        else {
             panic!("join")
         };
         assert_eq!(std::fs::read(b.join("files/123.png")).unwrap(), b"png");
@@ -2007,39 +2478,71 @@ mod tests {
 
         // Incremental per-page check: editing one page only rewrites that page file on remote.
         let untouched_id = sa.notebooks[1].sections[0].pages[0].id;
-        let untouched_path = shared.join("LeafNotes/pages").join(format!("{untouched_id}.json"));
-        let before_mtime = std::fs::metadata(&untouched_path).unwrap().modified().unwrap();
+        let untouched_path = shared
+            .join("LeafNotes/pages")
+            .join(format!("{untouched_id}.json"));
+        let before_mtime = std::fs::metadata(&untouched_path)
+            .unwrap()
+            .modified()
+            .unwrap();
         std::thread::sleep(Duration::from_millis(20));
 
         page_mut(&mut sa, "Week 1 — Intro").title = "Intro (A)".into();
         page_mut(&mut sb, "Groceries").title = "Groceries (B)".into();
-        let Ok(Outcome::Synced { store: sa2, .. }) = run(&cfg, &a, &sa, None, false) else { panic!() };
+        let Ok(Outcome::Synced { store: sa2, .. }) = run(&cfg, &a, &sa, None, false) else {
+            panic!()
+        };
         assert_eq!(
-            std::fs::metadata(&untouched_path).unwrap().modified().unwrap(),
+            std::fs::metadata(&untouched_path)
+                .unwrap()
+                .modified()
+                .unwrap(),
             before_mtime,
             "unchanged page was not rewritten"
         );
-        let Ok(Outcome::Synced { store: sb2, .. }) = run(&cfg, &b, &sb, None, false) else { panic!() };
-        let Ok(Outcome::Synced { store: sa3, .. }) = run(&cfg, &a, &sa2, None, false) else { panic!() };
+        let Ok(Outcome::Synced { store: sb2, .. }) = run(&cfg, &b, &sb, None, false) else {
+            panic!()
+        };
+        let Ok(Outcome::Synced { store: sa3, .. }) = run(&cfg, &a, &sa2, None, false) else {
+            panic!()
+        };
         assert!(same(&sa3, &sb2));
         let t = titles(&sa3);
-        assert!(t.contains(&"Intro (A)".into()) && t.contains(&"Groceries (B)".into()), "{t:?}");
+        assert!(
+            t.contains(&"Intro (A)".into()) && t.contains(&"Groceries (B)".into()),
+            "{t:?}"
+        );
 
         // Safe remote attachment GC: removing the image block and syncing prunes 123.png remotely.
         let mut sa4 = sa3.clone();
-        sa4.notebooks[0].sections[0].pages[0].blocks.retain(|bl| !matches!(&bl.kind, Kind::Image { file } if file == "123.png"));
-        let Ok(Outcome::Synced { store: sa5, .. }) = run(&cfg, &a, &sa4, None, false) else { panic!() };
-        assert!(!shared.join("LeafNotes/files/123.png").exists(), "orphaned remote attachment pruned");
+        sa4.notebooks[0].sections[0].pages[0]
+            .blocks
+            .retain(|bl| !matches!(&bl.kind, Kind::Image { file } if file == "123.png"));
+        let Ok(Outcome::Synced { store: sa5, .. }) = run(&cfg, &a, &sa4, None, false) else {
+            panic!()
+        };
+        assert!(
+            !shared.join("LeafNotes/files/123.png").exists(),
+            "orphaned remote attachment pruned"
+        );
 
         // A damaged shared manifest is never overwritten.
         std::fs::write(shared.join("LeafNotes/library.json"), b"{broken").unwrap();
         assert!(run(&cfg, &a, &sa5, None, false).is_err());
-        assert_eq!(std::fs::read(shared.join("LeafNotes/library.json")).unwrap(), b"{broken");
+        assert_eq!(
+            std::fs::read(shared.join("LeafNotes/library.json")).unwrap(),
+            b"{broken"
+        );
 
         // Copies get their own IDs (including inner IDs), and locked placeholders keep their section's ID.
         let mut twice = sa5.clone();
         let mut copy = twice.notebooks[0].clone();
-        copy.sections[0].lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into() });
+        copy.sections[0].lock = Some(Lock {
+            v: 1,
+            salt: "s".into(),
+            nonce: "n".into(),
+            data: "d".into(),
+        });
         copy.sections[0].pages = vec![copy.sections[0].placeholder()];
         twice.notebooks.push(copy);
         dedupe(&mut twice);
@@ -2060,12 +2563,27 @@ mod tests {
         assert!(validate_http_url("http://8.8.8.8/dav", true).is_err());
 
         // Names from other devices can't escape the files folder.
-        assert!(!safe_name("../x") && !safe_name("a/b") && !safe_name(".hidden") && safe_name("123.png"));
-        assert_eq!((dec("4%2F0Ab%3D+x"), dec("bad%2"), enc("a b/'")), ("4/0Ab= x".to_string(), "bad%2".to_string(), "a%20b%2F%27".to_string()));
+        assert!(
+            !safe_name("../x")
+                && !safe_name("a/b")
+                && !safe_name(".hidden")
+                && safe_name("123.png")
+        );
+        assert_eq!(
+            (dec("4%2F0Ab%3D+x"), dec("bad%2"), enc("a b/'")),
+            (
+                "4/0Ab= x".to_string(),
+                "bad%2".to_string(),
+                "a%20b%2F%27".to_string()
+            )
+        );
         assert_eq!(id_email("x.eyJlbWFpbCI6ImFAYi5jIn0.y"), "a@b.c");
 
         // A folder that doesn't exist is refused, not created.
-        let missing = SyncSettings { folder: shared.join("nope").display().to_string(), ..cfg.clone() };
+        let missing = SyncSettings {
+            folder: shared.join("nope").display().to_string(),
+            ..cfg.clone()
+        };
         assert!(run(&missing, &a, &sa5, None, false).is_err() && !shared.join("nope").exists());
         for d in [shared, a, b] {
             let _ = std::fs::remove_dir_all(d);
@@ -2087,14 +2605,30 @@ mod tests {
         .unwrap();
         std::fs::write(shared.join("LeafNotes/notes.json"), &v1_bytes).unwrap();
 
-        let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), ..Default::default() };
+        let cfg = SyncSettings {
+            via: Via::Folder,
+            folder: shared.display().to_string(),
+            ..Default::default()
+        };
         let Ok(Outcome::Synced { store, .. }) = run(&cfg, &a, &sample(), None, false) else {
             panic!("migration should succeed")
         };
-        assert_eq!(store.notebooks[0].sections[0].pages[0].title, "From legacy v1");
-        assert!(shared.join("LeafNotes/library.json").exists(), "upgraded to v2 library.json");
+        assert_eq!(
+            store.notebooks[0].sections[0].pages[0].title,
+            "From legacy v1"
+        );
+        assert!(
+            shared.join("LeafNotes/library.json").exists(),
+            "upgraded to v2 library.json"
+        );
         let p0_id = store.notebooks[0].sections[0].pages[0].id;
-        assert!(shared.join("LeafNotes/pages").join(format!("{p0_id}.json")).exists(), "per-page file written");
+        assert!(
+            shared
+                .join("LeafNotes/pages")
+                .join(format!("{p0_id}.json"))
+                .exists(),
+            "per-page file written"
+        );
         for d in [shared, a] {
             let _ = std::fs::remove_dir_all(d);
         }

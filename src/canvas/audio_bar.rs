@@ -10,7 +10,11 @@ pub(crate) fn mmss(s: f32) -> String {
 
 /// Which recording on this page is "current": the one playing, else the newest.
 fn current_recording(page: &Page, st: &St) -> Option<usize> {
-    let playing = st.audio.player.as_ref().and_then(|pl| page.recordings.iter().position(|r| r.id == pl.id));
+    let playing = st
+        .audio
+        .player
+        .as_ref()
+        .and_then(|pl| page.recordings.iter().position(|r| r.id == pl.id));
     playing.or(page.recordings.len().checked_sub(1))
 }
 
@@ -24,7 +28,11 @@ pub(crate) fn ensure_player(page: &Page, st: &mut St, i: usize) -> bool {
         Ok(p) => {
             p.set_speed(st.audio.speed);
             st.audio.player = Some(p);
-            let title = if page.title.trim().is_empty() { tr("Untitled page").to_string() } else { page.title.clone() };
+            let title = if page.title.trim().is_empty() {
+                tr("Untitled page").to_string()
+            } else {
+                page.title.clone()
+            };
             st.audio.player_page = Some((page.id, title));
             true
         }
@@ -37,7 +45,13 @@ pub(crate) fn ensure_player(page: &Page, st: &mut St, i: usize) -> bool {
 
 /// Play from a few seconds before the moment `t` (Unix seconds) in whichever recording covers it.
 pub(crate) fn jump_to(page: &Page, st: &mut St, t: f64) {
-    let Some(i) = page.recordings.iter().position(|r| t >= r.start - 1.0 && t <= r.start + r.secs as f64 + 2.0) else { return };
+    let Some(i) = page
+        .recordings
+        .iter()
+        .position(|r| t >= r.start - 1.0 && t <= r.start + r.secs as f64 + 2.0)
+    else {
+        return;
+    };
     if ensure_player(page, st, i) {
         let p = st.audio.player.as_ref().unwrap();
         p.seek((t - page.recordings[i].start) as f32 - 2.0);
@@ -47,10 +61,13 @@ pub(crate) fn jump_to(page: &Page, st: &mut St, t: f64) {
 
 /// During playback: a test for "written later than the current moment" (those are shown faded).
 pub(crate) fn playback_moment(page: &Page, st: &mut St) -> Option<impl Fn(f64) -> bool> {
-    let span = page.recordings.iter().fold(None, |acc: Option<(f64, f64)>, r| {
-        let z = r.start + r.secs as f64;
-        Some(acc.map_or((r.start, z), |(a, b)| (a.min(r.start), b.max(z))))
-    });
+    let span = page
+        .recordings
+        .iter()
+        .fold(None, |acc: Option<(f64, f64)>, r| {
+            let z = r.start + r.secs as f64;
+            Some(acc.map_or((r.start, z), |(a, b)| (a.min(r.start), b.max(z))))
+        });
     st.audio.recordings_span = span;
     st.audio.fade_after = None;
     if let Some(t) = st.audio.jump.take() {
@@ -70,7 +87,9 @@ pub(crate) fn playback_moment(page: &Page, st: &mut St) -> Option<impl Fn(f64) -
 
 /// Under the title: recording controls, or playback with a scrubber.
 pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
-    let Some(mut i) = current_recording(page, st) else { return };
+    let Some(mut i) = current_recording(page, st) else {
+        return;
+    };
     ui.add_space(4.0);
     egui::Frame::new()
         .fill(ui.visuals().faint_bg_color)

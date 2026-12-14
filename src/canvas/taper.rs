@@ -17,7 +17,11 @@ const MAX_SUB: usize = 16;
 const CAP_N: usize = 4;
 
 fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 /// Point on the centripetal Catmull-Rom spline between `p1` and `p2` (Barry–Goldman), `u` in 0..=1.
@@ -28,7 +32,9 @@ fn cr_point(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3], p3: [f32; 3], u: f32) -> [
     let t2 = t1 + knot(p1, p2);
     let t3 = t2 + knot(p2, p3);
     let t = t1 + (t2 - t1) * u;
-    let mix = |a: [f32; 3], b: [f32; 3], ta: f32, tb: f32| lerp3(a, b, if tb > ta { (t - ta) / (tb - ta) } else { 0.0 });
+    let mix = |a: [f32; 3], b: [f32; 3], ta: f32, tb: f32| {
+        lerp3(a, b, if tb > ta { (t - ta) / (tb - ta) } else { 0.0 })
+    };
     let a1 = mix(p0, p1, t0, t1);
     let a2 = mix(p1, p2, t1, t2);
     let a3 = mix(p2, p3, t2, t3);
@@ -51,8 +57,16 @@ pub(crate) fn subdivide(points: &[[f32; 3]], step: f32) -> Vec<[f32; 3]> {
     out.push(points[0]);
     for i in 0..n - 1 {
         let (p1, p2) = (points[i], points[i + 1]);
-        let p0 = if i == 0 { lerp3(p2, p1, 2.0) } else { points[i - 1] };
-        let p3 = if i + 2 < n { points[i + 2] } else { lerp3(p1, p2, 2.0) };
+        let p0 = if i == 0 {
+            lerp3(p2, p1, 2.0)
+        } else {
+            points[i - 1]
+        };
+        let p3 = if i + 2 < n {
+            points[i + 2]
+        } else {
+            lerp3(p1, p2, 2.0)
+        };
         let d = (p2[0] - p1[0]).hypot(p2[1] - p1[1]);
         let k = ((d / step.max(0.5)).ceil() as usize).clamp(1, MAX_SUB);
         for j in 1..k {
@@ -84,7 +98,12 @@ pub(crate) fn taper(s: f32, total: f32, width: f32) -> f32 {
 /// Strokes drawn at one even width (no pressure, no taper): highlighter, marker, and a ballpoint
 /// that was drawn without pressure, which is also what shapes are.
 pub(crate) fn is_even(s: &Stroke) -> bool {
-    s.highlighter || s.pen == PenKind::Marker || (s.pen == PenKind::Ballpoint && s.points.iter().all(|p| (p[2] - s.points[0][2]).abs() < 0.05))
+    s.highlighter
+        || s.pen == PenKind::Marker
+        || (s.pen == PenKind::Ballpoint
+            && s.points
+                .iter()
+                .all(|p| (p[2] - s.points[0][2]).abs() < 0.05))
 }
 
 /// Distance along the curve at each point.
@@ -145,16 +164,27 @@ pub(crate) fn ribbon(s: &Stroke, pts: &[[f32; 3]], o: Pos2, col: Color32) -> Opt
     }
     let w = widths(s, pts);
     let at = arc(pts);
-    let spine: Vec<Pos2> = pts.iter().map(|p| Pos2::new(o.x + p[0], o.y + p[1])).collect();
+    let spine: Vec<Pos2> = pts
+        .iter()
+        .map(|p| Pos2::new(o.x + p[0], o.y + p[1]))
+        .collect();
     let half: Vec<f32> = w.iter().map(|w| (w * 0.5).max(0.15)).collect();
-    let color = |i: usize| if s.pen == PenKind::Pencil { col.gamma_multiply(grain(at[i]) * 0.9) } else { col };
+    let color = |i: usize| {
+        if s.pen == PenKind::Pencil {
+            col.gamma_multiply(grain(at[i]) * 0.9)
+        } else {
+            col
+        }
+    };
     Some(strip(&spine, &half, &color))
 }
 
 /// Unit direction of the curve at each point.
 fn tangents(spine: &[Pos2]) -> Vec<Vec2> {
     let n = spine.len();
-    let mut t: Vec<Vec2> = (0..n).map(|i| (spine[(i + 1).min(n - 1)] - spine[i.saturating_sub(1)]).normalized()).collect();
+    let mut t: Vec<Vec2> = (0..n)
+        .map(|i| (spine[(i + 1).min(n - 1)] - spine[i.saturating_sub(1)]).normalized())
+        .collect();
     // repeated points have no direction: borrow the nearest one that has
     for i in 1..n {
         if !t[i].is_finite() || t[i] == Vec2::ZERO {
@@ -181,21 +211,44 @@ fn strip(spine: &[Pos2], half: &[f32], color: &dyn Fn(usize) -> Color32) -> Mesh
     let mut rings: Vec<(Pos2, Vec2, f32, Color32)> = Vec::with_capacity(n + 2 * CAP_N);
     for k in (1..=CAP_N).rev() {
         let a = k as f32 / CAP_N as f32 * std::f32::consts::FRAC_PI_2;
-        rings.push((spine[0] - dir[0] * (half[0] * a.sin()), dir[0], half[0] * a.cos(), color(0)));
+        rings.push((
+            spine[0] - dir[0] * (half[0] * a.sin()),
+            dir[0],
+            half[0] * a.cos(),
+            color(0),
+        ));
     }
     rings.extend((0..n).map(|i| (spine[i], dir[i], half[i], color(i))));
     for k in 1..=CAP_N {
         let a = k as f32 / CAP_N as f32 * std::f32::consts::FRAC_PI_2;
-        rings.push((spine[n - 1] + dir[n - 1] * (half[n - 1] * a.sin()), dir[n - 1], half[n - 1] * a.cos(), color(n - 1)));
+        rings.push((
+            spine[n - 1] + dir[n - 1] * (half[n - 1] * a.sin()),
+            dir[n - 1],
+            half[n - 1] * a.cos(),
+            color(n - 1),
+        ));
     }
     let mut mesh = Mesh::default();
     for (c, d, h, col) in &rings {
         let nrm = Vec2::new(-d.y, d.x);
         let (inner, outer) = ((h - 0.5).max(0.0), h + 0.5);
         // lines thinner than a pixel fade instead of widening
-        let col = if *h < 0.5 { col.gamma_multiply((h / 0.5).max(0.2)) } else { *col };
-        for (off, vc) in [(-outer, Color32::TRANSPARENT), (-inner, col), (inner, col), (outer, Color32::TRANSPARENT)] {
-            mesh.vertices.push(Vertex { pos: *c + nrm * off, uv: eframe::egui::epaint::WHITE_UV, color: vc });
+        let col = if *h < 0.5 {
+            col.gamma_multiply((h / 0.5).max(0.2))
+        } else {
+            *col
+        };
+        for (off, vc) in [
+            (-outer, Color32::TRANSPARENT),
+            (-inner, col),
+            (inner, col),
+            (outer, Color32::TRANSPARENT),
+        ] {
+            mesh.vertices.push(Vertex {
+                pos: *c + nrm * off,
+                uv: eframe::egui::epaint::WHITE_UV,
+                color: vc,
+            });
         }
     }
     for i in 0..rings.len() as u32 - 1 {
@@ -214,15 +267,29 @@ mod tests {
     use crate::canvas::paint_stroke;
 
     fn stroke(pen: PenKind, width: f32, points: Vec<[f32; 3]>) -> Stroke {
-        Stroke { id: 1, points, color: [0, 0, 0, 255], width, highlighter: false, pen, t: 0.0 }
+        Stroke {
+            id: 1,
+            points,
+            color: [0, 0, 0, 255],
+            width,
+            highlighter: false,
+            pen,
+            t: 0.0,
+        }
     }
 
     /// A hand-drawn looking line: wobbling, with uneven spacing.
     fn scribble(n: usize) -> Vec<[f32; 3]> {
-        (0..n).map(|i| {
-            let t = i as f32;
-            [t * 7.0 + (t * 1.7).sin() * 3.0, 40.0 + (t * 0.45).sin() * 25.0 + (t * 2.9).cos() * 2.0, 0.3 + 0.6 * (t * 0.2).sin().abs()]
-        }).collect()
+        (0..n)
+            .map(|i| {
+                let t = i as f32;
+                [
+                    t * 7.0 + (t * 1.7).sin() * 3.0,
+                    40.0 + (t * 0.45).sin() * 25.0 + (t * 2.9).cos() * 2.0,
+                    0.3 + 0.6 * (t * 0.2).sin().abs(),
+                ]
+            })
+            .collect()
     }
 
     #[test]
@@ -231,7 +298,12 @@ mod tests {
         let curve = subdivide(&pts, STEP);
         assert!(curve.len() > pts.len(), "curved between the samples");
         for p in &pts {
-            assert!(curve.iter().any(|c| (c[0] - p[0]).abs() < 1e-3 && (c[1] - p[1]).abs() < 1e-3), "{p:?} is on the curve");
+            assert!(
+                curve
+                    .iter()
+                    .any(|c| (c[0] - p[0]).abs() < 1e-3 && (c[1] - p[1]).abs() < 1e-3),
+                "{p:?} is on the curve"
+            );
         }
         assert_eq!(curve.first(), pts.first());
         assert_eq!(curve.last(), pts.last());
@@ -240,9 +312,18 @@ mod tests {
     #[test]
     fn no_overshoot_at_a_sharp_turn() {
         // an L: centripetal Catmull-Rom must not loop or swing past the corner
-        let pts = [[0.0, 0.0, 1.0], [30.0, 0.0, 1.0], [60.0, 0.0, 1.0], [60.0, 30.0, 1.0], [60.0, 60.0, 1.0]];
+        let pts = [
+            [0.0, 0.0, 1.0],
+            [30.0, 0.0, 1.0],
+            [60.0, 0.0, 1.0],
+            [60.0, 30.0, 1.0],
+            [60.0, 60.0, 1.0],
+        ];
         for c in subdivide(&pts, STEP) {
-            assert!(c[0] <= 60.0 + 3.0 && c[1] >= -3.0, "{c:?} stays near the corner");
+            assert!(
+                c[0] <= 60.0 + 3.0 && c[1] >= -3.0,
+                "{c:?} stays near the corner"
+            );
         }
     }
 
@@ -250,7 +331,10 @@ mod tests {
     fn spacing_is_even_enough_to_look_round() {
         let curve = subdivide(&scribble(10), STEP);
         for w in curve.windows(2) {
-            assert!((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) < 8.0, "no long straight pieces between curve points");
+            assert!(
+                (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) < 8.0,
+                "no long straight pieces between curve points"
+            );
         }
     }
 
@@ -263,9 +347,16 @@ mod tests {
         let later = subdivide(&pts, STEP);
         // everything up to the segment starting at the third-last live sample is final
         let cut = pts[17];
-        let settled = live.iter().position(|c| (c[0] - cut[0]).abs() < 1e-4 && (c[1] - cut[1]).abs() < 1e-4).unwrap();
+        let settled = live
+            .iter()
+            .position(|c| (c[0] - cut[0]).abs() < 1e-4 && (c[1] - cut[1]).abs() < 1e-4)
+            .unwrap();
         for (a, b) in live[..=settled].iter().zip(&later) {
-            assert!((a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4 && (a[2] - b[2]).abs() < 1e-4);
+            assert!(
+                (a[0] - b[0]).abs() < 1e-4
+                    && (a[1] - b[1]).abs() < 1e-4
+                    && (a[2] - b[2]).abs() < 1e-4
+            );
         }
     }
 
@@ -273,25 +364,36 @@ mod tests {
     #[test]
     #[ignore]
     fn ink_sheet() {
-        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else {
+            return;
+        };
         // a hand-written looking line: loops and wobble, sampled sparsely like a fast pen
         let hand = |seed: f32| -> Vec<[f32; 3]> {
-            (0..46).map(|i| {
-                let t = i as f32;
-                let x = t * 9.0 + (t * 0.9 + seed).sin() * 7.0;
-                let y = 40.0 + (t * 0.55 + seed).sin() * 22.0 + (t * 1.9).cos() * 3.0;
-                [x, y, 0.25 + 0.7 * ((t * 0.17 + seed).sin() * 0.5 + 0.5)]
-            }).collect()
+            (0..46)
+                .map(|i| {
+                    let t = i as f32;
+                    let x = t * 9.0 + (t * 0.9 + seed).sin() * 7.0;
+                    let y = 40.0 + (t * 0.55 + seed).sin() * 22.0 + (t * 1.9).cos() * 3.0;
+                    [x, y, 0.25 + 0.7 * ((t * 0.17 + seed).sin() * 0.5 + 0.5)]
+                })
+                .collect()
         };
         for dark in [false, true] {
             let path = dir.join(format!("ink-{}.png", if dark { "dark" } else { "light" }));
             crate::headless::paint_ui(&path, eframe::egui::vec2(900.0, 520.0), 2.0, dark, |ui| {
-                let ink = if dark { [235, 238, 236, 255] } else { [30, 30, 30, 255] };
+                let ink = if dark {
+                    [235, 238, 236, 255]
+                } else {
+                    [30, 30, 30, 255]
+                };
                 let o = ui.min_rect().min;
                 let rows: [(PenKind, f32, bool, &str); 6] = [
-                    (PenKind::Fountain, 4.0, false, "fountain"), (PenKind::Ballpoint, 2.5, false, "ballpoint (pressure)"),
-                    (PenKind::Pencil, 3.0, false, "pencil"), (PenKind::Calligraphy, 3.0, false, "calligraphy"),
-                    (PenKind::Marker, 5.0, false, "marker"), (PenKind::Fountain, 12.0, true, "highlighter"),
+                    (PenKind::Fountain, 4.0, false, "fountain"),
+                    (PenKind::Ballpoint, 2.5, false, "ballpoint (pressure)"),
+                    (PenKind::Pencil, 3.0, false, "pencil"),
+                    (PenKind::Calligraphy, 3.0, false, "calligraphy"),
+                    (PenKind::Marker, 5.0, false, "marker"),
+                    (PenKind::Fountain, 12.0, true, "highlighter"),
                 ];
                 for (n, (pen, width, hl, name)) in rows.iter().enumerate() {
                     let y = 20.0 + n as f32 * 80.0;
@@ -299,15 +401,38 @@ mod tests {
                     s.color = if *hl { [255, 214, 10, 120] } else { ink };
                     s.highlighter = *hl;
                     paint_stroke(&ui.painter().clone(), &s, o + eframe::egui::vec2(20.0, y));
-                    ui.painter().text(o + eframe::egui::vec2(470.0, y + 40.0), eframe::egui::Align2::LEFT_CENTER, *name, eframe::egui::FontId::proportional(12.0), ui.visuals().weak_text_color());
+                    ui.painter().text(
+                        o + eframe::egui::vec2(470.0, y + 40.0),
+                        eframe::egui::Align2::LEFT_CENTER,
+                        *name,
+                        eframe::egui::FontId::proportional(12.0),
+                        ui.visuals().weak_text_color(),
+                    );
                 }
                 // a dot, a tick and a short stroke: tiny strokes keep a visible line
                 let mut dot = stroke(PenKind::Fountain, 4.0, vec![[0.0, 0.0, 0.8]]);
                 dot.color = ink;
-                paint_stroke(&ui.painter().clone(), &dot, o + eframe::egui::vec2(700.0, 60.0));
-                let mut tick = stroke(PenKind::Fountain, 4.0, vec![[0.0, 0.0, 0.8], [3.0, 2.0, 0.8], [6.0, 5.0, 0.8], [9.0, 9.0, 0.8]]);
+                paint_stroke(
+                    &ui.painter().clone(),
+                    &dot,
+                    o + eframe::egui::vec2(700.0, 60.0),
+                );
+                let mut tick = stroke(
+                    PenKind::Fountain,
+                    4.0,
+                    vec![
+                        [0.0, 0.0, 0.8],
+                        [3.0, 2.0, 0.8],
+                        [6.0, 5.0, 0.8],
+                        [9.0, 9.0, 0.8],
+                    ],
+                );
                 tick.color = ink;
-                paint_stroke(&ui.painter().clone(), &tick, o + eframe::egui::vec2(740.0, 52.0));
+                paint_stroke(
+                    &ui.painter().clone(),
+                    &tick,
+                    o + eframe::egui::vec2(740.0, 52.0),
+                );
             });
         }
     }
@@ -323,12 +448,22 @@ mod tests {
     #[test]
     fn the_line_is_thin_at_both_ends_and_full_between() {
         let (width, total) = (4.0, 200.0);
-        let (start, mid, end) = (taper(0.0, total, width), taper(100.0, total, width), taper(total, total, width));
+        let (start, mid, end) = (
+            taper(0.0, total, width),
+            taper(100.0, total, width),
+            taper(total, total, width),
+        );
         assert!(start < 0.5 && end < 0.5, "tapered ends: {start} {end}");
         assert!((mid - 1.0).abs() < 1e-6, "full width in the middle");
         assert!(start > 0.0 && end > 0.0, "never a hairline that vanishes");
-        assert!(taper(10.0, total, width) < taper(30.0, total, width), "widens steadily");
-        assert!(taper(total - 10.0, total, width) < taper(total - 30.0, total, width), "narrows steadily");
+        assert!(
+            taper(10.0, total, width) < taper(30.0, total, width),
+            "widens steadily"
+        );
+        assert!(
+            taper(total - 10.0, total, width) < taper(total - 30.0, total, width),
+            "narrows steadily"
+        );
     }
 
     #[test]
@@ -340,23 +475,45 @@ mod tests {
 
     #[test]
     fn widths_follow_pressure_and_taper() {
-        let pts: Vec<[f32; 3]> = (0..40).map(|i| [i as f32 * 5.0, 0.0, if i < 20 { 0.2 } else { 1.0 }]).collect();
+        let pts: Vec<[f32; 3]> = (0..40)
+            .map(|i| [i as f32 * 5.0, 0.0, if i < 20 { 0.2 } else { 1.0 }])
+            .collect();
         let s = stroke(PenKind::Fountain, 4.0, pts.clone());
         let w = widths(&s, &subdivide(&pts, STEP));
         let (light, hard) = (w[w.len() / 4], w[w.len() * 3 / 4]);
-        assert!(hard > light * 1.5, "pressing harder draws wider: {light} -> {hard}");
-        assert!(w[0] < light && *w.last().unwrap() < hard, "ends are tapered");
+        assert!(
+            hard > light * 1.5,
+            "pressing harder draws wider: {light} -> {hard}"
+        );
+        assert!(
+            w[0] < light && *w.last().unwrap() < hard,
+            "ends are tapered"
+        );
         assert!(w.iter().all(|w| *w > 0.0 && w.is_finite()));
     }
 
     #[test]
     fn jittery_pressure_does_not_make_the_line_bumpy() {
-        let pts: Vec<[f32; 3]> = (0..60).map(|i| [i as f32 * 4.0, 0.0, if i % 2 == 0 { 0.4 } else { 0.9 }]).collect();
+        let pts: Vec<[f32; 3]> = (0..60)
+            .map(|i| [i as f32 * 4.0, 0.0, if i % 2 == 0 { 0.4 } else { 0.9 }])
+            .collect();
         let s = stroke(PenKind::Fountain, 4.0, pts.clone());
-        let raw = (0..pts.len()).map(|i| seg_width(&s, pts[i][2], 1.0, 0.0)).collect::<Vec<_>>();
+        let raw = (0..pts.len())
+            .map(|i| seg_width(&s, pts[i][2], 1.0, 0.0))
+            .collect::<Vec<_>>();
         let w = widths(&s, &pts);
-        let jump = |v: &[f32]| v[10..50].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
-        assert!(jump(&w) < jump(&raw) * 0.6, "evened out: {} vs {}", jump(&w), jump(&raw));
+        let jump = |v: &[f32]| {
+            v[10..50]
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(
+            jump(&w) < jump(&raw) * 0.6,
+            "evened out: {} vs {}",
+            jump(&w),
+            jump(&raw)
+        );
     }
 
     #[test]
@@ -365,7 +522,10 @@ mod tests {
         let mut s = stroke(PenKind::Ballpoint, 3.0, pts.clone());
         assert!(is_even(&s));
         let w = widths(&s, &pts);
-        assert!(w.iter().all(|x| (*x - w[0]).abs() < 1e-6), "shapes and plain ballpoint lines are not tapered");
+        assert!(
+            w.iter().all(|x| (*x - w[0]).abs() < 1e-6),
+            "shapes and plain ballpoint lines are not tapered"
+        );
         s.points[3][2] = 0.2;
         assert!(!is_even(&s), "a ballpoint with pressure is");
         s.pen = PenKind::Marker;
@@ -380,32 +540,62 @@ mod tests {
         let s = stroke(PenKind::Fountain, 4.0, scribble(15));
         let curve = subdivide(&s.points, STEP);
         let mesh = ribbon(&s, &curve, Pos2::new(100.0, 50.0), Color32::BLACK).unwrap();
-        assert!(mesh.indices.iter().all(|i| (*i as usize) < mesh.vertices.len()), "indices in range");
+        assert!(
+            mesh.indices
+                .iter()
+                .all(|i| (*i as usize) < mesh.vertices.len()),
+            "indices in range"
+        );
         assert_eq!(mesh.indices.len() % 3, 0);
-        assert!(mesh.vertices.iter().all(|v| v.pos.x.is_finite() && v.pos.y.is_finite()));
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|v| v.pos.x.is_finite() && v.pos.y.is_finite()));
         // the line's own points lie inside the ribbon's bounds
-        let r = eframe::egui::Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>());
+        let r = eframe::egui::Rect::from_points(
+            &mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>(),
+        );
         for p in &s.points {
             assert!(r.contains(Pos2::new(100.0 + p[0], 50.0 + p[1])));
         }
         // soft edges: the outermost vertices of every ring are transparent, the middle ones are ink
-        assert!(mesh.vertices.chunks(4).all(|q| q[0].color == Color32::TRANSPARENT && q[3].color == Color32::TRANSPARENT && q[1].color != Color32::TRANSPARENT));
+        assert!(mesh
+            .vertices
+            .chunks(4)
+            .all(|q| q[0].color == Color32::TRANSPARENT
+                && q[3].color == Color32::TRANSPARENT
+                && q[1].color != Color32::TRANSPARENT));
         assert!(ribbon(&s, &curve[..1], Pos2::ZERO, Color32::BLACK).is_none());
     }
 
     #[test]
     fn repeated_points_do_not_break_the_ribbon() {
-        let pts = vec![[5.0, 5.0, 0.5], [5.0, 5.0, 0.5], [5.0, 5.0, 0.5], [20.0, 5.0, 0.5], [20.0, 5.0, 0.5]];
+        let pts = vec![
+            [5.0, 5.0, 0.5],
+            [5.0, 5.0, 0.5],
+            [5.0, 5.0, 0.5],
+            [20.0, 5.0, 0.5],
+            [20.0, 5.0, 0.5],
+        ];
         let s = stroke(PenKind::Fountain, 3.0, pts.clone());
         let mesh = ribbon(&s, &subdivide(&pts, STEP), Pos2::ZERO, Color32::BLACK).unwrap();
-        assert!(mesh.vertices.iter().all(|v| v.pos.x.is_finite() && v.pos.y.is_finite()));
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|v| v.pos.x.is_finite() && v.pos.y.is_finite()));
     }
 
     #[test]
     fn pencil_grain_is_smooth_not_beaded() {
         let g: Vec<f32> = (0..400).map(|i| grain(i as f32 * 0.25)).collect();
         assert!(g.iter().all(|g| (0.55..=1.0).contains(g)));
-        assert!(g.windows(2).all(|w| (w[1] - w[0]).abs() < 0.12), "changes gradually from point to point");
-        assert!(g.iter().cloned().fold(0.0, f32::max) - g.iter().cloned().fold(1.0, f32::min) > 0.1, "but there is grain");
+        assert!(
+            g.windows(2).all(|w| (w[1] - w[0]).abs() < 0.12),
+            "changes gradually from point to point"
+        );
+        assert!(
+            g.iter().cloned().fold(0.0, f32::max) - g.iter().cloned().fold(1.0, f32::min) > 0.1,
+            "but there is grain"
+        );
     }
 }

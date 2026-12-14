@@ -26,27 +26,61 @@ pub fn screenshot(path: &Path, frames: usize, size: egui::Vec2, ppp: f32) -> Res
             focused: true,
             ..Default::default()
         };
-        raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        raw.viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(ppp);
         let mut out = ctx.run_ui(raw, |ui| app.ui(ui, &mut frame));
-        for (id, deltas) in &out.textures_delta.set { for d in deltas { apply(&mut textures, *id, d); } }
-        last = (ctx.tessellate(out.shapes, out.pixels_per_point), out.pixels_per_point);
-        for id in &out.textures_delta.free { textures.remove(id); }
+        for (id, deltas) in &out.textures_delta.set {
+            for d in deltas {
+                apply(&mut textures, *id, d);
+            }
+        }
+        last = (
+            ctx.tessellate(out.shapes, out.pixels_per_point),
+            out.pixels_per_point,
+        );
+        for id in &out.textures_delta.free {
+            textures.remove(id);
+        }
         out.textures_delta.clear();
     }
     let (prims, ppp) = last;
-    let (w, h) = ((size.x * ppp).round() as usize, (size.y * ppp).round() as usize);
+    let (w, h) = (
+        (size.x * ppp).round() as usize,
+        (size.y * ppp).round() as usize,
+    );
     let bg = app.clear_color(&ctx.global_style().visuals);
     let mut px = vec![bg; w * h];
-    for p in &prims { paint(&mut px, w, h, ppp, p, &textures); }
-    let bytes: Vec<u8> = px.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([255])).collect();
-    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
-    image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())
+    for p in &prims {
+        paint(&mut px, w, h, ppp, p, &textures);
+    }
+    let bytes: Vec<u8> = px
+        .iter()
+        .flat_map(|c| {
+            [c[0], c[1], c[2]]
+                .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                .into_iter()
+                .chain([255])
+        })
+        .collect();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8)
+        .map_err(|e| e.to_string())
 }
 
 /// Paints a piece of UI on its own (no app around it) to a PNG, to look at icons and ink at any scale
 /// in light and dark.
 #[cfg(test)]
-pub(crate) fn paint_ui(path: &Path, size: egui::Vec2, ppp: f32, dark: bool, mut add: impl FnMut(&mut egui::Ui)) {
+pub(crate) fn paint_ui(
+    path: &Path,
+    size: egui::Vec2,
+    ppp: f32,
+    dark: bool,
+    mut add: impl FnMut(&mut egui::Ui),
+) {
     let ctx = egui::Context::default();
     crate::setup_fonts(&ctx);
     crate::apply_theme(&ctx, dark);
@@ -60,24 +94,55 @@ pub(crate) fn paint_ui(path: &Path, size: egui::Vec2, ppp: f32, dark: bool, mut 
             focused: true,
             ..Default::default()
         };
-        raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        raw.viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(ppp);
         let mut out = ctx.run_ui(raw, |ui| {
-            egui::Frame::new().fill(ui.visuals().panel_fill).show(ui, |ui| {
-                ui.set_min_size(size);
-                add(ui);
-            });
+            egui::Frame::new()
+                .fill(ui.visuals().panel_fill)
+                .show(ui, |ui| {
+                    ui.set_min_size(size);
+                    add(ui);
+                });
         });
-        for (id, deltas) in &out.textures_delta.set { for d in deltas { apply(&mut textures, *id, d); } }
+        for (id, deltas) in &out.textures_delta.set {
+            for d in deltas {
+                apply(&mut textures, *id, d);
+            }
+        }
         last = ctx.tessellate(out.shapes, out.pixels_per_point);
-        for id in &out.textures_delta.free { textures.remove(id); }
+        for id in &out.textures_delta.free {
+            textures.remove(id);
+        }
         out.textures_delta.clear();
     }
-    let (w, h) = ((size.x * ppp).round() as usize, (size.y * ppp).round() as usize);
-    let [r, g, b, a] = ctx.global_style().visuals.panel_fill.to_array().map(|v| v as f32 / 255.0);
+    let (w, h) = (
+        (size.x * ppp).round() as usize,
+        (size.y * ppp).round() as usize,
+    );
+    let [r, g, b, a] = ctx
+        .global_style()
+        .visuals
+        .panel_fill
+        .to_array()
+        .map(|v| v as f32 / 255.0);
     let mut px = vec![[r, g, b, a]; w * h];
-    for p in &last { paint(&mut px, w, h, ppp, p, &textures); }
-    let bytes: Vec<u8> = px.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([255])).collect();
-    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+    for p in &last {
+        paint(&mut px, w, h, ppp, p, &textures);
+    }
+    let bytes: Vec<u8> = px
+        .iter()
+        .flat_map(|c| {
+            [c[0], c[1], c[2]]
+                .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                .into_iter()
+                .chain([255])
+        })
+        .collect();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
     image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).unwrap();
 }
 
@@ -85,11 +150,17 @@ fn apply(textures: &mut HashMap<TextureId, Tex>, id: TextureId, delta: &epaint::
     let epaint::ImageData::Color(img) = &delta.image;
     let [dw, dh] = img.size;
     match delta.pos {
-        None => { textures.insert(id, (dw, dh, img.pixels.clone())); }
+        None => {
+            textures.insert(id, (dw, dh, img.pixels.clone()));
+        }
         Some([x0, y0]) => {
-            let Some((tw, th, pixels)) = textures.get_mut(&id) else { return };
+            let Some((tw, th, pixels)) = textures.get_mut(&id) else {
+                return;
+            };
             for y in 0..dh.min(th.saturating_sub(y0)) {
-                for x in 0..dw.min(tw.saturating_sub(x0)) { pixels[(y0 + y) * *tw + x0 + x] = img.pixels[y * dw + x]; }
+                for x in 0..dw.min(tw.saturating_sub(x0)) {
+                    pixels[(y0 + y) * *tw + x0 + x] = img.pixels[y * dw + x];
+                }
             }
         }
     }
@@ -101,45 +172,95 @@ fn sample((tw, th, pixels): &Tex, u: f32, v: f32) -> [f32; 4] {
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
     let at = |dx: f32, dy: f32| {
-        let c = pixels[((y0 + dy).clamp(0.0, *th as f32 - 1.0) as usize) * tw + (x0 + dx).clamp(0.0, *tw as f32 - 1.0) as usize];
+        let c = pixels[((y0 + dy).clamp(0.0, *th as f32 - 1.0) as usize) * tw
+            + (x0 + dx).clamp(0.0, *tw as f32 - 1.0) as usize];
         [c.r(), c.g(), c.b(), c.a()].map(|v| v as f32 / 255.0)
     };
     let (a, b, c, d) = (at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0), at(1.0, 1.0));
-    std::array::from_fn(|i| (a[i] * (1.0 - fx) + b[i] * fx) * (1.0 - fy) + (c[i] * (1.0 - fx) + d[i] * fx) * fy)
+    std::array::from_fn(|i| {
+        (a[i] * (1.0 - fx) + b[i] * fx) * (1.0 - fy) + (c[i] * (1.0 - fx) + d[i] * fx) * fy
+    })
 }
 
-fn paint(px: &mut [[f32; 4]], w: usize, h: usize, ppp: f32, p: &epaint::ClippedPrimitive, textures: &HashMap<TextureId, Tex>) {
-    let epaint::Primitive::Mesh(mesh) = &p.primitive else { return };
+fn paint(
+    px: &mut [[f32; 4]],
+    w: usize,
+    h: usize,
+    ppp: f32,
+    p: &epaint::ClippedPrimitive,
+    textures: &HashMap<TextureId, Tex>,
+) {
+    let epaint::Primitive::Mesh(mesh) = &p.primitive else {
+        return;
+    };
     let tex = textures.get(&mesh.texture_id);
     let cx0 = (p.clip_rect.min.x * ppp).floor().max(0.0) as usize;
     let cy0 = (p.clip_rect.min.y * ppp).floor().max(0.0) as usize;
     let cx1 = ((p.clip_rect.max.x * ppp).ceil().max(0.0) as usize).min(w);
     let cy1 = ((p.clip_rect.max.y * ppp).ceil().max(0.0) as usize).min(h);
-    let edge = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let edge = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
     for t in mesh.indices.as_chunks::<3>().0 {
         let v = [t[0], t[1], t[2]].map(|i| &mesh.vertices[i as usize]);
         let q = v.map(|v| [v.pos.x * ppp, v.pos.y * ppp]);
         let area = edge(q[0], q[1], q[2]);
-        if area.abs() < 1e-6 { continue; }
-        let col = v.map(|v| [v.color.r(), v.color.g(), v.color.b(), v.color.a()].map(|c| c as f32 / 255.0));
-        let x0 = q.iter().map(|p| p[0]).fold(f32::MAX, f32::min).floor().max(cx0 as f32) as usize;
-        let x1 = (q.iter().map(|p| p[0]).fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(cx1);
-        let y0 = q.iter().map(|p| p[1]).fold(f32::MAX, f32::min).floor().max(cy0 as f32) as usize;
-        let y1 = (q.iter().map(|p| p[1]).fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(cy1);
+        if area.abs() < 1e-6 {
+            continue;
+        }
+        let col = v.map(|v| {
+            [v.color.r(), v.color.g(), v.color.b(), v.color.a()].map(|c| c as f32 / 255.0)
+        });
+        let x0 = q
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(cx0 as f32) as usize;
+        let x1 = (q
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(cx1);
+        let y0 = q
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(cy0 as f32) as usize;
+        let y1 = (q
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(cy1);
         for y in y0..y1 {
             for x in x0..x1 {
                 let c = [x as f32 + 0.5, y as f32 + 0.5];
                 let (b0, b1) = (edge(q[1], q[2], c) / area, edge(q[2], q[0], c) / area);
                 let b2 = 1.0 - b0 - b1;
-                if b0 < 0.0 || b1 < 0.0 || b2 < 0.0 { continue; }
-                let mut src: [f32; 4] = std::array::from_fn(|i| col[0][i] * b0 + col[1][i] * b1 + col[2][i] * b2);
+                if b0 < 0.0 || b1 < 0.0 || b2 < 0.0 {
+                    continue;
+                }
+                let mut src: [f32; 4] =
+                    std::array::from_fn(|i| col[0][i] * b0 + col[1][i] * b1 + col[2][i] * b2);
                 if let Some(tex) = tex {
-                    let (u, vv) = (v[0].uv.x * b0 + v[1].uv.x * b1 + v[2].uv.x * b2, v[0].uv.y * b0 + v[1].uv.y * b1 + v[2].uv.y * b2);
+                    let (u, vv) = (
+                        v[0].uv.x * b0 + v[1].uv.x * b1 + v[2].uv.x * b2,
+                        v[0].uv.y * b0 + v[1].uv.y * b1 + v[2].uv.y * b2,
+                    );
                     let s = sample(tex, u, vv);
-                    for i in 0..4 { src[i] *= s[i]; }
+                    for i in 0..4 {
+                        src[i] *= s[i];
+                    }
                 }
                 let d = &mut px[y * w + x];
-                for i in 0..4 { d[i] = src[i] + d[i] * (1.0 - src[3]); }
+                for i in 0..4 {
+                    d[i] = src[i] + d[i] * (1.0 - src[3]);
+                }
             }
         }
     }
@@ -153,19 +274,45 @@ mod clickthrough {
     use std::collections::HashMap;
 
     struct Harness {
-        ctx: egui::Context, app: crate::NotesApp, frame: eframe::Frame, t: f64, nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>,
-        size: egui::Vec2, touch: bool, pixels: Option<(HashMap<egui::TextureId, super::Tex>, Vec<egui::epaint::ClippedPrimitive>, f32)>,
+        ctx: egui::Context,
+        app: crate::NotesApp,
+        frame: eframe::Frame,
+        t: f64,
+        nodes: HashMap<accesskit::NodeId, (String, egui::Rect)>,
+        size: egui::Vec2,
+        touch: bool,
+        pixels: Option<(
+            HashMap<egui::TextureId, super::Tex>,
+            Vec<egui::epaint::ClippedPrimitive>,
+            f32,
+        )>,
     }
 
     impl Harness {
-        fn new() -> Harness { Harness::sized(egui::vec2(1280.0, 800.0), None, false) }
+        fn new() -> Harness {
+            Harness::sized(egui::vec2(1280.0, 800.0), None, false)
+        }
         fn sized(size: egui::Vec2, ppp: Option<f32>, touch: bool) -> Harness {
             crate::i18n::set("en");
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
-            let app = crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), Some(std::env::temp_dir().join("ln-click.png")));
-            let mut h = Harness { ctx, app, frame: eframe::Frame::_new_kittest(), t: 0.0, nodes: HashMap::new(), size, touch, pixels: ppp.map(|p| (HashMap::new(), vec![], p)) };
-            if touch { h.app.st.canvas.input = crate::Input::Finger; }
+            let app = crate::NotesApp::new(
+                &eframe::CreationContext::_new_kittest(ctx.clone()),
+                Some(std::env::temp_dir().join("ln-click.png")),
+            );
+            let mut h = Harness {
+                ctx,
+                app,
+                frame: eframe::Frame::_new_kittest(),
+                t: 0.0,
+                nodes: HashMap::new(),
+                size,
+                touch,
+                pixels: ppp.map(|p| (HashMap::new(), vec![], p)),
+            };
+            if touch {
+                h.app.st.canvas.input = crate::Input::Finger;
+            }
             h.run(vec![]);
             h.run(vec![]);
             h
@@ -173,93 +320,220 @@ mod clickthrough {
         fn run(&mut self, events: Vec<egui::Event>) {
             use eframe::App;
             self.t += 1.0 / 60.0;
-            let mut raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)), time: Some(self.t), events, focused: true, ..Default::default() };
-            if let Some((_, _, ppp)) = &self.pixels { raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(*ppp); }
+            let mut raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                time: Some(self.t),
+                events,
+                focused: true,
+                ..Default::default()
+            };
+            if let Some((_, _, ppp)) = &self.pixels {
+                raw.viewports
+                    .entry(egui::ViewportId::ROOT)
+                    .or_default()
+                    .native_pixels_per_point = Some(*ppp);
+            }
             let mut out = self.ctx.run_ui(raw, |ui| self.app.ui(ui, &mut self.frame));
             if let Some((tex, prims, ppp)) = &mut self.pixels {
-                for (id, deltas) in &out.textures_delta.set { for d in deltas { super::apply(tex, *id, d); } }
-                *prims = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
+                for (id, deltas) in &out.textures_delta.set {
+                    for d in deltas {
+                        super::apply(tex, *id, d);
+                    }
+                }
+                *prims = self
+                    .ctx
+                    .tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
                 *ppp = out.pixels_per_point;
-                for id in &out.textures_delta.free { tex.remove(id); }
+                for id in &out.textures_delta.free {
+                    tex.remove(id);
+                }
             }
             out.textures_delta.clear();
             if let Some(u) = out.platform_output.accesskit_update {
                 for (id, node) in u.nodes {
                     if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
-                        self.nodes.insert(id, (label.to_string(), egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))));
-                    } else { self.nodes.remove(&id); }
+                        self.nodes.insert(
+                            id,
+                            (
+                                label.to_string(),
+                                egui::Rect::from_min_max(
+                                    egui::pos2(b.x0 as f32, b.y0 as f32),
+                                    egui::pos2(b.x1 as f32, b.y1 as f32),
+                                ),
+                            ),
+                        );
+                    } else {
+                        self.nodes.remove(&id);
+                    }
                 }
             }
         }
         fn click(&mut self, label: &str) {
-            if !self.try_click(label) { panic!("no control named {label:?}; there are: {:?}", self.nodes.values().map(|v| &v.0).collect::<Vec<_>>()); }
+            if !self.try_click(label) {
+                panic!(
+                    "no control named {label:?}; there are: {:?}",
+                    self.nodes.values().map(|v| &v.0).collect::<Vec<_>>()
+                );
+            }
         }
         fn try_click(&mut self, label: &str) -> bool {
             let names = [label, crate::tr(label)];
-            let top_left = |a: &egui::Rect, b: &egui::Rect| (a.top(), a.left()).partial_cmp(&(b.top(), b.left())).unwrap();
-            let exact = self.nodes.values().filter(|(l, _)| names.contains(&l.as_str())).map(|(_, r)| *r).min_by(top_left);
-            let Some(rect) = exact.or_else(|| self.nodes.values().filter(|(l, _)| names.iter().any(|n| l.starts_with(n))).map(|(_, r)| *r).min_by(top_left)) else { return false };
+            let top_left = |a: &egui::Rect, b: &egui::Rect| {
+                (a.top(), a.left())
+                    .partial_cmp(&(b.top(), b.left()))
+                    .unwrap()
+            };
+            let exact = self
+                .nodes
+                .values()
+                .filter(|(l, _)| names.contains(&l.as_str()))
+                .map(|(_, r)| *r)
+                .min_by(top_left);
+            let Some(rect) = exact.or_else(|| {
+                self.nodes
+                    .values()
+                    .filter(|(l, _)| names.iter().any(|n| l.starts_with(n)))
+                    .map(|(_, r)| *r)
+                    .min_by(top_left)
+            }) else {
+                return false;
+            };
             let p = rect.center();
-            let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-            let touch = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: p, force: None };
+            let button = |pressed| egui::Event::PointerButton {
+                pos: p,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let touch = |phase| egui::Event::Touch {
+                device_id: egui::TouchDeviceId(1),
+                id: egui::TouchId(1),
+                phase,
+                pos: p,
+                force: None,
+            };
             self.run(vec![egui::Event::PointerMoved(p)]);
-            if self.touch { self.run(vec![touch(egui::TouchPhase::Start), button(true)]); self.run(vec![touch(egui::TouchPhase::End), button(false)]); }
-            else { self.run(vec![button(true)]); self.run(vec![button(false)]); }
+            if self.touch {
+                self.run(vec![touch(egui::TouchPhase::Start), button(true)]);
+                self.run(vec![touch(egui::TouchPhase::End), button(false)]);
+            } else {
+                self.run(vec![button(true)]);
+                self.run(vec![button(false)]);
+            }
             self.run(vec![]);
             true
         }
         fn shot(&self, path: &std::path::Path) {
             use eframe::App;
-            let Some((tex, prims, ppp)) = &self.pixels else { return };
-            let (w, h) = ((self.size.x * ppp).round() as usize, (self.size.y * ppp).round() as usize);
+            let Some((tex, prims, ppp)) = &self.pixels else {
+                return;
+            };
+            let (w, h) = (
+                (self.size.x * ppp).round() as usize,
+                (self.size.y * ppp).round() as usize,
+            );
             let mut px = vec![self.app.clear_color(&self.ctx.global_style().visuals); w * h];
-            for p in prims { super::paint(&mut px, w, h, *ppp, p, tex); }
-            let bytes: Vec<u8> = px.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([255])).collect();
+            for p in prims {
+                super::paint(&mut px, w, h, *ppp, p, tex);
+            }
+            let bytes: Vec<u8> = px
+                .iter()
+                .flat_map(|c| {
+                    [c[0], c[1], c[2]]
+                        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                        .into_iter()
+                        .chain([255])
+                })
+                .collect();
             image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).unwrap();
         }
     }
 
     #[test]
     fn main_tasks_by_clicking() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
-        let before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len();
+        let before = h.app.store.notebooks[h.app.nb].sections[h.app.sec]
+            .pages
+            .len();
         h.click(&format!("{}  Page", crate::icons::PLUS));
-        assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len(), before + 1);
+        assert_eq!(
+            h.app.store.notebooks[h.app.nb].sections[h.app.sec]
+                .pages
+                .len(),
+            before + 1
+        );
         h.click("Insert");
         h.click("Checklist");
         let page = &h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg];
-        assert!(page.blocks.iter().any(|b| matches!(b.kind, crate::model::Kind::Checklist { .. })));
+        assert!(page
+            .blocks
+            .iter()
+            .any(|b| matches!(b.kind, crate::model::Kind::Checklist { .. })));
         h.click("Ideas");
-        assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].name, "Ideas");
+        assert_eq!(
+            h.app.store.notebooks[h.app.nb].sections[h.app.sec].name,
+            "Ideas"
+        );
         h.click(crate::icons::QUESTION);
         assert!(h.app.st.modals.has_help());
     }
 
     #[test]
     fn tour_from_help_never_replaces_the_notes() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = h.app.store.notebooks.len();
         h.click(crate::icons::QUESTION);
         h.click("Show the welcome tour");
         h.run(vec![]);
-        for _ in 0..10 { if h.nodes.values().any(|(l, _)| l == "Next") { h.click("Next"); } }
-        assert!(!h.nodes.values().any(|(l, _)| l == "Start with an empty notebook"), "only offered on the first start");
+        for _ in 0..10 {
+            if h.nodes.values().any(|(l, _)| l == "Next") {
+                h.click("Next");
+            }
+        }
+        assert!(
+            !h.nodes
+                .values()
+                .any(|(l, _)| l == "Start with an empty notebook"),
+            "only offered on the first start"
+        );
         h.click("Done");
         assert!(!h.app.st.modals.has_tour() && h.app.store.notebooks.len() == before);
     }
 
     fn key(h: &mut Harness, key: egui::Key, modifiers: egui::Modifiers) {
-        h.run(vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]);
-        h.run(vec![egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers }]);
+        h.run(vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }]);
+        h.run(vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers,
+        }]);
     }
 
     #[test]
     fn undo_stays_on_the_page_in_front_and_esc_closes_windows() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
-        let blocks = |h: &Harness, nb: usize, sec: usize, pg: usize| h.app.store.notebooks[nb].sections[sec].pages[pg].blocks.len();
+        let blocks = |h: &Harness, nb: usize, sec: usize, pg: usize| {
+            h.app.store.notebooks[nb].sections[sec].pages[pg]
+                .blocks
+                .len()
+        };
         h.click("Insert");
         h.click("Checklist");
         let (nb, sec, pg) = (h.app.nb, h.app.sec, h.app.pg);
@@ -282,12 +556,26 @@ mod clickthrough {
 
     #[test]
     fn undo_after_a_nudge_keeps_the_typing() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         h.click("Insert");
         h.click("Checklist");
-        let id = h.app.st.canvas.editing.expect("the new checklist is being edited");
-        let block = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.iter().find(|b| b.id == id).cloned().unwrap();
+        let id = h
+            .app
+            .st
+            .canvas
+            .editing
+            .expect("the new checklist is being edited");
+        let block = |h: &Harness| {
+            h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+                .blocks
+                .iter()
+                .find(|b| b.id == id)
+                .cloned()
+                .unwrap()
+        };
         h.run(vec![egui::Event::Text("milk".into())]);
         h.run(vec![]);
         let typed = matches!(&block(&h).kind, crate::model::Kind::Checklist { items } if items.iter().any(|i| i.1.contains("milk")));
@@ -298,24 +586,52 @@ mod clickthrough {
         key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
         let b = block(&h);
         assert_eq!(b.pos[1], y, "undo puts it back");
-        if typed { assert!(matches!(&b.kind, crate::model::Kind::Checklist { items } if items.iter().any(|i| i.1.contains("milk"))), "and keeps what was typed"); }
+        if typed {
+            assert!(
+                matches!(&b.kind, crate::model::Kind::Checklist { items } if items.iter().any(|i| i.1.contains("milk"))),
+                "and keeps what was typed"
+            );
+        }
         assert!(typed, "the harness typed into the checklist");
     }
 
     #[test]
     fn the_toolbar_keeps_its_height() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         for touch in [false, true] {
             let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, touch);
-            let top = |h: &Harness| h.nodes.values().find(|(l, _)| *l == format!("{}  Page", crate::icons::PLUS)).map(|(_, r)| r.top()).expect("the page list's + Page");
+            let top = |h: &Harness| {
+                h.nodes
+                    .values()
+                    .find(|(l, _)| *l == format!("{}  Page", crate::icons::PLUS))
+                    .map(|(_, r)| r.top())
+                    .expect("the page list's + Page")
+            };
             let home = top(&h);
-            for tab in ["Insert", "AI", "Study ·", "View", "Draw"] { h.click(tab); assert_eq!(top(&h), home, "the {tab} tab (touch: {touch})"); }
-            for tool in [crate::Tool::Pen, crate::Tool::Eraser, crate::Tool::Highlighter, crate::Tool::Lasso, crate::Tool::Type] {
+            for tab in ["Insert", "AI", "Study ·", "View", "Draw"] {
+                h.click(tab);
+                assert_eq!(top(&h), home, "the {tab} tab (touch: {touch})");
+            }
+            for tool in [
+                crate::Tool::Pen,
+                crate::Tool::Eraser,
+                crate::Tool::Highlighter,
+                crate::Tool::Lasso,
+                crate::Tool::Type,
+            ] {
                 h.app.st.canvas.tool = tool;
-                for _ in 0..6 { h.run(vec![]); }
+                for _ in 0..6 {
+                    h.run(vec![]);
+                }
                 assert_eq!(top(&h), home, "with {tool:?} in hand (touch: {touch})");
             }
-            (h.app.st.p.pressure, h.app.st.canvas.force, h.app.st.canvas.tool) = (true, Some(0.5), crate::Tool::Pen);
+            (
+                h.app.st.p.pressure,
+                h.app.st.canvas.force,
+                h.app.st.canvas.tool,
+            ) = (true, Some(0.5), crate::Tool::Pen);
             h.run(vec![]);
             h.run(vec![]);
             assert_eq!(top(&h), home, "with pen pressure (touch: {touch})");
@@ -324,28 +640,63 @@ mod clickthrough {
 
     #[test]
     fn two_finger_tap_undoes() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
-        let blocks = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.len();
+        let blocks = |h: &Harness| {
+            h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+                .blocks
+                .len()
+        };
         let before = blocks(&h);
         h.click("Insert");
         h.click("Checklist");
         assert_eq!(blocks(&h), before + 1);
-        let touch = |id: u64, x: f32, phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos: egui::pos2(x, 600.0), force: None };
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::Start), touch(2, 1000.0, egui::TouchPhase::Start)]);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::End), touch(2, 1000.0, egui::TouchPhase::End)]);
+        let touch = |id: u64, x: f32, phase| egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(id),
+            phase,
+            pos: egui::pos2(x, 600.0),
+            force: None,
+        };
+        h.run(vec![
+            touch(1, 900.0, egui::TouchPhase::Start),
+            touch(2, 1000.0, egui::TouchPhase::Start),
+        ]);
+        h.run(vec![
+            touch(1, 900.0, egui::TouchPhase::End),
+            touch(2, 1000.0, egui::TouchPhase::End),
+        ]);
         assert_eq!(blocks(&h), before, "a quick two-finger tap undoes");
         h.click("Checklist");
         assert_eq!(blocks(&h), before + 1);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::Start), touch(2, 1000.0, egui::TouchPhase::Start)]);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::Move), egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(2), phase: egui::TouchPhase::Move, pos: egui::pos2(1000.0, 500.0), force: None }]);
-        h.run(vec![touch(1, 900.0, egui::TouchPhase::End), touch(2, 1000.0, egui::TouchPhase::End)]);
+        h.run(vec![
+            touch(1, 900.0, egui::TouchPhase::Start),
+            touch(2, 1000.0, egui::TouchPhase::Start),
+        ]);
+        h.run(vec![
+            touch(1, 900.0, egui::TouchPhase::Move),
+            egui::Event::Touch {
+                device_id: egui::TouchDeviceId(1),
+                id: egui::TouchId(2),
+                phase: egui::TouchPhase::Move,
+                pos: egui::pos2(1000.0, 500.0),
+                force: None,
+            },
+        ]);
+        h.run(vec![
+            touch(1, 900.0, egui::TouchPhase::End),
+            touch(2, 1000.0, egui::TouchPhase::End),
+        ]);
         assert_eq!(blocks(&h), before + 1);
     }
 
     #[test]
     fn pen_draws_on_first_attempt_and_escape_is_layered() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         h.app.st.p.draw_mouse = true;
         // Start editing a Checklist block, then switch to Draw tab (must auto-arm Pen and clear focus).
@@ -353,34 +704,80 @@ mod clickthrough {
         h.click("Checklist");
         assert!(h.app.st.canvas.editing.is_some());
         h.click("Draw");
-        assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen, "clicking Draw from Type arms Pen");
-        let strokes_before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len();
+        assert_eq!(
+            h.app.st.canvas.tool,
+            crate::Tool::Pen,
+            "clicking Draw from Type arms Pen"
+        );
+        let strokes_before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+            .strokes
+            .len();
         // Right-clicking in Pen mode must NOT create an ink dot.
         let pt = egui::pos2(680.0, 420.0);
         h.run(vec![
             egui::Event::PointerMoved(pt),
-            egui::Event::PointerButton { pos: pt, button: egui::PointerButton::Secondary, pressed: true, modifiers: egui::Modifiers::NONE },
+            egui::Event::PointerButton {
+                pos: pt,
+                button: egui::PointerButton::Secondary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
         ]);
-        h.run(vec![egui::Event::PointerButton { pos: pt, button: egui::PointerButton::Secondary, pressed: false, modifiers: egui::Modifiers::NONE }]);
-        assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len(), strokes_before, "right-click must not draw");
+        h.run(vec![egui::Event::PointerButton {
+            pos: pt,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(
+            h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+                .strokes
+                .len(),
+            strokes_before,
+            "right-click must not draw"
+        );
         // Attempt 1 primary stroke must draw immediately (no second attempt needed).
         h.run(vec![
             egui::Event::PointerMoved(pt),
-            egui::Event::PointerButton { pos: pt, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            egui::Event::PointerButton {
+                pos: pt,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
         ]);
         h.run(vec![egui::Event::PointerMoved(pt + egui::vec2(40.0, 15.0))]);
-        h.run(vec![egui::Event::PointerButton { pos: pt + egui::vec2(40.0, 15.0), button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE }]);
-        assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len(), strokes_before + 1, "Attempt 1 must create ink");
+        h.run(vec![egui::Event::PointerButton {
+            pos: pt + egui::vec2(40.0, 15.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(
+            h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+                .strokes
+                .len(),
+            strokes_before + 1,
+            "Attempt 1 must create ink"
+        );
 
         // Esc must step back one layer at a time (editing -> selected -> search), and respect busy LockPrompt.
-        let drawn_id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.last().unwrap().id;
+        let drawn_id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+            .strokes
+            .last()
+            .unwrap()
+            .id;
         h.app.st.canvas.tool = crate::Tool::Lasso;
         h.app.st.canvas.selected = vec![drawn_id];
         h.app.st.nav.search = "sine".into();
         h.app.st.canvas.editing = Some(1);
         // Set directly before Esc (simulating active text edit + active selection/search layers).
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        assert!(h.app.st.canvas.editing.is_none() && !h.app.st.canvas.selected.is_empty() && !h.app.st.nav.search.is_empty());
+        assert!(
+            h.app.st.canvas.editing.is_none()
+                && !h.app.st.canvas.selected.is_empty()
+                && !h.app.st.nav.search.is_empty()
+        );
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(h.app.st.canvas.selected.is_empty() && !h.app.st.nav.search.is_empty());
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -389,10 +786,15 @@ mod clickthrough {
         // LockPrompt cannot be dismissed by Esc while Argon2id encryption is pending.
         let (_tx, rx) = std::sync::mpsc::channel();
         h.app.st.locks.pending = Some(crate::state::PendingLockOp::Lock { section: 1, rx });
-        h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(1)));
+        h.app.st.modals.push(ActiveModal::LockPrompt(
+            crate::locks::LockPrompt::for_section(1),
+        ));
         h.run(vec![]);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        assert!(matches!(h.app.st.modals.top(), Some(ActiveModal::LockPrompt(_))), "busy LockPrompt must block Esc");
+        assert!(
+            matches!(h.app.st.modals.top(), Some(ActiveModal::LockPrompt(_))),
+            "busy LockPrompt must block Esc"
+        );
         h.app.st.locks.pending = None;
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(h.app.st.modals.is_empty(), "idle LockPrompt closes on Esc");
@@ -406,7 +808,9 @@ mod clickthrough {
         h.try_click(crate::icons::QUESTION);
         h.try_click("Show the welcome tour");
         h.run(vec![]);
-        for _ in 0..step { h.try_click("Next"); }
+        for _ in 0..step {
+            h.try_click("Next");
+        }
     }
 
     /// Draws the main screens at laptop, narrow and phone sizes, light and dark, English and German, to
@@ -414,53 +818,126 @@ mod clickthrough {
     #[test]
     #[ignore]
     fn render_gallery() {
-        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else {
+            return;
+        };
         let only = std::env::var("LEAFNOTES_SHOTS_ONLY").unwrap_or_default();
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::tests::LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&dir).unwrap();
         type Scene = (&'static str, fn(&mut Harness));
         let scenes: Vec<Scene> = vec![
             ("home", |_| {}),
-            ("nav", |h| { h.app.st.p.show_nav = true; }),
-            ("tab-insert", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; }),
-            ("tab-draw", |h| { h.app.st.tab = crate::Tab::Draw; h.app.st.canvas.tool = crate::Tool::Pen; h.app.st.p.ribbon_open = true; }),
-            ("tab-ai", |h| { h.app.st.tab = crate::Tab::Ai; h.app.st.p.ribbon_open = true; }),
-            ("tab-study", |h| { h.app.st.tab = crate::Tab::Study; h.app.st.p.ribbon_open = true; }),
-            ("tab-view", |h| { h.app.st.tab = crate::Tab::View; h.app.st.p.ribbon_open = true; }),
-            ("ai-pane", |h| { h.app.st.p.show_ai = true; h.app.st.p.show_nav = false; }),
-            ("set0", |h| settings(h, 0)), ("set1", |h| settings(h, 1)), ("set2", |h| settings(h, 2)), ("set3", |h| settings(h, 3)), ("set4", |h| settings(h, 4)), ("set5", |h| settings(h, 5)),
+            ("nav", |h| {
+                h.app.st.p.show_nav = true;
+            }),
+            ("tab-insert", |h| {
+                h.app.st.tab = crate::Tab::Insert;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-draw", |h| {
+                h.app.st.tab = crate::Tab::Draw;
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-ai", |h| {
+                h.app.st.tab = crate::Tab::Ai;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-study", |h| {
+                h.app.st.tab = crate::Tab::Study;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("tab-view", |h| {
+                h.app.st.tab = crate::Tab::View;
+                h.app.st.p.ribbon_open = true;
+            }),
+            ("ai-pane", |h| {
+                h.app.st.p.show_ai = true;
+                h.app.st.p.show_nav = false;
+            }),
+            ("set0", |h| settings(h, 0)),
+            ("set1", |h| settings(h, 1)),
+            ("set2", |h| settings(h, 2)),
+            ("set3", |h| settings(h, 3)),
+            ("set4", |h| settings(h, 4)),
+            ("set5", |h| settings(h, 5)),
             ("google", |h| {
                 h.app.st.modals.open_settings(5);
                 h.app.st.sync_st.settings.via = crate::sync::Via::Google;
                 let (tx, rx) = std::sync::mpsc::channel();
                 let (ptx, prx) = std::sync::mpsc::channel();
                 std::mem::forget((tx, prx));
-                h.app.st.sync_st.google_rx = Some(("https://accounts.google.com/o/oauth2/v2/auth".into(), rx, ptx));
+                h.app.st.sync_st.google_rx = Some((
+                    "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                    rx,
+                    ptx,
+                ));
             }),
-            ("switcher", |h| { key(h, egui::Key::K, egui::Modifiers::COMMAND); h.run(vec![egui::Event::Text("fou".into())]); }),
-            ("commands", |h| { key(h, egui::Key::K, egui::Modifiers::COMMAND); h.run(vec![egui::Event::Text(">".into())]); }),
+            ("switcher", |h| {
+                key(h, egui::Key::K, egui::Modifiers::COMMAND);
+                h.run(vec![egui::Event::Text("fou".into())]);
+            }),
+            ("commands", |h| {
+                key(h, egui::Key::K, egui::Modifiers::COMMAND);
+                h.run(vec![egui::Event::Text(">".into())]);
+            }),
             ("search", |h| {
                 key(h, egui::Key::F, egui::Modifiers::COMMAND);
                 h.run(vec![]);
                 h.run(vec![egui::Event::Text("sine".into())]);
             }),
-            ("tour0", |h| tour(h, 0)), ("tour1", |h| tour(h, 1)), ("tour2", |h| tour(h, 2)), ("tour3", |h| tour(h, 3)), ("tour4", |h| tour(h, 4)),
-            ("help", |h| { h.app.st.modals.push(ActiveModal::Help); }),
-            ("shortcuts", |h| { h.app.st.modals.push(ActiveModal::Shortcuts); }),
-            ("bin", |h| { h.app.st.modals.push(ActiveModal::Trash); }),
+            ("tour0", |h| tour(h, 0)),
+            ("tour1", |h| tour(h, 1)),
+            ("tour2", |h| tour(h, 2)),
+            ("tour3", |h| tour(h, 3)),
+            ("tour4", |h| tour(h, 4)),
+            ("help", |h| {
+                h.app.st.modals.push(ActiveModal::Help);
+            }),
+            ("shortcuts", |h| {
+                h.app.st.modals.push(ActiveModal::Shortcuts);
+            }),
+            ("bin", |h| {
+                h.app.st.modals.push(ActiveModal::Trash);
+            }),
             ("history", |h| {
                 let p = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone();
                 let mut older = p.clone();
                 older.title = format!("{} (earlier)", p.title);
-                h.app.st.modals.push(ActiveModal::History { page: p.id, versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)], sel: 0 });
+                h.app.st.modals.push(ActiveModal::History {
+                    page: p.id,
+                    versions: vec![
+                        (crate::now_secs() - 3600, older),
+                        (crate::now_secs() - 600, p),
+                    ],
+                    sel: 0,
+                });
             }),
-            ("table", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; h.run(vec![]); h.try_click("Table"); }),
-            ("checklist", |h| { h.app.st.tab = crate::Tab::Insert; h.app.st.p.ribbon_open = true; h.run(vec![]); h.try_click("Checklist"); }),
+            ("table", |h| {
+                h.app.st.tab = crate::Tab::Insert;
+                h.app.st.p.ribbon_open = true;
+                h.run(vec![]);
+                h.try_click("Table");
+            }),
+            ("checklist", |h| {
+                h.app.st.tab = crate::Tab::Insert;
+                h.app.st.p.ribbon_open = true;
+                h.run(vec![]);
+                h.try_click("Checklist");
+            }),
             ("eq-edit", |h| {
-                let id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.iter().find(|b| matches!(b.kind, crate::model::Kind::Math { .. })).map(|b| b.id);
+                let id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg]
+                    .blocks
+                    .iter()
+                    .find(|b| matches!(b.kind, crate::model::Kind::Math { .. }))
+                    .map(|b| b.id);
                 h.app.st.canvas.editing = id;
             }),
-            ("study", |h| { h.app.start_review(); }),
+            ("study", |h| {
+                h.app.start_review();
+            }),
             ("deck", |h| {
                 for (a, n) in h.app.store.notebooks.iter().enumerate() {
                     for (b, s) in n.sections.iter().enumerate() {
@@ -475,12 +952,28 @@ mod clickthrough {
             }),
             ("lock-prompt", |h| {
                 let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
-                h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
+                h.app.st.modals.push(ActiveModal::LockPrompt(
+                    crate::locks::LockPrompt::for_section(sid),
+                ));
             }),
-            ("mic", |h| { h.app.st.modals.push(ActiveModal::MicPrompt); }),
-            ("sync-ask", |h| { h.app.st.modals.push(ActiveModal::SyncAsk { pages: 14 }); }),
-            ("news", |h| { h.app.st.modals.push(ActiveModal::News); }),
-            ("crash", |h| { h.app.st.modals.push(ActiveModal::Crash { path: std::path::PathBuf::from("crash.txt"), text: format!("Leaf Notes {}\npanicked at src/lib.rs:1", crate::welcome::VERSION) }); }),
+            ("mic", |h| {
+                h.app.st.modals.push(ActiveModal::MicPrompt);
+            }),
+            ("sync-ask", |h| {
+                h.app.st.modals.push(ActiveModal::SyncAsk { pages: 14 });
+            }),
+            ("news", |h| {
+                h.app.st.modals.push(ActiveModal::News);
+            }),
+            ("crash", |h| {
+                h.app.st.modals.push(ActiveModal::Crash {
+                    path: std::path::PathBuf::from("crash.txt"),
+                    text: format!(
+                        "Leaf Notes {}\npanicked at src/lib.rs:1",
+                        crate::welcome::VERSION
+                    ),
+                });
+            }),
         ];
         let configs = [
             ("lap", 1280.0, 800.0, 1.5, false, false, false, "en"),
@@ -496,7 +989,9 @@ mod clickthrough {
             ("phfr", 360.0, 800.0, 2.0, false, true, false, "fr"),
         ];
         for (tag, w, hgt, ppp, dark, touch, hc, lang) in configs {
-            if !only.is_empty() && !only.split(',').any(|o| o == tag) { continue; }
+            if !only.is_empty() && !only.split(',').any(|o| o == tag) {
+                continue;
+            }
             for (name, scene) in &scenes {
                 let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), touch);
                 h.app.st.p.lang = lang.into();
@@ -504,10 +999,14 @@ mod clickthrough {
                 h.app.st.p.high_contrast = hc;
                 crate::apply_prefs(&h.ctx, &h.app.st.p);
                 crate::i18n::set(lang);
-                for _ in 0..3 { h.run(vec![]); }
+                for _ in 0..3 {
+                    h.run(vec![]);
+                }
                 scene(&mut h);
                 // 16 frames (~0.27 s) so egui's 0.2 s modal fade-in finishes cleanly before capturing.
-                for _ in 0..16 { h.run(vec![]); }
+                for _ in 0..16 {
+                    h.run(vec![]);
+                }
                 h.shot(&dir.join(format!("{tag}-{name}.png")));
             }
         }

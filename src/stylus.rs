@@ -73,7 +73,15 @@ pub(crate) struct Stylus {
 
 impl Default for Stylus {
     fn default() -> Self {
-        Self { down: None, last_event: -10.0, last_up: -10.0, fingers: HashMap::new(), dropped: HashSet::new(), held: None, whole_strokes: false }
+        Self {
+            down: None,
+            last_event: -10.0,
+            last_up: -10.0,
+            fingers: HashMap::new(),
+            dropped: HashSet::new(),
+            held: None,
+            whole_strokes: false,
+        }
     }
 }
 
@@ -85,7 +93,15 @@ impl Stylus {
 
     /// Judge one touch. When the pen lands, fingers already down are palms too: their ids come back
     /// in `cancel` so the caller can end them (the app must not wait for a lift that never comes).
-    pub(crate) fn touch(&mut self, id: u64, pos: Pos2, tip: Tip, phase: TouchPhase, now: f64, cancel: &mut Vec<(u64, Pos2)>) -> Verdict {
+    pub(crate) fn touch(
+        &mut self,
+        id: u64,
+        pos: Pos2,
+        tip: Tip,
+        phase: TouchPhase,
+        now: f64,
+        cancel: &mut Vec<(u64, Pos2)>,
+    ) -> Verdict {
         if tip.is_stylus() {
             self.last_event = now;
             match phase {
@@ -124,7 +140,11 @@ impl Stylus {
             }
             TouchPhase::End | TouchPhase::Cancel => {
                 self.fingers.remove(&id);
-                if self.dropped.remove(&id) { Verdict::Drop } else { Verdict::Keep }
+                if self.dropped.remove(&id) {
+                    Verdict::Drop
+                } else {
+                    Verdict::Keep
+                }
             }
         }
     }
@@ -143,7 +163,10 @@ impl Stylus {
             return false;
         }
         if self.held.is_none() {
-            self.held = Some(Held { previous: tool, restore: false });
+            self.held = Some(Held {
+                previous: tool,
+                restore: false,
+            });
         }
         self.whole_strokes = tip == Tip::Eraser;
         true
@@ -194,7 +217,11 @@ pub(crate) fn role(input: crate::Input, draw_finger: bool, draw_mouse: bool) -> 
         crate::Input::Finger => draw_finger,
         crate::Input::Mouse => draw_mouse,
     };
-    if allowed { Role::Ink } else { Role::Pan }
+    if allowed {
+        Role::Ink
+    } else {
+        Role::Pan
+    }
 }
 
 #[cfg(test)]
@@ -213,9 +240,16 @@ mod tests {
         assert_eq!(decode(None), (Tip::Finger, None));
         assert_eq!(decode(Some(0.4)), (Tip::Pen, Some(0.4)));
         assert_eq!(decode(Some(0.0)), (Tip::Pen, Some(0.0)));
-        assert_eq!(decode(Some(1.0)), (Tip::Pen, Some(1.0)), "full pressure is still the tip");
+        assert_eq!(
+            decode(Some(1.0)),
+            (Tip::Pen, Some(1.0)),
+            "full pressure is still the tip"
+        );
         let (tip, p) = decode(Some(1.5));
-        assert_eq!((tip, p.map(|p| (p * 10.0).round())), (Tip::Barrel, Some(5.0)));
+        assert_eq!(
+            (tip, p.map(|p| (p * 10.0).round())),
+            (Tip::Barrel, Some(5.0))
+        );
         assert_eq!(decode(Some(-0.25)), (Tip::Eraser, Some(0.25)));
         assert_eq!(decode(Some(f32::NAN)).0, Tip::Pen);
         assert_eq!(decode(Some(7.0)).1, Some(1.0), "pressure stays in 0..=1");
@@ -224,11 +258,28 @@ mod tests {
     #[test]
     fn a_palm_beside_the_pen_is_dropped() {
         let mut s = Stylus::default();
-        assert_eq!(t(&mut s, 1, Tip::Pen, TouchPhase::Start, 1.0), Verdict::Keep);
-        assert_eq!(t(&mut s, 2, Tip::Finger, TouchPhase::Start, 1.1), Verdict::Drop);
-        assert_eq!(t(&mut s, 2, Tip::Finger, TouchPhase::Move, 1.2), Verdict::Drop);
-        assert_eq!(t(&mut s, 1, Tip::Pen, TouchPhase::Move, 1.3), Verdict::Keep, "the pen itself is never dropped");
-        assert_eq!(t(&mut s, 2, Tip::Finger, TouchPhase::End, 1.4), Verdict::Drop, "the palm's whole life is dropped, End included");
+        assert_eq!(
+            t(&mut s, 1, Tip::Pen, TouchPhase::Start, 1.0),
+            Verdict::Keep
+        );
+        assert_eq!(
+            t(&mut s, 2, Tip::Finger, TouchPhase::Start, 1.1),
+            Verdict::Drop
+        );
+        assert_eq!(
+            t(&mut s, 2, Tip::Finger, TouchPhase::Move, 1.2),
+            Verdict::Drop
+        );
+        assert_eq!(
+            t(&mut s, 1, Tip::Pen, TouchPhase::Move, 1.3),
+            Verdict::Keep,
+            "the pen itself is never dropped"
+        );
+        assert_eq!(
+            t(&mut s, 2, Tip::Finger, TouchPhase::End, 1.4),
+            Verdict::Drop,
+            "the palm's whole life is dropped, End included"
+        );
         assert_eq!(t(&mut s, 1, Tip::Pen, TouchPhase::End, 1.5), Verdict::Keep);
     }
 
@@ -238,33 +289,86 @@ mod tests {
         t(&mut s, 1, Tip::Pen, TouchPhase::Start, 1.0);
         t(&mut s, 1, Tip::Pen, TouchPhase::End, 2.0);
         assert!(s.palm_active(2.0 + PALM_GRACE * 0.5));
-        assert_eq!(t(&mut s, 5, Tip::Finger, TouchPhase::Start, 2.0 + PALM_GRACE * 0.5), Verdict::Drop);
+        assert_eq!(
+            t(
+                &mut s,
+                5,
+                Tip::Finger,
+                TouchPhase::Start,
+                2.0 + PALM_GRACE * 0.5
+            ),
+            Verdict::Drop
+        );
         assert!(!s.palm_active(2.0 + PALM_GRACE + 0.01));
-        assert_eq!(t(&mut s, 6, Tip::Finger, TouchPhase::Start, 2.0 + PALM_GRACE + 0.01), Verdict::Keep, "a finger after the grace pans and zooms");
+        assert_eq!(
+            t(
+                &mut s,
+                6,
+                Tip::Finger,
+                TouchPhase::Start,
+                2.0 + PALM_GRACE + 0.01
+            ),
+            Verdict::Keep,
+            "a finger after the grace pans and zooms"
+        );
     }
 
     #[test]
     fn fingers_work_when_no_pen_is_about() {
         let mut s = Stylus::default();
         for (id, now) in [(1, 0.0), (2, 0.0)] {
-            assert_eq!(t(&mut s, id, Tip::Finger, TouchPhase::Start, now), Verdict::Keep);
+            assert_eq!(
+                t(&mut s, id, Tip::Finger, TouchPhase::Start, now),
+                Verdict::Keep
+            );
         }
-        assert_eq!(t(&mut s, 1, Tip::Finger, TouchPhase::Move, 0.1), Verdict::Keep, "two fingers can pinch");
-        assert_eq!(t(&mut s, 1, Tip::Finger, TouchPhase::End, 0.2), Verdict::Keep);
+        assert_eq!(
+            t(&mut s, 1, Tip::Finger, TouchPhase::Move, 0.1),
+            Verdict::Keep,
+            "two fingers can pinch"
+        );
+        assert_eq!(
+            t(&mut s, 1, Tip::Finger, TouchPhase::End, 0.2),
+            Verdict::Keep
+        );
     }
 
     #[test]
     fn fingers_already_down_are_cancelled_when_the_pen_lands() {
         let mut s = Stylus::default();
         let mut cancel = vec![];
-        s.touch(10, Pos2::new(3.0, 4.0), Tip::Finger, TouchPhase::Start, 0.0, &mut cancel);
-        s.touch(11, Pos2::new(5.0, 6.0), Tip::Finger, TouchPhase::Start, 0.0, &mut cancel);
+        s.touch(
+            10,
+            Pos2::new(3.0, 4.0),
+            Tip::Finger,
+            TouchPhase::Start,
+            0.0,
+            &mut cancel,
+        );
+        s.touch(
+            11,
+            Pos2::new(5.0, 6.0),
+            Tip::Finger,
+            TouchPhase::Start,
+            0.0,
+            &mut cancel,
+        );
         assert!(cancel.is_empty());
         s.touch(1, P, Tip::Pen, TouchPhase::Start, 0.5, &mut cancel);
         cancel.sort_by_key(|c| c.0);
-        assert_eq!(cancel, vec![(10, Pos2::new(3.0, 4.0)), (11, Pos2::new(5.0, 6.0))]);
-        assert_eq!(t(&mut s, 10, Tip::Finger, TouchPhase::Move, 0.6), Verdict::Drop, "the resting hand stays out");
-        assert_eq!(t(&mut s, 10, Tip::Finger, TouchPhase::End, 0.7), Verdict::Drop);
+        assert_eq!(
+            cancel,
+            vec![(10, Pos2::new(3.0, 4.0)), (11, Pos2::new(5.0, 6.0))]
+        );
+        assert_eq!(
+            t(&mut s, 10, Tip::Finger, TouchPhase::Move, 0.6),
+            Verdict::Drop,
+            "the resting hand stays out"
+        );
+        assert_eq!(
+            t(&mut s, 10, Tip::Finger, TouchPhase::End, 0.7),
+            Verdict::Drop
+        );
     }
 
     #[test]
@@ -280,10 +384,16 @@ mod tests {
     #[test]
     fn the_eraser_end_erases_whole_strokes_and_gives_the_tool_back() {
         let mut s = Stylus::default();
-        assert!(!s.begin(Tip::Pen, Tool::Pen), "the writing tip changes nothing");
+        assert!(
+            !s.begin(Tip::Pen, Tool::Pen),
+            "the writing tip changes nothing"
+        );
         assert!(s.begin(Tip::Eraser, Tool::Pen));
         assert!(s.erasing());
-        assert!(!s.erase_partial(true), "eraser end: whole strokes even if the setting says partial");
+        assert!(
+            !s.erase_partial(true),
+            "eraser end: whole strokes even if the setting says partial"
+        );
         assert!(!s.erase_partial(false));
         assert_eq!(s.take_restore(), None, "not before the pen lifts");
         s.lifted();
@@ -313,9 +423,21 @@ mod tests {
 
     #[test]
     fn who_draws_and_who_pans() {
-        assert_eq!(role(Input::Pen, false, false), Role::Ink, "the stylus always draws");
-        assert_eq!(role(Input::Finger, false, false), Role::Pan, "a finger pans and zooms");
-        assert_eq!(role(Input::Finger, true, false), Role::Ink, "unless draw-with-finger is on");
+        assert_eq!(
+            role(Input::Pen, false, false),
+            Role::Ink,
+            "the stylus always draws"
+        );
+        assert_eq!(
+            role(Input::Finger, false, false),
+            Role::Pan,
+            "a finger pans and zooms"
+        );
+        assert_eq!(
+            role(Input::Finger, true, false),
+            Role::Ink,
+            "unless draw-with-finger is on"
+        );
         assert_eq!(role(Input::Mouse, false, false), Role::Pan);
         assert_eq!(role(Input::Mouse, false, true), Role::Ink);
     }

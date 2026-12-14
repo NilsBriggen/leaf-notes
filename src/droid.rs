@@ -1,7 +1,11 @@
 //! Android: calls into LeafActivity (android/java) for the file picker, files shared into the app,
 //! opening attachments, the key store and the system language.
 use crate::audio::with_activity;
-use jni::{objects::{JObject, JString}, strings::JNIString, Env};
+use jni::{
+    objects::{JObject, JString},
+    strings::JNIString,
+    Env,
+};
 use std::path::{Path, PathBuf};
 
 fn string(env: &mut Env<'_>, o: JObject<'_>) -> jni::errors::Result<String> {
@@ -13,53 +17,94 @@ fn string(env: &mut Env<'_>, o: JObject<'_>) -> jni::errors::Result<String> {
 pub fn pick(kind: i32, mime: &str, many: bool) -> Result<(), String> {
     with_activity(|env, act| {
         let m = env.new_string(mime)?;
-        env.call_method(&act, JNIString::new("pickFile"), jni::jni_sig!("(ILjava/lang/String;Z)V"), &[kind.into(), (&m).into(), many.into()])?;
+        env.call_method(
+            &act,
+            JNIString::new("pickFile"),
+            jni::jni_sig!("(ILjava/lang/String;Z)V"),
+            &[kind.into(), (&m).into(), many.into()],
+        )?;
         Ok(())
     })
 }
 
 /// Take a photo with the camera app; it arrives with the picked files, as a picture.
 pub fn take_photo() -> Result<(), String> {
-    with_activity(|env, act| { env.call_method(&act, JNIString::new("takePhoto"), jni::jni_sig!("()V"), &[])?; Ok(()) })
+    with_activity(|env, act| {
+        env.call_method(&act, JNIString::new("takePhoto"), jni::jni_sig!("()V"), &[])?;
+        Ok(())
+    })
 }
 
 /// Files picked or shared since the last call: `(kind, clean_display_name, where_the_copy_is)`.
 pub fn incoming() -> Vec<(i32, String, PathBuf)> {
     let text = with_activity(|env, act| {
-        let o = env.call_method(&act, JNIString::new("takeIncoming"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let o = env
+            .call_method(
+                &act,
+                JNIString::new("takeIncoming"),
+                jni::jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
         string(env, o)
-    }).unwrap_or_default();
-    text.lines().filter_map(|l| {
-        let (k, rest) = l.split_once('|')?;
-        let kind: i32 = k.parse().ok()?;
-        let (name, path) = match rest.split_once('|') {
-            Some((n, p)) => (n.to_string(), PathBuf::from(p)),
-            None => {
-                let p = PathBuf::from(rest);
-                let n = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                (n, p)
-            }
-        };
-        Some((kind, name, path))
-    }).collect()
+    })
+    .unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let (k, rest) = l.split_once('|')?;
+            let kind: i32 = k.parse().ok()?;
+            let (name, path) = match rest.split_once('|') {
+                Some((n, p)) => (n.to_string(), PathBuf::from(p)),
+                None => {
+                    let p = PathBuf::from(rest);
+                    let n = p
+                        .file_name()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    (n, p)
+                }
+            };
+            Some((kind, name, path))
+        })
+        .collect()
 }
 
 /// Something was picked or shared and waits to be collected.
 pub fn has_incoming() -> bool {
-    with_activity(|env, act| env.call_method(&act, JNIString::new("hasIncoming"), jni::jni_sig!("()Z"), &[])?.z()).unwrap_or(false)
+    with_activity(|env, act| {
+        env.call_method(
+            &act,
+            JNIString::new("hasIncoming"),
+            jni::jni_sig!("()Z"),
+            &[],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
 }
 
 /// Open a file in another app (via a copy in Downloads/Leaf Notes).
-pub fn open(path: &Path, name: &str) { call_file("openFile", path, name) }
+pub fn open(path: &Path, name: &str) {
+    call_file("openFile", path, name)
+}
 
 /// Show the share menu for an exported file (a copy also lands in Downloads/Leaf Notes).
 pub fn share(path: &Path) {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     call_file("shareFile", path, &name)
 }
 
 fn call_file(method: &str, path: &Path, name: &str) {
-    let mime = match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
+    let mime = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase()
+        .as_str()
+    {
         "pdf" => "application/pdf",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -73,8 +118,17 @@ fn call_file(method: &str, path: &Path, name: &str) {
         _ => "application/octet-stream",
     };
     let _ = with_activity(|env, act| {
-        let (p, n, m) = (env.new_string(path.to_string_lossy())?, env.new_string(name)?, env.new_string(mime)?);
-        env.call_method(&act, JNIString::new(method), jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"), &[(&p).into(), (&n).into(), (&m).into()])?;
+        let (p, n, m) = (
+            env.new_string(path.to_string_lossy())?,
+            env.new_string(name)?,
+            env.new_string(mime)?,
+        );
+        env.call_method(
+            &act,
+            JNIString::new(method),
+            jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
+            &[(&p).into(), (&n).into(), (&m).into()],
+        )?;
         Ok(())
     });
 }
@@ -82,30 +136,67 @@ fn call_file(method: &str, path: &Path, name: &str) {
 /// A recording started or stopped: Android keeps the microphone on with the screen off only while
 /// the app shows a "recording" notification (a foreground service in LeafActivity).
 pub fn recording(on: bool) {
-    let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("recording"), jni::jni_sig!("(Z)V"), &[on.into()])?; Ok(()) });
+    let _ = with_activity(|env, act| {
+        env.call_method(
+            &act,
+            JNIString::new("recording"),
+            jni::jni_sig!("(Z)V"),
+            &[on.into()],
+        )?;
+        Ok(())
+    });
 }
 
 /// The system language ("de", "fr", …).
 pub fn language() -> Option<String> {
     with_activity(|env, act| {
-        let o = env.call_method(&act, JNIString::new("language"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let o = env
+            .call_method(
+                &act,
+                JNIString::new("language"),
+                jni::jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
         string(env, o)
-    }).ok()
+    })
+    .ok()
 }
 
 /// Send the app to the background, as Back does in other apps when there is nothing left to close.
 pub fn to_background() {
-    let _ = with_activity(|env, act| { env.call_method(&act, JNIString::new("moveTaskToBack"), jni::jni_sig!("(Z)Z"), &[true.into()])?; Ok(()) });
+    let _ = with_activity(|env, act| {
+        env.call_method(
+            &act,
+            JNIString::new("moveTaskToBack"),
+            jni::jni_sig!("(Z)Z"),
+            &[true.into()],
+        )?;
+        Ok(())
+    });
 }
 
 fn crypt(method: &str, input: &str) -> Option<String> {
     with_activity(|env, act| {
         let s = env.new_string(input)?;
-        let o = env.call_method(&act, JNIString::new(method), jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[(&s).into()])?.l()?;
+        let o = env
+            .call_method(
+                &act,
+                JNIString::new(method),
+                jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                &[(&s).into()],
+            )?
+            .l()?;
         string(env, o)
-    }).ok().filter(|r| !r.is_empty())
+    })
+    .ok()
+    .filter(|r| !r.is_empty())
 }
 
 /// Encrypt with a key that lives in the Android key store (None: not available).
-pub fn protect(plain: &str) -> Option<String> { crypt("protect", plain) }
-pub fn unprotect(sealed: &str) -> Option<String> { crypt("unprotect", sealed) }
+pub fn protect(plain: &str) -> Option<String> {
+    crypt("protect", plain)
+}
+pub fn unprotect(sealed: &str) -> Option<String> {
+    crypt("unprotect", sealed)
+}

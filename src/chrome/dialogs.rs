@@ -9,7 +9,13 @@ impl NotesApp {
     /// Cards due again, and up to 20 never studied.
     pub(crate) fn due_cards(&self) -> Vec<Card> {
         let now = now_secs();
-        let all = self.store.notebooks.iter().flat_map(|n| n.sections.iter()).flat_map(|s| s.pages.iter()).flat_map(|p| p.deck());
+        let all = self
+            .store
+            .notebooks
+            .iter()
+            .flat_map(|n| n.sections.iter())
+            .flat_map(|s| s.pages.iter())
+            .flat_map(|p| p.deck());
         let (mut due, mut fresh) = (vec![], vec![]);
         for c in all {
             match self.store.study.get(&c.key) {
@@ -25,7 +31,8 @@ impl NotesApp {
     pub(crate) fn start_review(&mut self) {
         let cards = self.due_cards();
         if cards.is_empty() {
-            self.st.say("Nothing due today — nice! Cards come back here once you've studied them.");
+            self.st
+                .say("Nothing due today — nice! Cards come back here once you've studied them.");
             return;
         }
         let total = cards.len();
@@ -48,12 +55,22 @@ impl NotesApp {
         let p = &self.store.notebooks[self.nb].sections[self.sec].pages[self.pg];
         let cards = p.deck();
         if cards.is_empty() {
-            self.st.say("Add a card with both a front and a back first.");
+            self.st
+                .say("Add a card with both a front and a back first.");
             return;
         }
-        let title = if p.title.is_empty() { tr("Untitled deck").into() } else { p.title.clone() };
+        let title = if p.title.is_empty() {
+            tr("Untitled deck").into()
+        } else {
+            p.title.clone()
+        };
         let now = now_secs();
-        let (mut due, mut later): (Vec<usize>, Vec<usize>) = (0..cards.len()).partition(|&i| self.store.study.get(&cards[i].key).is_none_or(|s| s.due <= now));
+        let (mut due, mut later): (Vec<usize>, Vec<usize>) = (0..cards.len()).partition(|&i| {
+            self.store
+                .study
+                .get(&cards[i].key)
+                .is_none_or(|s| s.due <= now)
+        });
         shuffle(&mut due);
         shuffle(&mut later);
         due.append(&mut later);
@@ -75,7 +92,9 @@ impl NotesApp {
         if !self.st.modals.has_switcher() {
             self.st.cache.switch_cache = None;
         }
-        let Some(top) = self.st.modals.pop() else { return };
+        let Some(top) = self.st.modals.pop() else {
+            return;
+        };
         match top {
             ActiveModal::Settings { mut tab } => {
                 let keep = self.settings_window(ctx, &mut tab);
@@ -93,9 +112,17 @@ impl NotesApp {
                     self.st.modals.push(ActiveModal::SyncAsk { pages });
                 }
             }
-            ActiveModal::History { page, versions, mut sel } => {
+            ActiveModal::History {
+                page,
+                versions,
+                mut sel,
+            } => {
                 if self.history_window(ctx, page, &versions, &mut sel) {
-                    self.st.modals.push(ActiveModal::History { page, versions, sel });
+                    self.st.modals.push(ActiveModal::History {
+                        page,
+                        versions,
+                        sel,
+                    });
                 }
             }
             ActiveModal::Compare { orig, copy } => {
@@ -110,7 +137,10 @@ impl NotesApp {
             }
             ActiveModal::Tour { step, fresh } => {
                 if let Some((next_step, next_fresh)) = self.tour_window(ctx, step, fresh) {
-                    self.st.modals.push(ActiveModal::Tour { step: next_step, fresh: next_fresh });
+                    self.st.modals.push(ActiveModal::Tour {
+                        step: next_step,
+                        fresh: next_fresh,
+                    });
                 }
             }
             ActiveModal::News => {
@@ -134,7 +164,9 @@ impl NotesApp {
             }
             ActiveModal::Switcher { query, sel } => {
                 if let Some((q, s)) = self.switcher_window(ctx, query, sel) {
-                    self.st.modals.push(ActiveModal::Switcher { query: q, sel: s });
+                    self.st
+                        .modals
+                        .push(ActiveModal::Switcher { query: q, sel: s });
                 }
             }
             ActiveModal::Study(sd) => {
@@ -149,7 +181,9 @@ impl NotesApp {
             }
             ActiveModal::RestoreAsk { path, parsed } => {
                 if let Some((p, parsed)) = self.restore_window(ctx, path, parsed) {
-                    self.st.modals.push(ActiveModal::RestoreAsk { path: p, parsed });
+                    self.st
+                        .modals
+                        .push(ActiveModal::RestoreAsk { path: p, parsed });
                 }
             }
             ActiveModal::InkReview(r) => {
@@ -182,8 +216,11 @@ impl NotesApp {
 
     fn mic_window(&mut self, ctx: &egui::Context) -> bool {
         let (mut allow, mut no) = (false, false);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(24)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(24))
+            .corner_radius(18);
+        let max_modal_h =
+            (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
         let modal = egui::Modal::new(egui::Id::unique("mic")).frame(frame).show(ctx, |ui| {
             ui.set_width(crate::fit_w(ui.ctx(), 440.0));
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
@@ -222,132 +259,311 @@ impl NotesApp {
     fn study_window(&mut self, ctx: &egui::Context, mut sd: Study) -> Option<Study> {
         let mut close = false;
         let mut rate: Option<usize> = None;
-        let (space, k1, k2, k3) = ctx.input_mut(|i| (
-            i.consume_key(Modifiers::NONE, Key::Space),
-            i.consume_key(Modifiers::NONE, Key::Num1),
-            i.consume_key(Modifiers::NONE, Key::Num2),
-            i.consume_key(Modifiers::NONE, Key::Num3),
-        ));
-        let (enter, back) = ctx.input_mut(|i| (
-            i.consume_key(Modifiers::NONE, Key::Enter),
-            i.consume_key(Modifiers::NONE, Key::Backspace) || i.consume_key(Modifiers::COMMAND, Key::Z),
-        ));
-        if (space || enter) && !sd.shown { sd.shown = true; } else if enter && sd.shown { rate = Some(1); }
+        let (space, k1, k2, k3) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::NONE, Key::Space),
+                i.consume_key(Modifiers::NONE, Key::Num1),
+                i.consume_key(Modifiers::NONE, Key::Num2),
+                i.consume_key(Modifiers::NONE, Key::Num3),
+            )
+        });
+        let (enter, back) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::NONE, Key::Enter),
+                i.consume_key(Modifiers::NONE, Key::Backspace)
+                    || i.consume_key(Modifiers::COMMAND, Key::Z),
+            )
+        });
+        if (space || enter) && !sd.shown {
+            sd.shown = true;
+        } else if enter && sd.shown {
+            rate = Some(1);
+        }
         if sd.shown {
-            if k1 { rate = Some(0) } else if k2 { rate = Some(1) } else if k3 { rate = Some(2) }
+            if k1 {
+                rate = Some(0)
+            } else if k2 {
+                rate = Some(1)
+            } else if k3 {
+                rate = Some(2)
+            }
         }
         let mut back = back;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(22))
+            .corner_radius(18);
+        let max_modal_h =
+            (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
         let max_card_h = (max_modal_h - 190.0).max(90.0);
-        let modal = egui::Modal::new(egui::Id::unique("study")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 600.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().id_salt("study-outer").max_height(max_modal_h).show(ui, |ui| {
-                let acc = accent(ui);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr("Study")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
-                    ui.add(egui::Label::new(RichText::new(format!("·  {}", sd.title)).size(14.0).weak()).truncate());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).clicked() { close = true; }
-                        if sd.undo.is_some() && ui.add(egui::Button::new(ti(icons::UNDO, "Undo")).frame_when_inactive(false)).tip("Take the last rating back (Backspace)").clicked() { back = true; }
-                    });
-                });
-                let done = sd.total - sd.queue.len();
-                let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
-                ui.painter().rect_filled(bar, 3.0, ui.visuals().widgets.inactive.weak_bg_fill);
-                ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * done as f32 / sd.total.max(1) as f32, 6.0)), 3.0, acc);
-                ui.add_space(12.0);
-                let colors = rich::Colors::from(ui, acc);
-                match sd.queue.first().copied() {
-                    None => {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(20.0);
-                            ui.label(RichText::new(ti(icons::CONFETTI, "All done")).font(rich::serif(26.0)));
-                            ui.label(RichText::new(tf!("{total} cards · {x} again · {x2} good · {x3} easy", total = sd.total, x = sd.tally[0], x2 = sd.tally[1], x3 = sd.tally[2])).weak());
-                            let next = sd.cards.iter().filter_map(|c| self.store.study.get(&c.key)).map(|s| s.due).filter(|d| *d > now_secs()).min();
-                            if let Some(d) = next {
-                                ui.label(RichText::new(tf!("Next review: {when}", when = format_date(d, false))).weak());
-                            }
-                            ui.add_space(14.0);
-                            ui.horizontal_wrapped(|ui| {
-                                if !sd.missed.is_empty() && ui.add(egui::Button::new(RichText::new(tf!("Practise the {n} missed", n = sd.missed.len())).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(110.0, 32.0))).clicked() {
-                                    sd.queue = std::mem::take(&mut sd.missed);
-                                    sd.total = sd.queue.len();
-                                    sd.tally = [0; 3];
-                                    sd.shown = false;
-                                }
-                                if ui.add(egui::Button::new(tr("Close")).min_size(Vec2::new(100.0, 32.0))).clicked() { close = true; }
-                            });
-                            ui.add_space(10.0);
-                        });
-                    }
-                    Some(i) => {
-                        let card = sd.cards[i].clone();
-                        ui.label(RichText::new(tf!("Card {x} of {total}", x = done + 1, total = sd.total)).size(11.5).weak());
-                        egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(16).inner_margin(egui::Margin::same(20)).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            egui::ScrollArea::vertical().id_salt(("study-card", i)).max_height(max_card_h).show(ui, |ui| {
-                                ui.set_min_height(140.0f32.min(max_card_h));
-                                let _ = rich::view(ui, &card.front, 20.0, 0, &colors);
-                                if sd.shown {
-                                    ui.add_space(10.0);
-                                    ui.separator();
-                                    ui.add_space(10.0);
-                                    let _ = rich::view(ui, &card.back, 16.0, 0, &colors);
-                                }
-                            });
-                        });
-                        ui.add_space(14.0);
-                        let keycap_btn = |ui: &mut egui::Ui, label: &str, key_hint: Option<&str>, fill: Color32, w: f32| -> bool {
-                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::click());
-                            let bg = if resp.hovered() { mix(fill, Color32::WHITE, 0.12) } else { fill };
-                            ui.painter().rect_filled(rect, 10.0, bg);
-                            let lg = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(14.0), Color32::WHITE);
-                            if let Some(kh) = key_hint {
-                                let kg = ui.painter().layout_no_wrap(kh.to_string(), FontId::monospace(11.0), Color32::WHITE);
-                                let cap_w = kg.size().x + 12.0;
-                                let total_w = lg.size().x + 10.0 + cap_w;
-                                let x0 = rect.center().x - total_w * 0.5;
-                                ui.painter().galley(Pos2::new(x0, rect.center().y - lg.size().y * 0.5), lg, Color32::WHITE);
-                                let cap = Rect::from_center_size(Pos2::new(x0 + total_w - cap_w * 0.5, rect.center().y), Vec2::new(cap_w, 20.0));
-                                ui.painter().rect_filled(cap, 5.0, Color32::from_white_alpha(45));
-                                ui.painter().galley(cap.center() - kg.size() * 0.5, kg, Color32::WHITE);
-                            } else {
-                                ui.painter().galley(rect.center() - lg.size() * 0.5, lg, Color32::WHITE);
-                            }
-                            resp.clicked()
-                        };
+        let modal = egui::Modal::new(egui::Id::unique("study"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(crate::fit_w(ui.ctx(), 600.0));
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                ui.spacing_mut().scroll.bar_width = 5.0;
+                egui::ScrollArea::vertical()
+                    .id_salt("study-outer")
+                    .max_height(max_modal_h)
+                    .show(ui, |ui| {
+                        let acc = accent(ui);
                         ui.horizontal(|ui| {
-                            let t = self.st.nav.touch_ui;
-                            if !sd.shown {
-                                if keycap_btn(ui, tr("Show answer"), (!t).then_some(tr("Space")), accent_base(), ui.available_width()) {
-                                    sd.shown = true;
+                            ui.label(
+                                RichText::new(tr("Study"))
+                                    .font(rich::serif(24.0))
+                                    .color(ui.visuals().strong_text_color()),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("·  {}", sd.title)).size(14.0).weak(),
+                                )
+                                .truncate(),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new(icons::CLOSE).size(15.0))
+                                            .frame_when_inactive(false),
+                                    )
+                                    .clicked()
+                                {
+                                    close = true;
                                 }
-                            } else {
-                                let gap = ui.spacing().item_spacing.x;
-                                let w = ((ui.available_width() - 2.0 * gap) / 3.0).max(60.0);
-                                for (k, (label, kh, col)) in [
-                                    (tr("Again"), "1", Color32::from_rgb(214, 82, 62)),
-                                    (tr("Good"), "2", accent_base()),
-                                    (tr("Easy"), "3", Color32::from_rgb(21, 128, 61)),
-                                ].into_iter().enumerate() {
-                                    if keycap_btn(ui, label, (!t).then_some(kh), col, w) {
-                                        rate = Some(k);
-                                    }
+                                if sd.undo.is_some()
+                                    && ui
+                                        .add(
+                                            egui::Button::new(ti(icons::UNDO, "Undo"))
+                                                .frame_when_inactive(false),
+                                        )
+                                        .tip("Take the last rating back (Backspace)")
+                                        .clicked()
+                                {
+                                    back = true;
                                 }
-                            }
+                            });
                         });
-                    }
-                }
+                        let done = sd.total - sd.queue.len();
+                        let (bar, _) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 6.0),
+                            Sense::hover(),
+                        );
+                        ui.painter().rect_filled(
+                            bar,
+                            3.0,
+                            ui.visuals().widgets.inactive.weak_bg_fill,
+                        );
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(
+                                bar.min,
+                                Vec2::new(bar.width() * done as f32 / sd.total.max(1) as f32, 6.0),
+                            ),
+                            3.0,
+                            acc,
+                        );
+                        ui.add_space(12.0);
+                        let colors = rich::Colors::from(ui, acc);
+                        match sd.queue.first().copied() {
+                            None => {
+                                ui.vertical_centered(|ui| {
+                                    ui.add_space(20.0);
+                                    ui.label(
+                                        RichText::new(ti(icons::CONFETTI, "All done"))
+                                            .font(rich::serif(26.0)),
+                                    );
+                                    ui.label(
+                                        RichText::new(tf!(
+                                            "{total} cards · {x} again · {x2} good · {x3} easy",
+                                            total = sd.total,
+                                            x = sd.tally[0],
+                                            x2 = sd.tally[1],
+                                            x3 = sd.tally[2]
+                                        ))
+                                        .weak(),
+                                    );
+                                    let next = sd
+                                        .cards
+                                        .iter()
+                                        .filter_map(|c| self.store.study.get(&c.key))
+                                        .map(|s| s.due)
+                                        .filter(|d| *d > now_secs())
+                                        .min();
+                                    if let Some(d) = next {
+                                        ui.label(
+                                            RichText::new(tf!(
+                                                "Next review: {when}",
+                                                when = format_date(d, false)
+                                            ))
+                                            .weak(),
+                                        );
+                                    }
+                                    ui.add_space(14.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        if !sd.missed.is_empty()
+                                            && ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new(tf!(
+                                                            "Practise the {n} missed",
+                                                            n = sd.missed.len()
+                                                        ))
+                                                        .color(Color32::WHITE),
+                                                    )
+                                                    .fill(accent_base())
+                                                    .min_size(Vec2::new(110.0, 32.0)),
+                                                )
+                                                .clicked()
+                                        {
+                                            sd.queue = std::mem::take(&mut sd.missed);
+                                            sd.total = sd.queue.len();
+                                            sd.tally = [0; 3];
+                                            sd.shown = false;
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(tr("Close"))
+                                                    .min_size(Vec2::new(100.0, 32.0)),
+                                            )
+                                            .clicked()
+                                        {
+                                            close = true;
+                                        }
+                                    });
+                                    ui.add_space(10.0);
+                                });
+                            }
+                            Some(i) => {
+                                let card = sd.cards[i].clone();
+                                ui.label(
+                                    RichText::new(tf!(
+                                        "Card {x} of {total}",
+                                        x = done + 1,
+                                        total = sd.total
+                                    ))
+                                    .size(11.5)
+                                    .weak(),
+                                );
+                                egui::Frame::new()
+                                    .fill(ui.visuals().faint_bg_color)
+                                    .corner_radius(16)
+                                    .inner_margin(egui::Margin::same(20))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        egui::ScrollArea::vertical()
+                                            .id_salt(("study-card", i))
+                                            .max_height(max_card_h)
+                                            .show(ui, |ui| {
+                                                ui.set_min_height(140.0f32.min(max_card_h));
+                                                let _ =
+                                                    rich::view(ui, &card.front, 20.0, 0, &colors);
+                                                if sd.shown {
+                                                    ui.add_space(10.0);
+                                                    ui.separator();
+                                                    ui.add_space(10.0);
+                                                    let _ = rich::view(
+                                                        ui, &card.back, 16.0, 0, &colors,
+                                                    );
+                                                }
+                                            });
+                                    });
+                                ui.add_space(14.0);
+                                let keycap_btn = |ui: &mut egui::Ui,
+                                                  label: &str,
+                                                  key_hint: Option<&str>,
+                                                  fill: Color32,
+                                                  w: f32|
+                                 -> bool {
+                                    let (rect, resp) =
+                                        ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::click());
+                                    let bg = if resp.hovered() {
+                                        mix(fill, Color32::WHITE, 0.12)
+                                    } else {
+                                        fill
+                                    };
+                                    ui.painter().rect_filled(rect, 10.0, bg);
+                                    let lg = ui.painter().layout_no_wrap(
+                                        label.to_string(),
+                                        FontId::proportional(14.0),
+                                        Color32::WHITE,
+                                    );
+                                    if let Some(kh) = key_hint {
+                                        let kg = ui.painter().layout_no_wrap(
+                                            kh.to_string(),
+                                            FontId::monospace(11.0),
+                                            Color32::WHITE,
+                                        );
+                                        let cap_w = kg.size().x + 12.0;
+                                        let total_w = lg.size().x + 10.0 + cap_w;
+                                        let x0 = rect.center().x - total_w * 0.5;
+                                        ui.painter().galley(
+                                            Pos2::new(x0, rect.center().y - lg.size().y * 0.5),
+                                            lg,
+                                            Color32::WHITE,
+                                        );
+                                        let cap = Rect::from_center_size(
+                                            Pos2::new(x0 + total_w - cap_w * 0.5, rect.center().y),
+                                            Vec2::new(cap_w, 20.0),
+                                        );
+                                        ui.painter().rect_filled(
+                                            cap,
+                                            5.0,
+                                            Color32::from_white_alpha(45),
+                                        );
+                                        ui.painter().galley(
+                                            cap.center() - kg.size() * 0.5,
+                                            kg,
+                                            Color32::WHITE,
+                                        );
+                                    } else {
+                                        ui.painter().galley(
+                                            rect.center() - lg.size() * 0.5,
+                                            lg,
+                                            Color32::WHITE,
+                                        );
+                                    }
+                                    resp.clicked()
+                                };
+                                ui.horizontal(|ui| {
+                                    let t = self.st.nav.touch_ui;
+                                    if !sd.shown {
+                                        if keycap_btn(
+                                            ui,
+                                            tr("Show answer"),
+                                            (!t).then_some(tr("Space")),
+                                            accent_base(),
+                                            ui.available_width(),
+                                        ) {
+                                            sd.shown = true;
+                                        }
+                                    } else {
+                                        let gap = ui.spacing().item_spacing.x;
+                                        let w =
+                                            ((ui.available_width() - 2.0 * gap) / 3.0).max(60.0);
+                                        for (k, (label, kh, col)) in [
+                                            (tr("Again"), "1", Color32::from_rgb(214, 82, 62)),
+                                            (tr("Good"), "2", accent_base()),
+                                            (tr("Easy"), "3", Color32::from_rgb(21, 128, 61)),
+                                        ]
+                                        .into_iter()
+                                        .enumerate()
+                                        {
+                                            if keycap_btn(ui, label, (!t).then_some(kh), col, w) {
+                                                rate = Some(k);
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    });
             });
-        });
         if back {
             if let Some(u) = sd.undo.take() {
                 match u.before {
-                    Some(b) => { self.store.study.insert(u.key, b); }
-                    None => { self.store.study.remove(&u.key); }
+                    Some(b) => {
+                        self.store.study.insert(u.key, b);
+                    }
+                    None => {
+                        self.store.study.remove(&u.key);
+                    }
                 }
                 sd.queue = u.queue;
                 sd.missed = u.missed;
@@ -360,7 +576,13 @@ impl NotesApp {
         }
         if let (Some(k), Some(i)) = (rate, sd.queue.first().copied()) {
             let key = sd.cards[i].key.clone();
-            sd.undo = Some(StudyUndo { key: key.clone(), before: self.store.study.get(&key).copied(), rating: k, queue: sd.queue.clone(), missed: sd.missed.clone() });
+            sd.undo = Some(StudyUndo {
+                key: key.clone(),
+                before: self.store.study.get(&key).copied(),
+                rating: k,
+                queue: sd.queue.clone(),
+                missed: sd.missed.clone(),
+            });
             let state = self.store.study.entry(key).or_default();
             sd.queue.remove(0);
             match k {
@@ -369,7 +591,9 @@ impl NotesApp {
                     state.due = now_secs() + 600;
                     let at = sd.queue.len().min(3);
                     sd.queue.insert(at, i);
-                    if !sd.missed.contains(&i) { sd.missed.push(i); }
+                    if !sd.missed.contains(&i) {
+                        sd.missed.push(i);
+                    }
                 }
                 n => {
                     state.bx = (state.bx + n as u8).min(5);
@@ -381,12 +605,27 @@ impl NotesApp {
             self.st.dirty = true;
             self.st.cache.derived_dirty = true;
         }
-        if !close && !modal.should_close() { Some(sd) } else { None }
+        if !close && !modal.should_close() {
+            Some(sd)
+        } else {
+            None
+        }
     }
 
-    fn switcher_window(&mut self, ctx: &egui::Context, mut q: String, mut sel: usize) -> Option<(String, usize)> {
+    fn switcher_window(
+        &mut self,
+        ctx: &egui::Context,
+        mut q: String,
+        mut sel: usize,
+    ) -> Option<(String, usize)> {
         let ql = q.trim().to_lowercase();
-        let cached = self.st.cache.switch_cache.take().filter(|(cq, _)| *cq == ql).map(|(_, h)| h);
+        let cached = self
+            .st
+            .cache
+            .switch_cache
+            .take()
+            .filter(|(cq, _)| *cq == ql)
+            .map(|(_, h)| h);
         let mut hits: Vec<SwitchHit> = cached.clone().unwrap_or_default();
         let (cmd_only, cq) = match ql.strip_prefix('>') {
             Some(r) => (true, r.trim().to_string()),
@@ -395,15 +634,26 @@ impl NotesApp {
         if cached.is_none() {
             for (i, name) in COMMANDS.iter().enumerate() {
                 let n = tr(name).to_lowercase();
-                if (cmd_only && (cq.is_empty() || n.contains(&cq))) || (!cmd_only && cq.len() >= 2 && n.contains(&cq)) {
-                    hits.push((if cmd_only { 5.0 } else { 0.4 }, format!("› {}", tr(name)), tr("Command").to_string(), (usize::MAX, i, 0)));
+                if (cmd_only && (cq.is_empty() || n.contains(&cq)))
+                    || (!cmd_only && cq.len() >= 2 && n.contains(&cq))
+                {
+                    hits.push((
+                        if cmd_only { 5.0 } else { 0.4 },
+                        format!("› {}", tr(name)),
+                        tr("Command").to_string(),
+                        (usize::MAX, i, 0),
+                    ));
                 }
             }
             if !cmd_only {
                 for (a, n) in self.store.notebooks.iter().enumerate() {
                     for (b, s) in n.sections.iter().enumerate() {
                         for (c, p) in s.pages.iter().enumerate() {
-                            let title = if p.title.trim().is_empty() { tr("Untitled page").to_string() } else { p.title.clone() };
+                            let title = if p.title.trim().is_empty() {
+                                tr("Untitled page").to_string()
+                            } else {
+                                p.title.clone()
+                            };
                             let path = format!("{} › {}", n.name, s.name);
                             let score = if ql.is_empty() {
                                 let r = self.st.p.recent.iter().position(|id| *id == p.id);
@@ -414,12 +664,22 @@ impl NotesApp {
                                 }
                             } else {
                                 let t = title.to_lowercase();
-                                if t.starts_with(&ql) { 3.0 }
-                                else if ql.split_whitespace().all(|w| t.contains(w)) { 2.0 }
-                                else if ql.split_whitespace().all(|w| path.to_lowercase().contains(w) || t.contains(w)) { 1.0 }
-                                else if crate::index::fuzzy_find(&t, &ql).is_some() { 0.8 }
-                                else if p.plain_text().to_lowercase().contains(&ql) { 0.5 }
-                                else { continue }
+                                if t.starts_with(&ql) {
+                                    3.0
+                                } else if ql.split_whitespace().all(|w| t.contains(w)) {
+                                    2.0
+                                } else if ql
+                                    .split_whitespace()
+                                    .all(|w| path.to_lowercase().contains(w) || t.contains(w))
+                                {
+                                    1.0
+                                } else if crate::index::fuzzy_find(&t, &ql).is_some() {
+                                    0.8
+                                } else if p.plain_text().to_lowercase().contains(&ql) {
+                                    0.5
+                                } else {
+                                    continue;
+                                }
                             };
                             hits.push((score, title, path, (a, b, c)));
                         }
@@ -428,75 +688,187 @@ impl NotesApp {
             }
             hits.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
             hits.truncate(12);
-            if !ql.is_empty() && !cmd_only && !hits.iter().any(|h| h.1.trim().eq_ignore_ascii_case(q.trim())) {
-                hits.push((0.0, tf!("+  Create a page called “{trim}”", trim = q.trim()), String::new(), (usize::MAX - 1, 0, 0)));
+            if !ql.is_empty()
+                && !cmd_only
+                && !hits
+                    .iter()
+                    .any(|h| h.1.trim().eq_ignore_ascii_case(q.trim()))
+            {
+                hits.push((
+                    0.0,
+                    tf!("+  Create a page called “{trim}”", trim = q.trim()),
+                    String::new(),
+                    (usize::MAX - 1, 0, 0),
+                ));
             }
         }
         self.st.cache.switch_cache = Some((ql.clone(), hits.clone()));
-        let (down, up, enter) = ctx.input_mut(|i| (
-            i.consume_key(Modifiers::NONE, Key::ArrowDown),
-            i.consume_key(Modifiers::NONE, Key::ArrowUp),
-            i.consume_key(Modifiers::NONE, Key::Enter),
-        ));
-        if down { sel = (sel + 1).min(hits.len().saturating_sub(1)); }
-        if up { sel = sel.saturating_sub(1); }
-        let mut go = if enter { hits.get(sel).map(|h| h.3) } else { None };
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(16)).corner_radius(16);
+        let (down, up, enter) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                i.consume_key(Modifiers::NONE, Key::Enter),
+            )
+        });
+        if down {
+            sel = (sel + 1).min(hits.len().saturating_sub(1));
+        }
+        if up {
+            sel = sel.saturating_sub(1);
+        }
+        let mut go = if enter {
+            hits.get(sel).map(|h| h.3)
+        } else {
+            None
+        };
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(16))
+            .corner_radius(16);
         let id = egui::Id::unique("switcher");
-        let top = self.st.bars[0] + if self.st.nav.narrow { 12.0 } else { (ctx.content_rect().height() * 0.12).min(120.0) };
+        let top = self.st.bars[0]
+            + if self.st.nav.narrow {
+                12.0
+            } else {
+                (ctx.content_rect().height() * 0.12).min(120.0)
+            };
         let raw_room = (ctx.content_rect().height() - top - self.st.bars[1] - 156.0).max(100.0);
         // Snap list height to whole rows (44 px + 6 px spacing = 50 px) so short windows never slice a row mid-text.
         let rows_fit = ((raw_room + 6.0) / 50.0).floor().max(2.0);
         let room = rows_fit * 50.0 - 6.0;
         let area = egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 520.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            let r = ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Jump to a page… (> for commands)")).font(FontId::proportional(18.0)).desired_width(f32::INFINITY).frame(egui::Frame::NONE));
-            if !r.has_focus() { r.request_focus(); }
-            if r.changed() { sel = 0; }
-            ui.separator();
-            ui.label(RichText::new(tr(if cmd_only { "COMMANDS" } else { "PAGES" })).size(10.5).weak());
-            egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
-                for (i, (_, title, path, at)) in hits.iter().enumerate() {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
-                    if i == sel || resp.hovered() {
-                        ui.painter().rect_filled(rect, 8.0, if i == sel { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.hovered.weak_bg_fill });
-                    }
-                    let (strong, weak) = (ui.visuals().strong_text_color(), ui.visuals().weak_text_color());
-                    let g = one_line(ui.painter(), title, FontId::proportional(14.5), strong, rect.width() - 24.0);
-                    ui.painter().galley(rect.min + Vec2::new(12.0, 13.0 - g.size().y / 2.0), g, strong);
-                    let g = one_line(ui.painter(), path, FontId::proportional(11.5), weak, rect.width() - 24.0);
-                    ui.painter().galley(rect.min + Vec2::new(12.0, 31.0 - g.size().y / 2.0), g, weak);
-                    if resp.clicked() { go = Some(*at); }
-                    if i == sel && (down || up) { ui.scroll_to_rect(rect, None); }
+        let modal = egui::Modal::new(id)
+            .area(area)
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(crate::fit_w(ui.ctx(), 520.0));
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                ui.spacing_mut().scroll.bar_width = 5.0;
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut q)
+                        .hint_text(tr("Jump to a page… (> for commands)"))
+                        .font(FontId::proportional(18.0))
+                        .desired_width(f32::INFINITY)
+                        .frame(egui::Frame::NONE),
+                );
+                if !r.has_focus() {
+                    r.request_focus();
+                }
+                if r.changed() {
+                    sel = 0;
+                }
+                ui.separator();
+                ui.label(
+                    RichText::new(tr(if cmd_only { "COMMANDS" } else { "PAGES" }))
+                        .size(10.5)
+                        .weak(),
+                );
+                egui::ScrollArea::vertical()
+                    .max_height(room)
+                    .show(ui, |ui| {
+                        for (i, (_, title, path, at)) in hits.iter().enumerate() {
+                            let (rect, resp) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 44.0),
+                                Sense::click(),
+                            );
+                            if i == sel || resp.hovered() {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    8.0,
+                                    if i == sel {
+                                        ui.visuals().selection.bg_fill
+                                    } else {
+                                        ui.visuals().widgets.hovered.weak_bg_fill
+                                    },
+                                );
+                            }
+                            let (strong, weak) = (
+                                ui.visuals().strong_text_color(),
+                                ui.visuals().weak_text_color(),
+                            );
+                            let g = one_line(
+                                ui.painter(),
+                                title,
+                                FontId::proportional(14.5),
+                                strong,
+                                rect.width() - 24.0,
+                            );
+                            ui.painter().galley(
+                                rect.min + Vec2::new(12.0, 13.0 - g.size().y / 2.0),
+                                g,
+                                strong,
+                            );
+                            let g = one_line(
+                                ui.painter(),
+                                path,
+                                FontId::proportional(11.5),
+                                weak,
+                                rect.width() - 24.0,
+                            );
+                            ui.painter().galley(
+                                rect.min + Vec2::new(12.0, 31.0 - g.size().y / 2.0),
+                                g,
+                                weak,
+                            );
+                            if resp.clicked() {
+                                go = Some(*at);
+                            }
+                            if i == sel && (down || up) {
+                                ui.scroll_to_rect(rect, None);
+                            }
+                        }
+                    });
+                if !self.st.nav.touch_ui {
+                    ui.label(
+                        RichText::new(tr("↑↓ to choose · Enter to open · Esc to close"))
+                            .size(10.5)
+                            .weak(),
+                    );
                 }
             });
-            if !self.st.nav.touch_ui {
-                ui.label(RichText::new(tr("↑↓ to choose · Enter to open · Esc to close")).size(10.5).weak());
-            }
-        });
         match go {
-            Some((usize::MAX, i, _)) => { self.run_command(i); return None; }
-            Some((x, ..)) if x == usize::MAX - 1 => { let t = q.trim().to_string(); self.open_title(&t); return None; }
-            Some((a, b, c)) => { self.go_to(a, b, c); return None; }
+            Some((usize::MAX, i, _)) => {
+                self.run_command(i);
+                return None;
+            }
+            Some((x, ..)) if x == usize::MAX - 1 => {
+                let t = q.trim().to_string();
+                self.open_title(&t);
+                return None;
+            }
+            Some((a, b, c)) => {
+                self.go_to(a, b, c);
+                return None;
+            }
             None => {}
         }
-        if !modal.should_close() { Some((q, sel)) } else { None }
+        if !modal.should_close() {
+            Some((q, sel))
+        } else {
+            None
+        }
     }
 
     fn run_command(&mut self, i: usize) {
         match i {
-            0 => { self.new_page(None); }
+            0 => {
+                self.new_page(None);
+            }
             1 => self.new_deck("New deck", vec![]),
             2 => self.start_review(),
-            3 => { self.st.nav.tasks = true; self.st.p.show_nav = true; }
+            3 => {
+                self.st.nav.tasks = true;
+                self.st.p.show_nav = true;
+            }
             4 => self.st.modals.open_settings(0),
             5 => self.st.modals.push(ActiveModal::Trash),
             6 => self.show_history(),
             7 => self.st.modals.push(ActiveModal::Shortcuts),
-            8 => { self.st.p.dark ^= true; self.st.p.follow_system = false; self.st.dirty = true; self.st.theme_dirty = true; }
+            8 => {
+                self.st.p.dark ^= true;
+                self.st.p.follow_system = false;
+                self.st.dirty = true;
+                self.st.theme_dirty = true;
+            }
             9 => self.export_pdf(true),
             10 => self.start_lecture(false),
             _ => {}
@@ -505,21 +877,62 @@ impl NotesApp {
 
     fn ink_review_window(&mut self, ctx: &egui::Context, mut r: InkReview) -> Option<InkReview> {
         let mut done = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(16);
-        let m = egui::Modal::new(egui::Id::unique("ink-review")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 460.0));
-            ui.label(RichText::new(tr(if r.math { "Read as maths" } else { "Read as text" })).font(rich::serif(20.0)));
-            ui.label(RichText::new(tr("Correct anything misread, then choose what to do.")).weak());
-            ui.add(egui::TextEdit::multiline(&mut r.text).desired_rows(4).desired_width(f32::INFINITY).font(if r.math { egui::TextStyle::Monospace } else { egui::TextStyle::Body }));
-            if r.math && !r.text.trim().is_empty() { math::math_label(ui, &r.text, 20.0); }
-            ui.horizontal_wrapped(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr("Replace the ink")).color(Color32::WHITE)).fill(accent_base())).clicked() { done = Some(Some(false)); }
-                if ui.button(tr("Add it, keep the ink")).clicked() { done = Some(Some(true)); }
-                if ui.button(tr("Cancel")).clicked() { done = Some(None); }
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(20))
+            .corner_radius(16);
+        let m = egui::Modal::new(egui::Id::unique("ink-review"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(crate::fit_w(ui.ctx(), 460.0));
+                ui.label(
+                    RichText::new(tr(if r.math {
+                        "Read as maths"
+                    } else {
+                        "Read as text"
+                    }))
+                    .font(rich::serif(20.0)),
+                );
+                ui.label(
+                    RichText::new(tr("Correct anything misread, then choose what to do.")).weak(),
+                );
+                ui.add(
+                    egui::TextEdit::multiline(&mut r.text)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY)
+                        .font(if r.math {
+                            egui::TextStyle::Monospace
+                        } else {
+                            egui::TextStyle::Body
+                        }),
+                );
+                if r.math && !r.text.trim().is_empty() {
+                    math::math_label(ui, &r.text, 20.0);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(tr("Replace the ink")).color(Color32::WHITE),
+                            )
+                            .fill(accent_base()),
+                        )
+                        .clicked()
+                    {
+                        done = Some(Some(false));
+                    }
+                    if ui.button(tr("Add it, keep the ink")).clicked() {
+                        done = Some(Some(true));
+                    }
+                    if ui.button(tr("Cancel")).clicked() {
+                        done = Some(None);
+                    }
+                });
             });
-        });
         match done {
-            Some(Some(keep)) => { self.apply_ink(r, keep); None }
+            Some(Some(keep)) => {
+                self.apply_ink(r, keep);
+                None
+            }
             Some(None) => None,
             None if m.should_close() => None,
             None => Some(r),
@@ -527,9 +940,26 @@ impl NotesApp {
     }
 
     fn transcribe_ask_window(&mut self, ctx: &egui::Context, id: u64) -> bool {
-        let secs = self.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).flat_map(|p| &p.recordings).find(|r| r.id == id).map_or(0.0, |r| r.secs);
-        let host = self.st.ai.base_url.split('/').nth(2).unwrap_or("").to_string();
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
+        let secs = self
+            .store
+            .notebooks
+            .iter()
+            .flat_map(|n| &n.sections)
+            .flat_map(|s| &s.pages)
+            .flat_map(|p| &p.recordings)
+            .find(|r| r.id == id)
+            .map_or(0.0, |r| r.secs);
+        let host = self
+            .st
+            .ai
+            .base_url
+            .split('/')
+            .nth(2)
+            .unwrap_or("")
+            .to_string();
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(22))
+            .corner_radius(18);
         let mut go = None;
         let m = egui::Modal::new(egui::Id::unique("transcribe-ask")).frame(frame).show(ctx, |ui| {
             ui.set_width(crate::fit_w(ui.ctx(), 420.0));
@@ -540,9 +970,14 @@ impl NotesApp {
                 if ui.button(tr("Cancel")).clicked() { go = Some(false); }
             });
         });
-        if m.should_close() { go = Some(false); }
+        if m.should_close() {
+            go = Some(false);
+        }
         match go {
-            Some(true) => { self.start_transcribe(id); false }
+            Some(true) => {
+                self.start_transcribe(id);
+                false
+            }
             Some(false) => false,
             None => true,
         }
@@ -551,15 +986,35 @@ impl NotesApp {
     fn drop_pdf_window(&mut self, ctx: &egui::Context, path: &std::path::Path) -> bool {
         let mut how = None;
         let mut cancel = false;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let m = egui::Modal::new(egui::Id::unique("drop-pdf")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 400.0));
-            ui.label(RichText::new(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).strong());
-            ui.add_space(6.0);
-            if ui.button(tr("Print its pages onto this page (to write on them)")).clicked() { how = Some(Ins::Printout); }
-            if ui.button(tr("Attach it as a file")).clicked() { how = Some(Ins::Attach); }
-            if ui.button(tr("Cancel")).clicked() { cancel = true; }
-        });
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(22))
+            .corner_radius(18);
+        let m = egui::Modal::new(egui::Id::unique("drop-pdf"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(crate::fit_w(ui.ctx(), 400.0));
+                ui.label(
+                    RichText::new(
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default(),
+                    )
+                    .strong(),
+                );
+                ui.add_space(6.0);
+                if ui
+                    .button(tr("Print its pages onto this page (to write on them)"))
+                    .clicked()
+                {
+                    how = Some(Ins::Printout);
+                }
+                if ui.button(tr("Attach it as a file")).clicked() {
+                    how = Some(Ins::Attach);
+                }
+                if ui.button(tr("Cancel")).clicked() {
+                    cancel = true;
+                }
+            });
         if let Some(h) = how {
             self.insert_file(path, h);
             return false;
@@ -571,8 +1026,11 @@ impl NotesApp {
         let mut close = false;
         let mut restore = None;
         let mut purge = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
-        let max_h = (ctx.content_rect().height() - 220.0 - self.st.bars[0] - self.st.bars[1]).clamp(120.0, 420.0);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(20))
+            .corner_radius(18);
+        let max_h = (ctx.content_rect().height() - 220.0 - self.st.bars[0] - self.st.bars[1])
+            .clamp(120.0, 420.0);
         let m = egui::Modal::new(egui::Id::unique("trash")).frame(frame).show(ctx, |ui| {
             ui.set_width(crate::fit_w(ui.ctx(), 460.0));
             ui.horizontal(|ui| {
@@ -635,10 +1093,18 @@ impl NotesApp {
                 }
             }
         });
-        if let Some(i) = restore { self.restore(i); }
+        if let Some(i) = restore {
+            self.restore(i);
+        }
         match purge {
-            Some(usize::MAX) => { let gone = std::mem::take(&mut self.store.trash); self.purge(gone); }
-            Some(i) => { let gone = self.store.trash.remove(i); self.purge(vec![gone]); }
+            Some(usize::MAX) => {
+                let gone = std::mem::take(&mut self.store.trash);
+                self.purge(gone);
+            }
+            Some(i) => {
+                let gone = self.store.trash.remove(i);
+                self.purge(vec![gone]);
+            }
             None => {}
         }
         !(close || m.should_close())
@@ -646,56 +1112,106 @@ impl NotesApp {
 
     fn shortcuts_window(&mut self, ctx: &egui::Context) -> bool {
         let mut close = false;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(20))
+            .corner_radius(18);
         let top = self.st.bars[0] + (ctx.content_rect().height() * 0.06).min(52.0);
-        let max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 120.0).clamp(140.0, 620.0);
+        let max_h =
+            (ctx.content_rect().height() - top - self.st.bars[1] - 120.0).clamp(140.0, 620.0);
         let id = egui::Id::unique("shortcuts");
         let area = egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let m = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 580.0));
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("Keyboard shortcuts")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+        let m = egui::Modal::new(id)
+            .area(area)
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(crate::fit_w(ui.ctx(), 580.0));
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr("Keyboard shortcuts"))
+                            .font(rich::serif(22.0))
+                            .color(ui.visuals().strong_text_color()),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(icons::CLOSE).size(15.0))
+                                    .frame_when_inactive(false),
+                            )
+                            .tip("Close (Esc)")
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                    });
                 });
-            });
-            ui.add_space(6.0);
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            let key_label = |k: &str| -> String {
-                let s = tr(k);
-                if crate::i18n::code() == "de" {
-                    s.replace("Ctrl", "Strg").replace("Shift", "Umschalt")
-                } else if crate::i18n::code() == "fr" {
-                    s.replace("Shift", "Maj")
-                } else {
-                    s.to_string()
-                }
-            };
-            egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).striped(true).show(ui, |ui| {
-                    for (k, what) in [
-                        ("Ctrl+N", "New page"), ("Ctrl+F", "Search all notes"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
-                        ("Ctrl+B / Ctrl+I", "Bold / italic"), ("Ctrl+Shift+H", "Highlight"), ("Ctrl+M", "Inline math"), ("Ctrl + `", "Inline code"),
-                        ("T  P  H  E  L", "Type, pen, highlighter, eraser, select ink"), ("Del", "Delete selected ink"), ("Esc", "Clear selection and search"),
-                        ("Ctrl + / Ctrl −", "Make everything larger or smaller"), ("Ctrl+K", "Jump to a page"), ("Two fingers", "Scroll while drawing (touch screens)"), ("Click empty paper", "Start a new note there"),
-                        ("- , 1. , [ ] , #", "Start a list, checkbox or heading while typing"), ("/", "Insert menu while typing"), ("[[", "Link to another page while typing"),
-                        ("Space · 1 2 3", "Flashcards: show the answer, then rate it"), ("Alt+← / Alt+→", "Back / forward between pages"),
-                        ("Ctrl+D", "Duplicate this page"), ("F2", "Rename this page"), ("Ctrl+Shift+T", "All tasks"), ("Ctrl+Shift+R", "Review due flashcards"),
-                        ("Ctrl+,", "Settings"), ("F1", "This list"),
-                    ] {
-                        let kstr = key_label(k);
-                        egui::Frame::new()
-                            .fill(ui.visuals().faint_bg_color)
-                            .corner_radius(4)
-                            .inner_margin(egui::Margin::symmetric(5, 1))
-                            .show(ui, |ui| { ui.label(RichText::new(kstr).monospace().strong()); });
-                        ui.add(egui::Label::new(tr(what)).wrap());
-                        ui.end_row();
+                ui.add_space(6.0);
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                ui.spacing_mut().scroll.bar_width = 5.0;
+                let key_label = |k: &str| -> String {
+                    let s = tr(k);
+                    if crate::i18n::code() == "de" {
+                        s.replace("Ctrl", "Strg").replace("Shift", "Umschalt")
+                    } else if crate::i18n::code() == "fr" {
+                        s.replace("Shift", "Maj")
+                    } else {
+                        s.to_string()
                     }
-                });
+                };
+                egui::ScrollArea::vertical()
+                    .max_height(max_h)
+                    .show(ui, |ui| {
+                        egui::Grid::new("keys")
+                            .num_columns(2)
+                            .spacing([24.0, 6.0])
+                            .striped(true)
+                            .show(ui, |ui| {
+                                for (k, what) in [
+                                    ("Ctrl+N", "New page"),
+                                    ("Ctrl+F", "Search all notes"),
+                                    ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
+                                    ("Ctrl+B / Ctrl+I", "Bold / italic"),
+                                    ("Ctrl+Shift+H", "Highlight"),
+                                    ("Ctrl+M", "Inline math"),
+                                    ("Ctrl + `", "Inline code"),
+                                    (
+                                        "T  P  H  E  L",
+                                        "Type, pen, highlighter, eraser, select ink",
+                                    ),
+                                    ("Del", "Delete selected ink"),
+                                    ("Esc", "Clear selection and search"),
+                                    ("Ctrl + / Ctrl −", "Make everything larger or smaller"),
+                                    ("Ctrl+K", "Jump to a page"),
+                                    ("Two fingers", "Scroll while drawing (touch screens)"),
+                                    ("Click empty paper", "Start a new note there"),
+                                    (
+                                        "- , 1. , [ ] , #",
+                                        "Start a list, checkbox or heading while typing",
+                                    ),
+                                    ("/", "Insert menu while typing"),
+                                    ("[[", "Link to another page while typing"),
+                                    ("Space · 1 2 3", "Flashcards: show the answer, then rate it"),
+                                    ("Alt+← / Alt+→", "Back / forward between pages"),
+                                    ("Ctrl+D", "Duplicate this page"),
+                                    ("F2", "Rename this page"),
+                                    ("Ctrl+Shift+T", "All tasks"),
+                                    ("Ctrl+Shift+R", "Review due flashcards"),
+                                    ("Ctrl+,", "Settings"),
+                                    ("F1", "This list"),
+                                ] {
+                                    let kstr = key_label(k);
+                                    egui::Frame::new()
+                                        .fill(ui.visuals().faint_bg_color)
+                                        .corner_radius(4)
+                                        .inner_margin(egui::Margin::symmetric(5, 1))
+                                        .show(ui, |ui| {
+                                            ui.label(RichText::new(kstr).monospace().strong());
+                                        });
+                                    ui.add(egui::Label::new(tr(what)).wrap());
+                                    ui.end_row();
+                                }
+                            });
+                    });
             });
-        });
         !(close || m.should_close())
     }
 }

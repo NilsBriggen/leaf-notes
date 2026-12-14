@@ -27,11 +27,25 @@ pub(crate) struct AiJob {
 
 pub(crate) enum AiJobKind {
     Chat,
-    Ink { math: bool, page: u64, strokes: Vec<u64>, at: [f32; 2], width: f32 },
-    Rewrite { page: u64, block: u64, mode: Rewrite },
-    Equation { page: u64 },
+    Ink {
+        math: bool,
+        page: u64,
+        strokes: Vec<u64>,
+        at: [f32; 2],
+        width: f32,
+    },
+    Rewrite {
+        page: u64,
+        block: u64,
+        mode: Rewrite,
+    },
+    Equation {
+        page: u64,
+    },
     Test,
-    Cards { title: String },
+    Cards {
+        title: String,
+    },
 }
 
 /// A non-AI background task (offline handwriting, PDF printout, PDF/Markdown export, etc.).
@@ -42,8 +56,16 @@ pub(crate) struct BgJob {
 }
 
 pub(crate) enum BgJobKind {
-    Printout { page: u64 },
-    OfflineInk { math: bool, page: u64, strokes: Vec<u64>, at: [f32; 2], width: f32 },
+    Printout {
+        page: u64,
+    },
+    OfflineInk {
+        math: bool,
+        page: u64,
+        strokes: Vec<u64>,
+        at: [f32; 2],
+        width: f32,
+    },
     Note,
 }
 
@@ -51,22 +73,49 @@ pub(crate) enum BgJobKind {
 /// Opening a sub-dialog from inside Settings (e.g. Trash, Shortcuts, Restore)
 /// pushes on top; Esc / Android Back pops one layer back to the previous modal.
 pub(crate) enum ActiveModal {
-    Settings { tab: u8 },
-    SyncAsk { pages: usize },
-    History { page: u64, versions: Vec<(u64, Page)>, sel: usize },
-    Compare { orig: u64, copy: u64 },
+    Settings {
+        tab: u8,
+    },
+    SyncAsk {
+        pages: usize,
+    },
+    History {
+        page: u64,
+        versions: Vec<(u64, Page)>,
+        sel: usize,
+    },
+    Compare {
+        orig: u64,
+        copy: u64,
+    },
     LockPrompt(locks::LockPrompt),
-    Tour { step: u8, fresh: bool },
+    Tour {
+        step: u8,
+        fresh: bool,
+    },
     News,
     Help,
-    Crash { path: PathBuf, text: String },
-    Switcher { query: String, sel: usize },
+    Crash {
+        path: PathBuf,
+        text: String,
+    },
+    Switcher {
+        query: String,
+        sel: usize,
+    },
     Study(chrome::Study),
     MicPrompt,
-    RestoreAsk { path: PathBuf, parsed: Option<Store> },
+    RestoreAsk {
+        path: PathBuf,
+        parsed: Option<Store>,
+    },
     InkReview(InkReview),
-    TranscribeAsk { rec_id: u64 },
-    DropPdf { path: PathBuf },
+    TranscribeAsk {
+        rec_id: u64,
+    },
+    DropPdf {
+        path: PathBuf,
+    },
     Trash,
     Shortcuts,
 }
@@ -107,12 +156,18 @@ pub(crate) struct ModalStack {
 }
 
 impl ModalStack {
-    pub(crate) fn is_empty(&self) -> bool { self.stack.is_empty() }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.stack.is_empty()
+    }
 
     #[allow(dead_code)]
-    pub(crate) fn top(&self) -> Option<&ActiveModal> { self.stack.last() }
+    pub(crate) fn top(&self) -> Option<&ActiveModal> {
+        self.stack.last()
+    }
 
-    pub(crate) fn pop(&mut self) -> Option<ActiveModal> { self.stack.pop() }
+    pub(crate) fn pop(&mut self) -> Option<ActiveModal> {
+        self.stack.pop()
+    }
 
     /// Push a modal on top; if the same modal kind is already in the stack, replace/bring it to top.
     pub(crate) fn push(&mut self, modal: ActiveModal) {
@@ -147,16 +202,22 @@ impl ModalStack {
     }
 
     pub(crate) fn has_settings(&self) -> bool {
-        self.stack.iter().any(|m| matches!(m, ActiveModal::Settings { .. }))
+        self.stack
+            .iter()
+            .any(|m| matches!(m, ActiveModal::Settings { .. }))
     }
 
     pub(crate) fn has_sync_ask(&self) -> bool {
-        self.stack.iter().any(|m| matches!(m, ActiveModal::SyncAsk { .. }))
+        self.stack
+            .iter()
+            .any(|m| matches!(m, ActiveModal::SyncAsk { .. }))
     }
 
     #[allow(dead_code)]
     pub(crate) fn has_tour(&self) -> bool {
-        self.stack.iter().any(|m| matches!(m, ActiveModal::Tour { .. }))
+        self.stack
+            .iter()
+            .any(|m| matches!(m, ActiveModal::Tour { .. }))
     }
 
     #[allow(dead_code)]
@@ -169,23 +230,32 @@ impl ModalStack {
     }
 
     pub(crate) fn has_shortcuts(&self) -> bool {
-        self.stack.iter().any(|m| matches!(m, ActiveModal::Shortcuts))
+        self.stack
+            .iter()
+            .any(|m| matches!(m, ActiveModal::Shortcuts))
     }
 
     pub(crate) fn has_switcher(&self) -> bool {
-        self.stack.iter().any(|m| matches!(m, ActiveModal::Switcher { .. }))
+        self.stack
+            .iter()
+            .any(|m| matches!(m, ActiveModal::Switcher { .. }))
     }
 
     #[allow(dead_code)]
     pub(crate) fn has_study(&self) -> bool {
-        self.stack.iter().any(|m| matches!(m, ActiveModal::Study(_)))
+        self.stack
+            .iter()
+            .any(|m| matches!(m, ActiveModal::Study(_)))
     }
 
     /// Dismiss the topmost modal on Esc/Back. Returns true if a modal was present
     /// (whether dismissed or blocking dismissal like `SyncAsk` or a busy `LockPrompt`).
     pub(crate) fn handle_escape(&mut self, lock_busy: bool) -> bool {
-        let Some(top) = self.stack.last() else { return false };
-        let blocked = top.blocks_escape() || (lock_busy && matches!(top, ActiveModal::LockPrompt(_)));
+        let Some(top) = self.stack.last() else {
+            return false;
+        };
+        let blocked =
+            top.blocks_escape() || (lock_busy && matches!(top, ActiveModal::LockPrompt(_)));
         if !blocked {
             self.stack.pop();
         }
@@ -409,10 +479,16 @@ pub(crate) struct JobsState {
 }
 
 impl JobsState {
-    pub(crate) fn ai_busy(&self) -> bool { !self.ai_jobs.is_empty() }
-    pub(crate) fn bg_busy(&self) -> bool { !self.bg_jobs.is_empty() }
+    pub(crate) fn ai_busy(&self) -> bool {
+        !self.ai_jobs.is_empty()
+    }
+    pub(crate) fn bg_busy(&self) -> bool {
+        !self.bg_jobs.is_empty()
+    }
     pub(crate) fn cancel_ai(&mut self) {
-        for j in &self.ai_jobs { j.cancel.store(true, Ordering::Relaxed); }
+        for j in &self.ai_jobs {
+            j.cancel.store(true, Ordering::Relaxed);
+        }
         self.ai_jobs.clear();
     }
 }
@@ -552,19 +628,31 @@ impl ImageLoader {
         std::thread::spawn(move || {
             while let Ok((file, path)) = req_rx.recv() {
                 let ci = (|| -> Option<egui::ColorImage> {
-                    let mut img = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+                    let mut img = image::ImageReader::open(&path)
+                        .ok()?
+                        .with_guessed_format()
+                        .ok()?
+                        .decode()
+                        .ok()?;
                     if img.width().max(img.height()) > 4096 {
                         img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
                     }
                     let img = img.to_rgba8();
-                    Some(egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
+                    Some(egui::ColorImage::from_rgba_unmultiplied(
+                        [img.width() as usize, img.height() as usize],
+                        img.as_raw(),
+                    ))
                 })();
                 if res_tx.send((file, ci)).is_err() {
                     break;
                 }
             }
         });
-        Self { req_tx, res_rx, in_flight: std::collections::HashSet::new() }
+        Self {
+            req_tx,
+            res_rx,
+            in_flight: std::collections::HashSet::new(),
+        }
     }
 }
 
@@ -641,16 +729,24 @@ impl CacheState {
         }
         // Bounded VRAM LRU cache: evict entries idle > 300s, and cap total RGBA bytes (64 MiB mobile, 128 MiB desktop).
         self.textures.retain(|_, (_, _, used)| now - *used < 300.0);
-        const VRAM_BUDGET: usize = if cfg!(target_os = "android") { 64 * 1024 * 1024 } else { 128 * 1024 * 1024 };
+        const VRAM_BUDGET: usize = if cfg!(target_os = "android") {
+            64 * 1024 * 1024
+        } else {
+            128 * 1024 * 1024
+        };
         let mut total: usize = self.textures.values().map(|(_, b, _)| *b).sum();
         if total > VRAM_BUDGET {
-            let mut order: Vec<(String, f64, usize)> = self.textures.iter()
+            let mut order: Vec<(String, f64, usize)> = self
+                .textures
+                .iter()
                 .filter(|(_, (_, b, used))| *b > 0 && now - *used >= 1.0)
                 .map(|(k, (_, b, used))| (k.clone(), *used, *b))
                 .collect();
             order.sort_by(|a, b| a.1.total_cmp(&b.1));
             for (k, _, b) in order {
-                if total <= VRAM_BUDGET { break; }
+                if total <= VRAM_BUDGET {
+                    break;
+                }
                 self.textures.remove(&k);
                 total = total.saturating_sub(b);
             }
@@ -709,13 +805,21 @@ pub(crate) struct St {
 impl St {
     /// Remember the page before a change so Undo can bring it back.
     pub(crate) fn snap(&mut self, page: &Page) {
-        if self.undo.iter().rev().find(|(id, _)| *id == page.id).is_some_and(|(_, p)| same_page(p, page)) {
+        if self
+            .undo
+            .iter()
+            .rev()
+            .find(|(id, _)| *id == page.id)
+            .is_some_and(|(_, p)| same_page(p, page))
+        {
             self.dirty = true;
             self.cache.derived_dirty = true;
             return;
         }
         self.undo.push((page.id, page.clone()));
-        if self.undo.len() > 80 { self.undo.remove(0); }
+        if self.undo.len() > 80 {
+            self.undo.remove(0);
+        }
         self.redo.clear();
         self.dirty = true;
         self.cache.derived_dirty = true;
@@ -744,7 +848,9 @@ impl St {
 
     /// The chosen pen (there is always at least one).
     pub(crate) fn pen(&mut self) -> &mut Pen {
-        if self.p.pens.is_empty() { self.p.pens = default_pens(); }
+        if self.p.pens.is_empty() {
+            self.p.pens = default_pens();
+        }
         self.p.pen = self.p.pen.min(self.p.pens.len() - 1);
         &mut self.p.pens[self.p.pen]
     }

@@ -10,12 +10,18 @@ impl NotesApp {
         let mut open = true;
         let mut test = false;
         #[allow(unused_mut)]
-        let (mut restore, mut import, mut backup_to): (Option<std::path::PathBuf>, Vec<std::path::PathBuf>, Option<std::path::PathBuf>) = (None, vec![], None);
+        let (mut restore, mut import, mut backup_to): (
+            Option<std::path::PathBuf>,
+            Vec<std::path::PathBuf>,
+            Option<std::path::PathBuf>,
+        ) = (None, vec![], None);
         #[cfg_attr(target_os = "android", allow(unused_mut))]
         let mut pdfs: Vec<std::path::PathBuf> = vec![];
         let before = self.st.p.clone();
         let narrow = ctx.content_rect().width() < 640.0;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(if narrow { 12 } else { 22 })).corner_radius(18);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(if narrow { 12 } else { 22 }))
+            .corner_radius(18);
         let modal = egui::Modal::new(egui::Id::unique("settings")).frame(frame).show(ctx, |ui| {
             let size = Vec2::new(
                 if narrow { (ctx.content_rect().width() - 32.0).max(240.0) } else { (ctx.content_rect().width() - 80.0).clamp(560.0, 800.0) },
@@ -441,28 +447,52 @@ impl NotesApp {
                 }));
             });
         });
-        if modal.should_close() { open = false; }
-        if test { self.test_ai(); }
-        if let Some(f) = restore { self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None }); }
-        if let Some(path) = backup_to {
-            let r = serde_json::to_vec_pretty(&self.sealed().unwrap_or_else(|| self.store.clone())).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()));
-            if r.is_ok() { crate::shared(&path); }
-            self.st.say(match r { Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)), Err(e) => tfi!(icons::WARNING, "Backup failed: {e}", e = e) });
+        if modal.should_close() {
+            open = false;
         }
-        if !import.is_empty() { self.import_markdown(import); }
-        if !pdfs.is_empty() { self.import_pdfs(pdfs); }
+        if test {
+            self.test_ai();
+        }
+        if let Some(f) = restore {
+            self.st.modals.push(ActiveModal::RestoreAsk {
+                path: f,
+                parsed: None,
+            });
+        }
+        if let Some(path) = backup_to {
+            let r = serde_json::to_vec_pretty(&self.sealed().unwrap_or_else(|| self.store.clone()))
+                .map_err(|e| e.to_string())
+                .and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()));
+            if r.is_ok() {
+                crate::shared(&path);
+            }
+            self.st.say(match r {
+                Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)),
+                Err(e) => tfi!(icons::WARNING, "Backup failed: {e}", e = e),
+            });
+        }
+        if !import.is_empty() {
+            self.import_markdown(import);
+        }
+        if !pdfs.is_empty() {
+            self.import_pdfs(pdfs);
+        }
         if self.st.p != before {
             apply_prefs(ctx, &self.st.p);
             self.st.dirty = true;
         }
-        if !open { self.st.dirty = true; }
+        if !open {
+            self.st.dirty = true;
+        }
         open
     }
 
     /// The first sync with a place that already has notes: combine, or take the synced notes.
     pub(crate) fn sync_ask_window(&mut self, ctx: &egui::Context, pages: usize) -> bool {
         let mut choice = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(22))
+            .corner_radius(18);
         egui::Modal::new(egui::Id::unique("sync-ask")).frame(frame).show(ctx, |ui| {
             ui.set_width(crate::fit_w(ui.ctx(), 460.0));
             ui.label(RichText::new(tr("Join your synced notes")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
@@ -479,14 +509,28 @@ impl NotesApp {
         });
         let Some(c) = choice else { return true };
         match c {
-            None => { self.st.sync_st.settings.via = sync::Via::Off; self.st.dirty = true; self.st.say("Sync is off."); }
+            None => {
+                self.st.sync_st.settings.via = sync::Via::Off;
+                self.st.dirty = true;
+                self.st.say("Sync is off.");
+            }
             Some(first) => {
                 if first == sync::First::UseShared {
                     let path = data_dir().join(format!("before-sync-{}.json", now_secs()));
                     let notes = self.sealed().unwrap_or_else(|| self.store.clone());
-                    match serde_json::to_vec(&notes).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string())) {
-                        Ok(()) => self.st.say(tf!("This device's notes were saved to {path}", path = path.display())),
-                        Err(e) => { self.st.warn(tf!("Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e)); return false; }
+                    match serde_json::to_vec(&notes)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| {
+                            crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string())
+                        }) {
+                        Ok(()) => self.st.say(tf!(
+                            "This device's notes were saved to {path}",
+                            path = path.display()
+                        )),
+                        Err(e) => {
+                            self.st.warn(tf!("Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e));
+                            return false;
+                        }
                     }
                 }
                 self.start_sync(Some(first));
@@ -499,19 +543,55 @@ impl NotesApp {
 /// "Recordings 1.1 GB · Pictures 80 MB · …" for the files folder and the notes themselves (cached a few seconds).
 fn storage_summary(dir: &std::path::Path) -> String {
     thread_local! { static CACHE: std::cell::RefCell<(f64, String)> = const { std::cell::RefCell::new((-100.0, String::new())) }; }
-    if let Some(s) = CACHE.with(|c| { let c = c.borrow(); (now_f() - c.0 < 5.0).then(|| c.1.clone()) }) { return s; }
+    if let Some(s) = CACHE.with(|c| {
+        let c = c.borrow();
+        (now_f() - c.0 < 5.0).then(|| c.1.clone())
+    }) {
+        return s;
+    }
     let mut sizes = [0u64; 4];
-    for e in std::fs::read_dir(dir.join("files")).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(dir.join("files"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let len = e.metadata().map(|m| m.len()).unwrap_or(0);
         let name = e.file_name().to_string_lossy().to_lowercase();
-        let k = if name.ends_with(".wav") || name.ends_with(".wav.part") { 0 } else if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|x| name.ends_with(x)) { 1 } else { 2 };
+        let k = if name.ends_with(".wav") || name.ends_with(".wav.part") {
+            0
+        } else if [".png", ".jpg", ".jpeg", ".webp"]
+            .iter()
+            .any(|x| name.ends_with(x))
+        {
+            1
+        } else {
+            2
+        };
         sizes[k] += len;
     }
     for sub in ["pages", "history"] {
-        for e in std::fs::read_dir(dir.join(sub)).into_iter().flatten().flatten() { sizes[3] += e.metadata().map(|m| m.len()).unwrap_or(0); }
+        for e in std::fs::read_dir(dir.join(sub))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            sizes[3] += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
     }
-    let mb = |b: u64| if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{:.0} MB", (b as f64 / (1u64 << 20) as f64).ceil()) };
-    let s = tf!("Recordings {a} · Pictures {b} · PDFs and files {c} · Notes and history {d}", a = mb(sizes[0]), b = mb(sizes[1]), c = mb(sizes[2]), d = mb(sizes[3]));
+    let mb = |b: u64| {
+        if b >= 1 << 30 {
+            format!("{:.1} GB", b as f64 / (1u64 << 30) as f64)
+        } else {
+            format!("{:.0} MB", (b as f64 / (1u64 << 20) as f64).ceil())
+        }
+    };
+    let s = tf!(
+        "Recordings {a} · Pictures {b} · PDFs and files {c} · Notes and history {d}",
+        a = mb(sizes[0]),
+        b = mb(sizes[1]),
+        c = mb(sizes[2]),
+        d = mb(sizes[3])
+    );
     CACHE.with(|c| *c.borrow_mut() = (now_f(), s.clone()));
     s
 }

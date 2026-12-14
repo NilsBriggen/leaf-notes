@@ -83,7 +83,10 @@ impl NotesApp {
     /// Decide what to show at start: the tour on a new install, What's new after an update.
     pub(crate) fn greet(&mut self, fresh_install: bool) {
         if fresh_install {
-            self.st.modals.push(ActiveModal::Tour { step: 0, fresh: true });
+            self.st.modals.push(ActiveModal::Tour {
+                step: 0,
+                fresh: true,
+            });
         } else if self.st.p.seen_version != VERSION && CHANGES.iter().any(|(v, _)| *v == VERSION) {
             self.st.modals.push(ActiveModal::News);
         }
@@ -93,15 +96,23 @@ impl NotesApp {
         }
     }
 
-    pub(crate) fn tour_window(&mut self, ctx: &egui::Context, mut step: u8, fresh: bool) -> Option<(u8, bool)> {
+    pub(crate) fn tour_window(
+        &mut self,
+        ctx: &egui::Context,
+        mut step: u8,
+        fresh: bool,
+    ) -> Option<(u8, bool)> {
         const STEPS: u8 = 5;
         let (mut close, mut empty_start) = (false, false);
         let mut open_settings_tab = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(24)).corner_radius(20);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(24))
+            .corner_radius(20);
         let id = egui::Id::unique("tour");
         let top = self.st.bars[0] + (ctx.content_rect().height() * 0.08).min(80.0);
         let body_max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 180.0).max(140.0);
-        let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
+        let area =
+            egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
         let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
             let w = crate::fit_w(ui.ctx(), 520.0);
             ui.set_width(w);
@@ -212,45 +223,92 @@ impl NotesApp {
         if empty_start {
             let now = now_secs();
             for n in std::mem::take(&mut self.store.notebooks) {
-                self.store.trash.push(Trashed { label: tf!("Notebook “{name}”", name = n.name), deleted: now, item: TrashItem::Notebook(n), at: None });
+                self.store.trash.push(Trashed {
+                    label: tf!("Notebook “{name}”", name = n.name),
+                    deleted: now,
+                    item: TrashItem::Notebook(n),
+                    at: None,
+                });
             }
-            self.store.notebooks = vec![Notebook { id: new_id(), name: tr("My Notebook").into(), color: PALETTE[0], sections: vec![Section { id: new_id(), name: tr("Quick Notes").into(), color: PALETTE[1], pages: vec![Page::new(tr("First page"))], lock: None, locked_files: vec![] }] }];
+            self.store.notebooks = vec![Notebook {
+                id: new_id(),
+                name: tr("My Notebook").into(),
+                color: PALETTE[0],
+                sections: vec![Section {
+                    id: new_id(),
+                    name: tr("Quick Notes").into(),
+                    color: PALETTE[1],
+                    pages: vec![Page::new(tr("First page"))],
+                    lock: None,
+                    locked_files: vec![],
+                }],
+            }];
             (self.nb, self.sec, self.pg) = (0, 0, 0);
             self.st.dirty = true;
             self.st.cache.derived_dirty = true;
         }
-        if close || modal.should_close() { None } else { Some((step, fresh)) }
+        if close || modal.should_close() {
+            None
+        } else {
+            Some((step, fresh))
+        }
     }
 
     pub(crate) fn news_window(&mut self, ctx: &egui::Context) -> bool {
         let mut close = false;
         let top = self.st.bars[0] + (ctx.content_rect().height() * 0.08).min(64.0);
-        let max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 160.0).clamp(120.0, 420.0);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
+        let max_h =
+            (ctx.content_rect().height() - top - self.st.bars[1] - 160.0).clamp(120.0, 420.0);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(20))
+            .corner_radius(18);
         let id = egui::Id::unique("news");
-        let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ctx, 460.0));
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION)).font(rich::serif(20.0)).color(ui.visuals().strong_text_color()));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+        let area =
+            egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
+        let modal = egui::Modal::new(id)
+            .area(area)
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(crate::fit_w(ctx, 460.0));
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION))
+                            .font(rich::serif(20.0))
+                            .color(ui.visuals().strong_text_color()),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(icons::CLOSE).size(15.0))
+                                    .frame_when_inactive(false),
+                            )
+                            .tip("Close (Esc)")
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                    });
                 });
-            });
-            ui.add_space(6.0);
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().min_scrolled_height(max_h).max_height(max_h).auto_shrink([false, false]).show(ui, |ui| {
-                if let Some((_, items)) = CHANGES.iter().find(|(v, _)| *v == VERSION) {
-                    for item in *items {
-                        ui.label(RichText::new(format!("•  {}", tr(item))).size(14.0));
-                        ui.add_space(4.0);
-                    }
+                ui.add_space(6.0);
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                ui.spacing_mut().scroll.bar_width = 5.0;
+                egui::ScrollArea::vertical()
+                    .min_scrolled_height(max_h)
+                    .max_height(max_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if let Some((_, items)) = CHANGES.iter().find(|(v, _)| *v == VERSION) {
+                            for item in *items {
+                                ui.label(RichText::new(format!("•  {}", tr(item))).size(14.0));
+                                ui.add_space(4.0);
+                            }
+                        }
+                    });
+                ui.add_space(8.0);
+                if ui.button(tr("Got it")).clicked() {
+                    close = true;
                 }
             });
-            ui.add_space(8.0);
-            if ui.button(tr("Got it")).clicked() { close = true; }
-        });
         !(close || modal.should_close())
     }
 
@@ -270,57 +328,101 @@ impl NotesApp {
             ("Keyboard", "Settings › Your data › Keyboard shortcuts lists them all."),
         ];
         let top = self.st.bars[0] + (ctx.content_rect().height() * 0.06).min(52.0);
-        let max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 185.0).clamp(120.0, 640.0);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(18);
+        let max_h =
+            (ctx.content_rect().height() - top - self.st.bars[1] - 185.0).clamp(120.0, 640.0);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(20))
+            .corner_radius(18);
         let id = egui::Id::unique("help");
-        let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
-        let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ctx, 560.0));
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("Help")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
-                });
-            });
-            ui.add_space(6.0);
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().min_scrolled_height(max_h).max_height(max_h).auto_shrink([false, false]).show(ui, |ui| {
-                for (title, body) in topics {
-                    ui.label(RichText::new(tr(title)).size(16.0).strong());
-                    let mut body = tr(body).to_string();
-                    if self.st.nav.touch_ui {
-                        if !body.contains(tr("Long-press")) {
-                            body = body.replace("Right-click", tr("Long-press")).replace("Rechtsklick", tr("Long-press")).replace("Clic droit", tr("Long-press"));
+        let area =
+            egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, top));
+        let modal = egui::Modal::new(id)
+            .area(area)
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(crate::fit_w(ctx, 560.0));
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr("Help"))
+                            .font(rich::serif(22.0))
+                            .color(ui.visuals().strong_text_color()),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(icons::CLOSE).size(15.0))
+                                    .frame_when_inactive(false),
+                            )
+                            .tip("Close (Esc)")
+                            .clicked()
+                        {
+                            close = true;
                         }
-                        body = body
-                            .replace("Click empty paper", tr("Tap empty paper"))
-                            .replace("Klicke auf leeres Papier", tr("Tap empty paper"))
-                            .replace("Cliquez sur une zone vide", tr("Tap empty paper"))
-                            .replace(" Ctrl+K jumps to any page.", "")
-                            .replace(" Strg+K springt zu jeder Seite.", "")
-                            .replace(" Ctrl+K ouvre n'importe quelle page.", "");
+                    });
+                });
+                ui.add_space(6.0);
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                ui.spacing_mut().scroll.bar_width = 5.0;
+                egui::ScrollArea::vertical()
+                    .min_scrolled_height(max_h)
+                    .max_height(max_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for (title, body) in topics {
+                            ui.label(RichText::new(tr(title)).size(16.0).strong());
+                            let mut body = tr(body).to_string();
+                            if self.st.nav.touch_ui {
+                                if !body.contains(tr("Long-press")) {
+                                    body = body
+                                        .replace("Right-click", tr("Long-press"))
+                                        .replace("Rechtsklick", tr("Long-press"))
+                                        .replace("Clic droit", tr("Long-press"));
+                                }
+                                body = body
+                                    .replace("Click empty paper", tr("Tap empty paper"))
+                                    .replace("Klicke auf leeres Papier", tr("Tap empty paper"))
+                                    .replace("Cliquez sur une zone vide", tr("Tap empty paper"))
+                                    .replace(" Ctrl+K jumps to any page.", "")
+                                    .replace(" Strg+K springt zu jeder Seite.", "")
+                                    .replace(" Ctrl+K ouvre n'importe quelle page.", "");
+                            }
+                            ui.label(body);
+                            ui.add_space(8.0);
+                        }
+                    });
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(tr("Show the welcome tour")).clicked() {
+                        self.st.modals.push(ActiveModal::Tour {
+                            step: 0,
+                            fresh: false,
+                        });
+                        close = true;
                     }
-                    ui.label(body);
-                    ui.add_space(8.0);
-                }
+                    if ui.button(tr("What's new")).clicked() {
+                        self.st.modals.push(ActiveModal::News);
+                    }
+                    if ui.button(ti(icons::MAIL, "Send feedback")).clicked() {
+                        let body = format!(
+                            "\n\n---\nLeaf Notes {VERSION} · {} {}",
+                            std::env::consts::OS,
+                            std::env::consts::ARCH
+                        );
+                        ctx.open_url(egui::OpenUrl::new_tab(format!(
+                            "{ISSUES}?body={}",
+                            enc(&body)
+                        )));
+                    }
+                });
+                ui.label(
+                    RichText::new(tf!(
+                        "Leaf Notes {v} · free software under the GPL-3.0",
+                        v = VERSION
+                    ))
+                    .size(11.5)
+                    .weak(),
+                );
             });
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(tr("Show the welcome tour")).clicked() {
-                    self.st.modals.push(ActiveModal::Tour { step: 0, fresh: false });
-                    close = true;
-                }
-                if ui.button(tr("What's new")).clicked() {
-                    self.st.modals.push(ActiveModal::News);
-                }
-                if ui.button(ti(icons::MAIL, "Send feedback")).clicked() {
-                    let body = format!("\n\n---\nLeaf Notes {VERSION} · {} {}", std::env::consts::OS, std::env::consts::ARCH);
-                    ctx.open_url(egui::OpenUrl::new_tab(format!("{ISSUES}?body={}", enc(&body))));
-                }
-            });
-            ui.label(RichText::new(tf!("Leaf Notes {v} · free software under the GPL-3.0", v = VERSION)).size(11.5).weak());
-        });
         !(close || modal.should_close())
     }
 }
@@ -333,7 +435,10 @@ fn write_crash_report(dir: &std::path::Path, info: &std::panic::PanicHookInfo<'_
         .map(|s| s.to_string())
         .or_else(|| info.payload().downcast_ref::<String>().cloned())
         .unwrap_or_default();
-    let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+    let at = info
+        .location()
+        .map(|l| format!("{}:{}", l.file(), l.line()))
+        .unwrap_or_default();
     let trace = std::backtrace::Backtrace::force_capture().to_string();
     let text = without_home(&format!(
         "Leaf Notes {VERSION} · {} {}\n\npanicked at {at}: {}\n\n{trace}",
@@ -341,7 +446,10 @@ fn write_crash_report(dir: &std::path::Path, info: &std::panic::PanicHookInfo<'_
         std::env::consts::ARCH,
         redact(&msg)
     ));
-    let _ = crate::storage::write_atomic(&dir.join(format!("crash-{}.txt", now_secs())), text.as_bytes());
+    let _ = crate::storage::write_atomic(
+        &dir.join(format!("crash-{}.txt", now_secs())),
+        text.as_bytes(),
+    );
 }
 
 /// Crash reports: if the app itself panics, a short report is kept; next start asks whether to send it.
@@ -368,7 +476,11 @@ pub(crate) fn crash_reports_in(dir: &std::path::Path) -> Vec<std::path::PathBuf>
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("crash-") && n.ends_with(".txt")))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("crash-") && n.ends_with(".txt"))
+        })
         .collect();
     v.sort();
     v.reverse();
@@ -381,10 +493,18 @@ pub(crate) fn crash_reports() -> Vec<std::path::PathBuf> {
 }
 
 impl NotesApp {
-    pub(crate) fn crash_window(&mut self, ctx: &egui::Context, _path: &std::path::Path, text: &str) -> bool {
+    pub(crate) fn crash_window(
+        &mut self,
+        ctx: &egui::Context,
+        _path: &std::path::Path,
+        text: &str,
+    ) -> bool {
         let (mut send, mut delete, mut later) = (false, false, false);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
+        let frame = egui::Frame::window(&ctx.global_style())
+            .inner_margin(egui::Margin::same(22))
+            .corner_radius(18);
+        let max_modal_h =
+            (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
         let modal = egui::Modal::new(egui::Id::unique("crash")).frame(frame).show(ctx, |ui| {
             ui.set_width(crate::fit_w(ui.ctx(), 520.0));
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
@@ -404,40 +524,78 @@ impl NotesApp {
                 });
             });
         });
-        if later || modal.should_close() { return false; }
+        if later || modal.should_close() {
+            return false;
+        }
         if send {
-            let body: String = format!("What were you doing when it happened?\n\n\n```\n{}\n```", report_part(text));
-            ctx.open_url(egui::OpenUrl::new_tab(format!("{ISSUES}?title={}&body={}", enc("Crash report"), enc(&body))));
+            let body: String = format!(
+                "What were you doing when it happened?\n\n\n```\n{}\n```",
+                report_part(text)
+            );
+            ctx.open_url(egui::OpenUrl::new_tab(format!(
+                "{ISSUES}?title={}&body={}",
+                enc("Crash report"),
+                enc(&body)
+            )));
         }
         if send || delete {
-            for p in crash_reports() { let _ = std::fs::remove_file(p); }
+            for p in crash_reports() {
+                let _ = std::fs::remove_file(p);
+            }
             return false;
         }
         true
     }
 }
 
-fn report_part(text: &str) -> String { text.chars().take(2000).collect() }
+fn report_part(text: &str) -> String {
+    text.chars().take(2000).collect()
+}
 
 fn redact(msg: &str) -> String {
     let mut out = String::new();
     let mut quote: Option<char> = None;
     for c in msg.lines().next().unwrap_or("").chars() {
         match quote {
-            Some(q) if c == q => { quote = None; out.push('…'); out.push(c); }
+            Some(q) if c == q => {
+                quote = None;
+                out.push('…');
+                out.push(c);
+            }
             Some(_) => {}
-            None => { out.push(c); if matches!(c, '`' | '"') { quote = Some(c); } }
+            None => {
+                out.push(c);
+                if matches!(c, '`' | '"') {
+                    quote = Some(c);
+                }
+            }
         }
     }
     out.chars().take(300).collect()
 }
 
 fn without_home(s: &str) -> String {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-    if home.len() > 1 { s.replace(&home, "~") } else { s.to_string() }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
+    if home.len() > 1 {
+        s.replace(&home, "~")
+    } else {
+        s.to_string()
+    }
 }
 
-fn enc(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
 
 #[cfg(test)]
 mod tests {
@@ -457,7 +615,9 @@ mod tests {
         assert_eq!(reports.len(), 1);
         let text = std::fs::read_to_string(&reports[0]).unwrap();
         assert!(text.contains("test crash") && text.contains(super::VERSION));
-        let r = super::redact("byte index 3 is not a char boundary of `my secret note`\nmore \"also secret\"");
+        let r = super::redact(
+            "byte index 3 is not a char boundary of `my secret note`\nmore \"also secret\"",
+        );
         assert!(!r.contains("secret") && r.contains("byte index 3"), "{r}");
         let _ = std::fs::remove_dir_all(dir);
     }

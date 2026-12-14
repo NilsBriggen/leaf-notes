@@ -18,15 +18,25 @@ pub(crate) fn deck_view(
         Some(s) if s.due <= now => ("due".to_string(), Color32::from_rgb(214, 120, 40)),
         Some(s) => {
             let d = (s.due - now).div_ceil(86_400);
-            (if d <= 1 { "next tomorrow".into() } else { tf!("next in {d} days", d = d) }, weak)
+            (
+                if d <= 1 {
+                    "next tomorrow".into()
+                } else {
+                    tf!("next in {d} days", d = d)
+                },
+                weak,
+            )
         }
     };
     let ready = page.deck().len();
-    let (due, new) = page.cards.iter().fold((0, 0), |(d, n), c| match status(c).0.as_str() {
-        "due" => (d + 1, n),
-        "new" if !c.front.trim().is_empty() && !c.back.trim().is_empty() => (d, n + 1),
-        _ => (d, n),
-    });
+    let (due, new) = page
+        .cards
+        .iter()
+        .fold((0, 0), |(d, n), c| match status(c).0.as_str() {
+            "due" => (d + 1, n),
+            "new" if !c.front.trim().is_empty() && !c.back.trim().is_empty() => (d, n + 1),
+            _ => (d, n),
+        });
     let mut study_now = false;
     let stack = ui.available_width() < 520.0;
     let chip = |ui: &mut egui::Ui, t: String, c: Color32| {
@@ -41,21 +51,46 @@ pub(crate) fn deck_view(
         let b = ui.add_enabled(
             ready > 0,
             egui::Button::new(
-                RichText::new(tfi!(icons::PLAY, "Study{x}", x = if due + new > 0 { format!(" ({})", due + new) } else { String::new() }))
-                    .size(15.0)
-                    .color(Color32::WHITE),
+                RichText::new(tfi!(
+                    icons::PLAY,
+                    "Study{x}",
+                    x = if due + new > 0 {
+                        format!(" ({})", due + new)
+                    } else {
+                        String::new()
+                    }
+                ))
+                .size(15.0)
+                .color(Color32::WHITE),
             )
             .fill(accent_base())
             .corner_radius(18)
             .min_size(Vec2::new(min_w, 36.0)),
         );
-        b.tip("Go through the cards; due and new ones come first").clicked()
+        b.tip("Go through the cards; due and new ones come first")
+            .clicked()
     };
     if stack {
         ui.horizontal_wrapped(|ui| {
-            chip(ui, if page.cards.len() == 1 { ti(icons::CARDS, "1 card").to_string() } else { tfi!(icons::CARDS, "{cards_n} cards", cards_n = page.cards.len()) }, ui.visuals().text_color());
-            if due > 0 { chip(ui, tf!("{due} due", due = due), Color32::from_rgb(214, 120, 40)); }
-            if new > 0 { chip(ui, tf!("{new} new", new = new), acc); }
+            chip(
+                ui,
+                if page.cards.len() == 1 {
+                    ti(icons::CARDS, "1 card").to_string()
+                } else {
+                    tfi!(icons::CARDS, "{cards_n} cards", cards_n = page.cards.len())
+                },
+                ui.visuals().text_color(),
+            );
+            if due > 0 {
+                chip(
+                    ui,
+                    tf!("{due} due", due = due),
+                    Color32::from_rgb(214, 120, 40),
+                );
+            }
+            if new > 0 {
+                chip(ui, tf!("{new} new", new = new), acc);
+            }
         });
         ui.add_space(4.0);
         if study_btn(ui, true) {
@@ -63,9 +98,25 @@ pub(crate) fn deck_view(
         }
     } else {
         ui.horizontal(|ui| {
-            chip(ui, if page.cards.len() == 1 { ti(icons::CARDS, "1 card").to_string() } else { tfi!(icons::CARDS, "{cards_n} cards", cards_n = page.cards.len()) }, ui.visuals().text_color());
-            if due > 0 { chip(ui, tf!("{due} due", due = due), Color32::from_rgb(214, 120, 40)); }
-            if new > 0 { chip(ui, tf!("{new} new", new = new), acc); }
+            chip(
+                ui,
+                if page.cards.len() == 1 {
+                    ti(icons::CARDS, "1 card").to_string()
+                } else {
+                    tfi!(icons::CARDS, "{cards_n} cards", cards_n = page.cards.len())
+                },
+                ui.visuals().text_color(),
+            );
+            if due > 0 {
+                chip(
+                    ui,
+                    tf!("{due} due", due = due),
+                    Color32::from_rgb(214, 120, 40),
+                );
+            }
+            if new > 0 {
+                chip(ui, tf!("{new} new", new = new), acc);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(12.0);
                 if study_btn(ui, false) {

@@ -55,7 +55,9 @@ impl AiSettings {
         let u = self.base_url.trim();
         u.strip_prefix("http://")
             .or_else(|| u.strip_prefix("https://"))
-            .is_some_and(|r| crate::sync::is_loopback_host(r) || crate::sync::is_private_lan_host(r))
+            .is_some_and(|r| {
+                crate::sync::is_loopback_host(r) || crate::sync::is_private_lan_host(r)
+            })
     }
 }
 
@@ -90,7 +92,10 @@ fn anthropic_messages_url(base: &str) -> String {
 /// insert `/v1`; otherwise append `suffix` directly (preserving `/openai/v1`, `/api/v1`, etc.).
 fn openai_endpoint_url(base: &str, suffix: &str) -> String {
     let b = base.trim().trim_end_matches('/');
-    let rest = b.strip_prefix("https://").or_else(|| b.strip_prefix("http://")).unwrap_or(b);
+    let rest = b
+        .strip_prefix("https://")
+        .or_else(|| b.strip_prefix("http://"))
+        .unwrap_or(b);
     if !rest.contains('/') {
         format!("{b}/v1{suffix}")
     } else {
@@ -117,8 +122,15 @@ fn status_error(status: u16, model: &str, body_text: &str) -> AiError {
         429 => crate::tr("The AI service says there were too many requests, or the account has no credit left. Try again later.").to_string(),
         _ => crate::tf!("The AI service answered with an error ({status}).", status = status),
     };
-    let message = if msg.is_empty() { hint } else { format!("{hint} ({msg})") };
-    AiError { status: Some(status), message }
+    let message = if msg.is_empty() {
+        hint
+    } else {
+        format!("{hint} ({msg})")
+    };
+    AiError {
+        status: Some(status),
+        message,
+    }
 }
 
 fn build_messages_body(
@@ -216,14 +228,21 @@ fn attach_auth<T>(mut req: ureq::RequestBuilder<T>, s: &AiSettings) -> ureq::Req
 fn parse_complete_json(provider: Provider, v: &Value) -> Result<String, AiError> {
     let (text, cut) = match provider {
         Provider::Anthropic => (
-            v["content"]
-                .as_array()
-                .map(|a| a.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("")),
+            v["content"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|c| c["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("")
+            }),
             v["stop_reason"] == "max_tokens",
         ),
         Provider::OpenAiCompatible => (
-            v.pointer("/choices/0/message/content").and_then(Value::as_str).map(String::from),
-            v.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length"),
+            v.pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+                .map(String::from),
+            v.pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str)
+                == Some("length"),
         ),
     };
     let text = text.filter(|t| !t.is_empty()).ok_or_else(|| AiError {
@@ -231,7 +250,10 @@ fn parse_complete_json(provider: Provider, v: &Value) -> Result<String, AiError>
         message: crate::tr("The AI returned no text.").to_string(),
     })?;
     Ok(if cut {
-        format!("{text}\n\n_{}_", crate::tr("(The answer was cut off here. Ask it to continue.)"))
+        format!(
+            "{text}\n\n_{}_",
+            crate::tr("(The answer was cut off here. Ask it to continue.)")
+        )
     } else {
         text
     })
@@ -248,10 +270,16 @@ pub fn stream_chat(
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, AiError> {
     if cancel.load(Ordering::Relaxed) {
-        return Err(AiError { status: None, message: crate::tr("Stopped.").to_string() });
+        return Err(AiError {
+            status: None,
+            message: crate::tr("Stopped.").to_string(),
+        });
     }
     if let Err(e) = crate::sync::validate_http_url(&s.base_url, s.allow_lan_http) {
-        return Err(AiError { status: None, message: e });
+        return Err(AiError {
+            status: None,
+            message: e,
+        });
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -262,7 +290,10 @@ pub fn stream_chat(
         .into();
     let (url, body) = build_messages_body(s, system, turns, png, true);
     let req = attach_auth(
-        agent.post(&url).header("content-type", "application/json").header("accept", "text/event-stream, application/json"),
+        agent
+            .post(&url)
+            .header("content-type", "application/json")
+            .header("accept", "text/event-stream, application/json"),
         s,
     );
     let mut resp = req.send_json(&body).map_err(|e| AiError {
@@ -287,7 +318,11 @@ pub fn stream_chat(
     if !ct.contains("text/event-stream") {
         let v: Value = resp.body_mut().read_json().map_err(|e| AiError {
             status: Some(status),
-            message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = e),
+            message: crate::tf!(
+                "The AI service sent an answer that couldn't be read ({status}: {e}).",
+                status = status,
+                e = e
+            ),
         })?;
         let text = parse_complete_json(s.provider, &v)?;
         on_delta(&text);
@@ -300,7 +335,10 @@ pub fn stream_chat(
     let mut cut = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err(AiError { status: None, message: crate::tr("Stopped.").to_string() });
+            return Err(AiError {
+                status: None,
+                message: crate::tr("Stopped.").to_string(),
+            });
         }
         line.clear();
         let n = reader.read_line(&mut line).map_err(|e| AiError {
@@ -314,11 +352,15 @@ pub fn stream_chat(
         if trimmed.is_empty() || trimmed.starts_with(':') {
             continue;
         }
-        let Some(data) = trimmed.strip_prefix("data:").map(str::trim) else { continue };
+        let Some(data) = trimmed.strip_prefix("data:").map(str::trim) else {
+            continue;
+        };
         if data == "[DONE]" {
             break;
         }
-        let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            continue;
+        };
         match s.provider {
             Provider::Anthropic => match v["type"].as_str().unwrap_or("") {
                 "content_block_delta" => {
@@ -330,38 +372,60 @@ pub fn stream_chat(
                     }
                 }
                 "message_delta" => {
-                    if v.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("max_tokens") {
+                    if v.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("max_tokens")
+                    {
                         cut = true;
                     }
                 }
                 "message_stop" => break,
                 "error" => {
-                    let msg = v.pointer("/error/message").and_then(Value::as_str).unwrap_or("stream error");
-                    return Err(AiError { status: None, message: msg.to_string() });
+                    let msg = v
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("stream error");
+                    return Err(AiError {
+                        status: None,
+                        message: msg.to_string(),
+                    });
                 }
                 _ => {}
             },
             Provider::OpenAiCompatible => {
                 if let Some(err) = v.pointer("/error/message").and_then(Value::as_str) {
-                    return Err(AiError { status: None, message: err.to_string() });
+                    return Err(AiError {
+                        status: None,
+                        message: err.to_string(),
+                    });
                 }
-                if let Some(t) = v.pointer("/choices/0/delta/content").and_then(Value::as_str) {
+                if let Some(t) = v
+                    .pointer("/choices/0/delta/content")
+                    .and_then(Value::as_str)
+                {
                     if !t.is_empty() {
                         full.push_str(t);
                         on_delta(t);
                     }
                 }
-                if v.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length") {
+                if v.pointer("/choices/0/finish_reason")
+                    .and_then(Value::as_str)
+                    == Some("length")
+                {
                     cut = true;
                 }
             }
         }
     }
     if full.is_empty() {
-        return Err(AiError { status: None, message: crate::tr("The AI returned no text.").to_string() });
+        return Err(AiError {
+            status: None,
+            message: crate::tr("The AI returned no text.").to_string(),
+        });
     }
     if cut {
-        let note = format!("\n\n_{}_", crate::tr("(The answer was cut off here. Ask it to continue.)"));
+        let note = format!(
+            "\n\n_{}_",
+            crate::tr("(The answer was cut off here. Ask it to continue.)")
+        );
         on_delta(&note);
         full.push_str(&note);
     }
@@ -369,12 +433,24 @@ pub fn stream_chat(
 }
 
 /// Send one user turn (optional PNG image) and return the reply text (non-streaming).
-pub fn ask(s: &AiSettings, system: &str, prompt: &str, png: Option<&[u8]>, cancel: &AtomicBool) -> Result<String, AiError> {
+pub fn ask(
+    s: &AiSettings,
+    system: &str,
+    prompt: &str,
+    png: Option<&[u8]>,
+    cancel: &AtomicBool,
+) -> Result<String, AiError> {
     if cancel.load(Ordering::Relaxed) {
-        return Err(AiError { status: None, message: crate::tr("Stopped.").to_string() });
+        return Err(AiError {
+            status: None,
+            message: crate::tr("Stopped.").to_string(),
+        });
     }
     if let Err(e) = crate::sync::validate_http_url(&s.base_url, s.allow_lan_http) {
-        return Err(AiError { status: None, message: e });
+        return Err(AiError {
+            status: None,
+            message: e,
+        });
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -383,7 +459,10 @@ pub fn ask(s: &AiSettings, system: &str, prompt: &str, png: Option<&[u8]>, cance
         .into();
     let turns = [(false, prompt.to_string())];
     let (url, body) = build_messages_body(s, system, &turns, png, false);
-    let req = attach_auth(agent.post(&url).header("content-type", "application/json"), s);
+    let req = attach_auth(
+        agent.post(&url).header("content-type", "application/json"),
+        s,
+    );
     let mut resp = req.send_json(&body).map_err(|e| AiError {
         status: None,
         message: crate::tf!(
@@ -399,7 +478,11 @@ pub fn ask(s: &AiSettings, system: &str, prompt: &str, png: Option<&[u8]>, cance
     }
     let v: Value = resp.body_mut().read_json().map_err(|e| AiError {
         status: Some(status),
-        message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = e),
+        message: crate::tf!(
+            "The AI service sent an answer that couldn't be read ({status}: {e}).",
+            status = status,
+            e = e
+        ),
     })?;
     parse_complete_json(s.provider, &v)
 }
@@ -451,7 +534,9 @@ pub fn transcribe(
         let field = |name: &str, value: &str| {
             format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
         };
-        let mut body = (field("model", s.transcribe_model.trim()) + &field("response_format", "verbose_json")).into_bytes();
+        let mut body = (field("model", s.transcribe_model.trim())
+            + &field("response_format", "verbose_json"))
+            .into_bytes();
         body.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\n").bytes());
         body.extend(crate::audio::wav_bytes(part, rate));
         body.extend(format!("\r\n--{boundary}--\r\n").bytes());
@@ -460,12 +545,20 @@ pub fn transcribe(
                 return Err(e);
             }
             let mut out = out;
-            out.push((offset, crate::tf!("[The transcript stops here, at {m} min: {e}]", m = format!("{:.0}", offset / 60.0), e = e)));
+            out.push((
+                offset,
+                crate::tf!(
+                    "[The transcript stops here, at {m} min: {e}]",
+                    m = format!("{:.0}", offset / 60.0),
+                    e = e
+                ),
+            ));
             Ok(out)
         };
-        let mut req = agent
-            .post(&url)
-            .header("content-type", format!("multipart/form-data; boundary={boundary}"));
+        let mut req = agent.post(&url).header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        );
         let key = s.api_key.trim();
         if !key.is_empty() {
             req = req.header("authorization", format!("Bearer {key}"));
@@ -479,7 +572,11 @@ pub fn transcribe(
             let raw = resp.body_mut().read_to_string().unwrap_or_default();
             let msg = serde_json::from_str::<Value>(&raw)
                 .ok()
-                .and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(String::from))
+                .and_then(|v| {
+                    v.pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .map(String::from)
+                })
                 .unwrap_or_else(|| "transcription failed".into());
             return stop(format!("{status}: {msg}"), out);
         }
@@ -537,15 +634,40 @@ mod tests {
 
     #[test]
     fn normalizes_base_urls_and_enforces_http_policy() {
-        assert_eq!(anthropic_messages_url("https://api.anthropic.com"), "https://api.anthropic.com/v1/messages");
-        assert_eq!(anthropic_messages_url("https://api.anthropic.com/v1/"), "https://api.anthropic.com/v1/messages");
-        assert_eq!(openai_endpoint_url("http://localhost:11434", "/chat/completions"), "http://localhost:11434/v1/chat/completions");
-        assert_eq!(openai_endpoint_url("http://localhost:11434/v1", "/chat/completions"), "http://localhost:11434/v1/chat/completions");
-        assert_eq!(openai_endpoint_url("https://api.groq.com/openai/v1/", "/chat/completions"), "https://api.groq.com/openai/v1/chat/completions");
+        assert_eq!(
+            anthropic_messages_url("https://api.anthropic.com"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            anthropic_messages_url("https://api.anthropic.com/v1/"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            openai_endpoint_url("http://localhost:11434", "/chat/completions"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint_url("http://localhost:11434/v1", "/chat/completions"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint_url("https://api.groq.com/openai/v1/", "/chat/completions"),
+            "https://api.groq.com/openai/v1/chat/completions"
+        );
         // Public http:// rejected; private LAN requires opt-in
-        let pub_http = AiSettings { provider: Provider::OpenAiCompatible, base_url: "http://api.openai.com/v1".into(), api_key: "k".into(), model: "m".into(), ..Default::default() };
+        let pub_http = AiSettings {
+            provider: Provider::OpenAiCompatible,
+            base_url: "http://api.openai.com/v1".into(),
+            api_key: "k".into(),
+            model: "m".into(),
+            ..Default::default()
+        };
         assert!(ask(&pub_http, "", "hi", None, &AtomicBool::new(false)).is_err());
-        let lan_http = AiSettings { base_url: "http://192.168.1.50:11434/v1".into(), allow_lan_http: false, ..pub_http };
+        let lan_http = AiSettings {
+            base_url: "http://192.168.1.50:11434/v1".into(),
+            allow_lan_http: false,
+            ..pub_http
+        };
         assert!(ask(&lan_http, "", "hi", None, &AtomicBool::new(false)).is_err());
     }
 
@@ -559,7 +681,11 @@ mod tests {
             if let Some(h) = text.find("\r\n\r\n") {
                 let len: usize = text[..h]
                     .lines()
-                    .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse().unwrap_or(0))
+                    })
                     .unwrap_or(0);
                 if req.len() >= h + 4 + len {
                     break;
@@ -609,12 +735,23 @@ mod tests {
             ..Default::default()
         };
         let mut chunks = vec![];
-        let full = stream_chat(&s, "sys", &[(false, "hi".into())], None, &AtomicBool::new(false), |d| chunks.push(d.to_string())).unwrap();
+        let full = stream_chat(
+            &s,
+            "sys",
+            &[(false, "hi".into())],
+            None,
+            &AtomicBool::new(false),
+            |d| chunks.push(d.to_string()),
+        )
+        .unwrap();
         let req = server.join().unwrap();
         assert_eq!(full, "Hello world");
         assert_eq!(chunks, vec!["Hello ", "world"]);
         assert!(req.starts_with("POST /v1/chat/completions"), "{req}");
-        assert!(!req.to_ascii_lowercase().contains("authorization:"), "empty key must omit Authorization header");
+        assert!(
+            !req.to_ascii_lowercase().contains("authorization:"),
+            "empty key must omit Authorization header"
+        );
 
         // Anthropic SSE mock
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -638,7 +775,15 @@ mod tests {
             ..Default::default()
         };
         let mut chunks2 = vec![];
-        let full2 = stream_chat(&s2, "sys", &[(false, "hi".into())], None, &AtomicBool::new(false), |d| chunks2.push(d.to_string())).unwrap();
+        let full2 = stream_chat(
+            &s2,
+            "sys",
+            &[(false, "hi".into())],
+            None,
+            &AtomicBool::new(false),
+            |d| chunks2.push(d.to_string()),
+        )
+        .unwrap();
         server.join().unwrap();
         assert_eq!(full2, "Hi Claude");
         assert_eq!(chunks2, vec!["Hi ", "Claude"]);
@@ -692,7 +837,11 @@ mod transcribe_tests {
                     if let Some(h) = text.find("\r\n\r\n") {
                         let len: usize = text[..h]
                             .lines()
-                            .find_map(|l| l.to_lowercase().strip_prefix("content-length: ").map(|v| v.trim().parse().unwrap()))
+                            .find_map(|l| {
+                                l.to_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse().unwrap())
+                            })
                             .unwrap_or(0);
                         if req.len() >= h + 4 + len {
                             break;
@@ -719,14 +868,40 @@ mod transcribe_tests {
         let rate = 100;
         let samples = vec![0i16; 60_000 + 10];
         let mut progress = vec![];
-        let got = transcribe(&s, &samples, rate, &AtomicBool::new(false), |d, t| progress.push((d, t))).unwrap();
+        let got = transcribe(&s, &samples, rate, &AtomicBool::new(false), |d, t| {
+            progress.push((d, t))
+        })
+        .unwrap();
         let reqs = server.join().unwrap();
-        assert!(reqs[0].starts_with("POST /v1/audio/transcriptions") && reqs[0].contains("whisper-1") && reqs[0].contains("verbose_json") && reqs[0].contains("RIFF"));
+        assert!(
+            reqs[0].starts_with("POST /v1/audio/transcriptions")
+                && reqs[0].contains("whisper-1")
+                && reqs[0].contains("verbose_json")
+                && reqs[0].contains("RIFF")
+        );
         assert_eq!(got.len(), 4);
-        assert_eq!((got[0].0, got[2].0), (1.5, 601.5), "the second piece starts ten minutes in");
-        assert_eq!(paragraphs(&got).len(), 2, "pieces within half a minute join into one paragraph");
+        assert_eq!(
+            (got[0].0, got[2].0),
+            (1.5, 601.5),
+            "the second piece starts ten minutes in"
+        );
+        assert_eq!(
+            paragraphs(&got).len(),
+            2,
+            "pieces within half a minute join into one paragraph"
+        );
         assert_eq!(progress.last(), Some(&(2, 2)));
-        let anthropic = AiSettings { provider: Provider::Anthropic, ..s };
-        assert!(transcribe(&anthropic, &samples, rate, &AtomicBool::new(false), |_, _| {}).is_err());
+        let anthropic = AiSettings {
+            provider: Provider::Anthropic,
+            ..s
+        };
+        assert!(transcribe(
+            &anthropic,
+            &samples,
+            rate,
+            &AtomicBool::new(false),
+            |_, _| {}
+        )
+        .is_err());
     }
 }

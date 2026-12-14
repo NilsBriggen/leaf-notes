@@ -10,9 +10,7 @@ pub(crate) mod taper;
 pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
-pub(crate) use ink::{
-    ink_input, paint_stroke, selection_bounds, selection_handles, trail,
-};
+pub(crate) use ink::{ink_input, paint_stroke, selection_bounds, selection_handles, trail};
 pub(crate) use popup::Popup;
 
 use crate::chrome::format_date;
@@ -454,14 +452,24 @@ pub(crate) fn page_view(
 fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let mut extent = Vec2::new(900.0, 700.0);
     for b in &page.blocks {
-        extent = extent.max(Vec2::new(b.pos[0] + b.width, b.pos[1] + st.canvas.heights.get(&b.id).copied().unwrap_or(40.0)) + Vec2::splat(320.0));
+        extent = extent.max(
+            Vec2::new(
+                b.pos[0] + b.width,
+                b.pos[1] + st.canvas.heights.get(&b.id).copied().unwrap_or(40.0),
+            ) + Vec2::splat(320.0),
+        );
     }
     for s in &page.strokes {
         for p in &s.points {
             extent = extent.max(Vec2::new(p[0], p[1]) + Vec2::splat(320.0));
         }
     }
-    let view = st.canvas.views.get(&page.id).copied().unwrap_or(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 900.0)));
+    let view = st
+        .canvas
+        .views
+        .get(&page.id)
+        .copied()
+        .unwrap_or(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 900.0)));
     let size = extent.max(view.max.to_vec2() + Vec2::splat(200.0));
     let (rect, bg) = ui.allocate_exact_size(size, Sense::click());
     let o = rect.min;
@@ -469,14 +477,22 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let hc = crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed);
     let clip = ui.clip_rect();
     let line = if hc {
-        if dark { Color32::from_gray(115) } else { Color32::from_gray(140) }
+        if dark {
+            Color32::from_gray(115)
+        } else {
+            Color32::from_gray(140)
+        }
     } else if dark {
         Color32::from_gray(52)
     } else {
         Color32::from_rgb(220, 232, 240)
     };
     let margin_col = if hc {
-        if dark { Color32::from_rgb(220, 120, 120) } else { Color32::from_rgb(175, 45, 45) }
+        if dark {
+            Color32::from_rgb(220, 120, 120)
+        } else {
+            Color32::from_rgb(175, 45, 45)
+        }
     } else if dark {
         Color32::from_rgb(90, 50, 50)
     } else {
@@ -488,20 +504,24 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             let y0 = o.y + 36.0 + ((clip.top() - (o.y + 36.0)).max(0.0) / 28.0).floor() * 28.0;
             let mut y = y0;
             while y < rect.bottom().min(clip.bottom() + 28.0) {
-                ui.painter().hline(rect.x_range(), y, EStroke::new(1.0, line));
+                ui.painter()
+                    .hline(rect.x_range(), y, EStroke::new(1.0, line));
                 y += 28.0;
             }
-            ui.painter().vline(o.x + 14.0, rect.y_range(), EStroke::new(1.0, margin_col));
+            ui.painter()
+                .vline(o.x + 14.0, rect.y_range(), EStroke::new(1.0, margin_col));
         }
         Paper::Grid => {
             let mut y = o.y + ((clip.top() - o.y).max(0.0) / 24.0).floor() * 24.0;
             while y < rect.bottom().min(clip.bottom() + 24.0) {
-                ui.painter().hline(rect.x_range(), y, EStroke::new(1.0, line));
+                ui.painter()
+                    .hline(rect.x_range(), y, EStroke::new(1.0, line));
                 y += 24.0;
             }
             let mut x = o.x + ((clip.left() - o.x).max(0.0) / 24.0).floor() * 24.0;
             while x < rect.right().min(clip.right() + 24.0) {
-                ui.painter().vline(x, rect.y_range(), EStroke::new(1.0, line));
+                ui.painter()
+                    .vline(x, rect.y_range(), EStroke::new(1.0, line));
                 x += 24.0;
             }
         }
@@ -509,14 +529,20 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             let y0 = o.y + 36.0 + ((clip.top() - (o.y + 36.0)).max(0.0) / 28.0).floor() * 28.0;
             let mut y = y0;
             while y < rect.bottom().min(clip.bottom() + 28.0) {
-                ui.painter().hline(rect.x_range(), y, EStroke::new(1.0, line));
+                ui.painter()
+                    .hline(rect.x_range(), y, EStroke::new(1.0, line));
                 y += 28.0;
             }
-            ui.painter().vline(o.x + 210.0, rect.y_range(), EStroke::new(1.5, margin_col));
+            ui.painter()
+                .vline(o.x + 210.0, rect.y_range(), EStroke::new(1.5, margin_col));
         }
         Paper::Music => {
             let staff = if hc {
-                if dark { Color32::from_gray(145) } else { Color32::from_gray(100) }
+                if dark {
+                    Color32::from_gray(145)
+                } else {
+                    Color32::from_gray(100)
+                }
             } else if dark {
                 Color32::from_gray(78)
             } else {
@@ -526,7 +552,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             while y < rect.bottom() {
                 if y > clip.top() - 100.0 && y < clip.bottom() + 100.0 {
                     for k in 0..5 {
-                        ui.painter().hline(rect.x_range(), y + k as f32 * 9.0, EStroke::new(1.0, staff));
+                        ui.painter().hline(
+                            rect.x_range(),
+                            y + k as f32 * 9.0,
+                            EStroke::new(1.0, staff),
+                        );
                     }
                 }
                 y += 100.0;
@@ -536,9 +566,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             let mut y = o.y + 12.0;
             while y < rect.bottom() {
                 if y > clip.top() - 24.0 && y < clip.bottom() + 24.0 {
-                    let mut x = o.x + 12.0 + ((clip.left() - o.x - 36.0).max(0.0) / 24.0).floor() * 24.0;
+                    let mut x =
+                        o.x + 12.0 + ((clip.left() - o.x - 36.0).max(0.0) / 24.0).floor() * 24.0;
                     while x < rect.right().min(clip.right() + 24.0) {
-                        ui.painter().circle_filled(Pos2::new(x, y), 1.3, line.gamma_multiply(1.6));
+                        ui.painter()
+                            .circle_filled(Pos2::new(x, y), 1.3, line.gamma_multiply(1.6));
                         x += 24.0;
                     }
                 }
@@ -546,16 +578,38 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             }
         }
     }
-    let auto_pen = st.canvas.tool == Tool::Type && !st.p.draw_finger && (st.p.pen_detect || st.canvas.input == Input::Pen);
-    let to_page = ui.ctx().layer_transform_from_global(ui.layer_id()).unwrap_or_default();
-    let pressed_at = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.button_pressed(egui::PointerButton::Primary))).map(|q| to_page * q);
-    if auto_pen && st.canvas.input == Input::Pen && !egui::Popup::is_any_open(ui.ctx()) && pressed_at.is_some_and(|p| ui.clip_rect().contains(p) && rect.contains(p)) {
+    let auto_pen = st.canvas.tool == Tool::Type
+        && !st.p.draw_finger
+        && (st.p.pen_detect || st.canvas.input == Input::Pen);
+    let to_page = ui
+        .ctx()
+        .layer_transform_from_global(ui.layer_id())
+        .unwrap_or_default();
+    let pressed_at = ui
+        .input(|i| {
+            i.pointer
+                .press_origin()
+                .filter(|_| i.pointer.button_pressed(egui::PointerButton::Primary))
+        })
+        .map(|q| to_page * q);
+    if auto_pen
+        && st.canvas.input == Input::Pen
+        && !egui::Popup::is_any_open(ui.ctx())
+        && pressed_at.is_some_and(|p| ui.clip_rect().contains(p) && rect.contains(p))
+    {
         st.canvas.tool = Tool::Pen;
         st.canvas.editing = None;
-        st.say(ti(icons::PENCIL, "Picked up your pen. Choose Type in the toolbar to type again."));
+        st.say(ti(
+            icons::PENCIL,
+            "Picked up your pen. Choose Type in the toolbar to type again.",
+        ));
     }
-    let makes_ink = matches!(st.canvas.tool, Tool::Pen | Tool::Highlighter | Tool::Shape(_));
-    let allowed = crate::stylus::role(st.canvas.input, st.p.draw_finger, st.p.draw_mouse) == crate::stylus::Role::Ink;
+    let makes_ink = matches!(
+        st.canvas.tool,
+        Tool::Pen | Tool::Highlighter | Tool::Shape(_)
+    );
+    let allowed = crate::stylus::role(st.canvas.input, st.p.draw_finger, st.p.draw_mouse)
+        == crate::stylus::Role::Ink;
     st.canvas.ink_pass = (makes_ink && !allowed) || st.canvas.tool == Tool::Type && auto_pen;
     // Clear active text focus when a drawing tool is armed so Attempt 1 over any block draws immediately.
     if st.canvas.tool != Tool::Type && !st.canvas.ink_pass {
@@ -565,7 +619,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     if st.canvas.tool != Tool::Lasso && !st.canvas.selected.is_empty() {
         st.clear_selection();
     }
-    let paper_click = if st.canvas.ink_pass { ink_input(ui, rect, page, st) } else { None };
+    let paper_click = if st.canvas.ink_pass {
+        ink_input(ui, rect, page, st)
+    } else {
+        None
+    };
     let clicked = bg.clicked() || paper_click.is_some();
     let click_pos = paper_click.or_else(|| bg.interact_pointer_pos());
     let typing = st.canvas.tool == Tool::Type || st.canvas.ink_pass;
@@ -574,7 +632,14 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         .flatten()
         .and_then(|p| {
             let q = p - o.to_vec2();
-            page.strokes.iter().find(|s| s.points.iter().any(|v| (v[0] - q.x).hypot(v[1] - q.y) < 12.0)).map(|s| s.t)
+            page.strokes
+                .iter()
+                .find(|s| {
+                    s.points
+                        .iter()
+                        .any(|v| (v[0] - q.x).hypot(v[1] - q.y) < 12.0)
+                })
+                .map(|s| s.t)
         });
     if let Some(t) = heard {
         jump_to(page, st, t);
@@ -586,9 +651,15 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                 .rev()
                 .find(|b| {
                     matches!(b.kind, Kind::Text { .. })
-                        && Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, st.canvas.heights.get(&b.id).copied().unwrap_or(30.0)))
-                            .expand2(Vec2::new(8.0, 18.0))
-                            .contains(q)
+                        && Rect::from_min_size(
+                            Pos2::new(b.pos[0], b.pos[1]),
+                            Vec2::new(
+                                b.width,
+                                st.canvas.heights.get(&b.id).copied().unwrap_or(30.0),
+                            ),
+                        )
+                        .expand2(Vec2::new(8.0, 18.0))
+                        .contains(q)
                 })
                 .map(|b| b.id)
         });
@@ -600,8 +671,18 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             if matches!(page.paper, Paper::Ruled | Paper::Cornell) {
                 y = ((y - 8.0) / 28.0).round().max(0.0) * 28.0 + 8.0;
             }
-            let w = st.canvas.views.get(&page.id).map_or(st.p.note_width, |v| st.p.note_width.min(v.right() - x - 12.0).max(160.0));
-            let b = block(x, y, w, Kind::Text { text: String::new(), heading: 0 });
+            let w = st.canvas.views.get(&page.id).map_or(st.p.note_width, |v| {
+                st.p.note_width.min(v.right() - x - 12.0).max(160.0)
+            });
+            let b = block(
+                x,
+                y,
+                w,
+                Kind::Text {
+                    text: String::new(),
+                    heading: 0,
+                },
+            );
             st.nav.focus_id = Some(egui::Id::unique(("ed", b.id)));
             st.canvas.editing = Some(b.id);
             page.blocks.push(b);
@@ -613,8 +694,14 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         } else {
             "Click anywhere to type, or pick the pen to write. Type / for tables, maths and more."
         });
-        let g = ui.painter().layout(hint.to_string(), FontId::proportional(14.0), ui.visuals().weak_text_color(), (ui.clip_rect().right() - o.x - 56.0).max(160.0));
-        ui.painter().galley(o + Vec2::new(28.0, 24.0), g, ui.visuals().weak_text_color());
+        let g = ui.painter().layout(
+            hint.to_string(),
+            FontId::proportional(14.0),
+            ui.visuals().weak_text_color(),
+            (ui.clip_rect().right() - o.x - 56.0).max(160.0),
+        );
+        ui.painter()
+            .galley(o + Vec2::new(28.0, 24.0), g, ui.visuals().weak_text_color());
     }
     let later = playback_moment(page, st);
     let mut remove = None;
@@ -634,7 +721,10 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         .iter()
         .map(|b| {
             let h = st.canvas.heights.get(&b.id).copied().unwrap_or(40.0);
-            (b.id, Rect::from_min_size(o + Vec2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, h)))
+            (
+                b.id,
+                Rect::from_min_size(o + Vec2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, h)),
+            )
         })
         .collect();
     for pictures in [true, false] {
@@ -650,7 +740,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                 }
             }
         }
-        for b in page.blocks.iter_mut().filter(|b| matches!(b.kind, Kind::Image { .. }) == pictures) {
+        for b in page
+            .blocks
+            .iter_mut()
+            .filter(|b| matches!(b.kind, Kind::Image { .. }) == pictures)
+        {
             match block_ui(ui, b, st, o, &siblings) {
                 BlockAction::Delete => remove = Some(b.id),
                 BlockAction::Duplicate => dup = Some(b.id),
@@ -661,7 +755,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                         Kind::Math { src } => format!("${src}$"),
                         k => k.summary(),
                     };
-                    let (f, back) = text.split_once("::").map_or((text.trim().to_string(), String::new()), |(f, b)| (f.trim().to_string(), b.trim().to_string()));
+                    let (f, back) = text
+                        .split_once("::")
+                        .map_or((text.trim().to_string(), String::new()), |(f, b)| {
+                            (f.trim().to_string(), b.trim().to_string())
+                        });
                     st.canvas.make_card = Some((f, back));
                 }
                 BlockAction::Changed => changed = true,
@@ -679,7 +777,15 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     }
     if let Some(p) = st.canvas.note_at.take() {
         let (x, y) = ((p.x - o.x - 4.0).max(0.0), (p.y - o.y - 16.0).max(0.0));
-        let b = block(x, y, st.p.note_width.min(360.0), Kind::Text { text: String::new(), heading: 0 });
+        let b = block(
+            x,
+            y,
+            st.p.note_width.min(360.0),
+            Kind::Text {
+                text: String::new(),
+                heading: 0,
+            },
+        );
         st.nav.focus_id = Some(egui::Id::unique(("ed", b.id)));
         st.canvas.editing = Some(b.id);
         page.blocks.push(b);
@@ -700,7 +806,9 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         }
     }
     if let Some(id) = remove {
-        let empty_text = page.blocks.iter().any(|b| b.id == id && matches!(&b.kind, Kind::Text { text, .. } if text.trim().is_empty()));
+        let empty_text = page.blocks.iter().any(|b| {
+            b.id == id && matches!(&b.kind, Kind::Text { text, .. } if text.trim().is_empty())
+        });
         if !empty_text {
             st.snap(page);
         }
@@ -727,7 +835,19 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         page.blocks
             .iter()
             .filter(|b| matches!(b.kind, Kind::Image { .. }))
-            .map(|b| Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, st.canvas.heights.get(&b.id).copied().unwrap_or(b.width * 1.3))))
+            .map(|b| {
+                Rect::from_min_size(
+                    Pos2::new(b.pos[0], b.pos[1]),
+                    Vec2::new(
+                        b.width,
+                        st.canvas
+                            .heights
+                            .get(&b.id)
+                            .copied()
+                            .unwrap_or(b.width * 1.3),
+                    ),
+                )
+            })
             .collect()
     } else {
         vec![]
@@ -742,7 +862,10 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         if pictures.iter().any(|q| q.contains(Pos2::new(p[0], p[1]))) {
             return None;
         }
-        Some(Stroke { color: [226, 230, 228, a], ..s.clone() })
+        Some(Stroke {
+            color: [226, 230, 228, a],
+            ..s.clone()
+        })
     };
     for s in page.strokes.iter().filter(|s| !s.highlighter) {
         let light = shown(s);
@@ -761,8 +884,12 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     if st.canvas.tool == Tool::Eraser {
         st.canvas.selected.clear();
     }
-    st.canvas.selected.retain(|id| page.strokes.iter().any(|s| s.id == *id));
-    if let Some(r) = selection_bounds(page, &st.canvas.selected).filter(|_| st.canvas.capture.is_none()) {
+    st.canvas
+        .selected
+        .retain(|id| page.strokes.iter().any(|s| s.id == *id));
+    if let Some(r) =
+        selection_bounds(page, &st.canvas.selected).filter(|_| st.canvas.capture.is_none())
+    {
         let r = r.translate(o.to_vec2()).expand(6.0);
         let acc = accent(ui);
         for side in [
@@ -771,19 +898,31 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             [r.right_bottom(), r.left_bottom()],
             [r.left_bottom(), r.left_top()],
         ] {
-            painter.add(egui::Shape::dashed_line(&side, EStroke::new(1.2, acc), 5.0, 4.0));
+            painter.add(egui::Shape::dashed_line(
+                &side,
+                EStroke::new(1.2, acc),
+                5.0,
+                4.0,
+            ));
         }
         painter.text(
             r.left_top() - Vec2::new(0.0, 4.0),
             Align2::LEFT_BOTTOM,
-            tf!("{selected_n} selected · drag to move, corner to resize, knob to rotate", selected_n = st.canvas.selected.len()),
+            tf!(
+                "{selected_n} selected · drag to move, corner to resize, knob to rotate",
+                selected_n = st.canvas.selected.len()
+            ),
             FontId::proportional(11.0),
             acc,
         );
     }
     if st.canvas.lasso.len() > 1 {
         painter.add(egui::Shape::dashed_line(
-            &st.canvas.lasso.iter().map(|p| *p + o.to_vec2()).collect::<Vec<_>>(),
+            &st.canvas
+                .lasso
+                .iter()
+                .map(|p| *p + o.to_vec2())
+                .collect::<Vec<_>>(),
             EStroke::new(1.5, accent(ui)),
             6.0,
             4.0,
@@ -805,8 +944,17 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
     ui.vertical_centered(|ui| {
         ui.set_max_width(380.0);
         ui.label(RichText::new(icons::LOCK).size(46.0));
-        ui.label(RichText::new(tr("This section is locked")).font(crate::rich::serif(24.0)).color(ui.visuals().strong_text_color()));
-        ui.label(RichText::new(tr("Its pages are encrypted. Enter the password to open them.")).weak());
+        ui.label(
+            RichText::new(tr("This section is locked"))
+                .font(crate::rich::serif(24.0))
+                .color(ui.visuals().strong_text_color()),
+        );
+        ui.label(
+            RichText::new(tr(
+                "Its pages are encrypted. Enter the password to open them.",
+            ))
+            .weak(),
+        );
         ui.add_space(10.0);
         let show_id = egui::Id::unique("unlock-show");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
@@ -814,9 +962,24 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
             .horizontal(|ui| {
                 let r = ui.add_enabled(
                     !busy,
-                    egui::TextEdit::singleline(&mut st.locks.unlock_pw).password(!show).hint_text(tr("Password")).desired_width(250.0),
+                    egui::TextEdit::singleline(&mut st.locks.unlock_pw)
+                        .password(!show)
+                        .hint_text(tr("Password"))
+                        .desired_width(250.0),
                 );
-                if ui.add_enabled(!busy, egui::Button::new(if show { icons::EYE_SLASH } else { icons::EYE }).frame_when_inactive(false)).tip(if show { "Hide the password" } else { "Show the password" }).clicked() {
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(if show { icons::EYE_SLASH } else { icons::EYE })
+                            .frame_when_inactive(false),
+                    )
+                    .tip(if show {
+                        "Hide the password"
+                    } else {
+                        "Show the password"
+                    })
+                    .clicked()
+                {
                     show ^= true;
                 }
                 r
@@ -838,7 +1001,14 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
                 ui.spinner();
                 ui.label(tr("Unlocking…"));
             });
-        } else if ui.add(egui::Button::new(RichText::new(tr("Unlock")).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(140.0, 34.0))).clicked() {
+        } else if ui
+            .add(
+                egui::Button::new(RichText::new(tr("Unlock")).color(Color32::WHITE))
+                    .fill(accent_base())
+                    .min_size(Vec2::new(140.0, 34.0)),
+            )
+            .clicked()
+        {
             go = true;
         }
     });
@@ -846,19 +1016,30 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
 }
 
 pub(crate) fn open_path(p: &std::path::Path) {
-    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     open_path_named(p, &name);
 }
 
 pub(crate) fn open_path_named(p: &std::path::Path, name: &str) {
     #[cfg(target_os = "linux")]
-    { let _ = name; let _ = std::process::Command::new("xdg-open").arg(p).spawn(); }
+    {
+        let _ = name;
+        let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+    }
     #[cfg(windows)]
-    { let _ = name; let _ = std::process::Command::new("explorer").arg(p).spawn(); }
+    {
+        let _ = name;
+        let _ = std::process::Command::new("explorer").arg(p).spawn();
+    }
     #[cfg(target_os = "android")]
     crate::droid::open(p, name);
     #[cfg(not(any(target_os = "linux", windows, target_os = "android")))]
-    { let _ = (p, name); }
+    {
+        let _ = (p, name);
+    }
 }
 
 #[cfg(test)]
@@ -866,11 +1047,19 @@ mod tests {
     #[test]
     fn lasso_and_snippets() {
         use eframe::egui::pos2;
-        let sq = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0), pos2(0.0, 10.0)];
+        let sq = [
+            pos2(0.0, 0.0),
+            pos2(10.0, 0.0),
+            pos2(10.0, 10.0),
+            pos2(0.0, 10.0),
+        ];
         assert!(super::ink::point_in_poly(pos2(5.0, 5.0), &sq));
         assert!(!super::ink::point_in_poly(pos2(15.0, 5.0), &sq));
         let mut t = String::from("x + ");
-        assert_eq!(super::blocks::insert_snippet(&mut t, 4, 4, r"\frac{}{}"), (10, 10));
+        assert_eq!(
+            super::blocks::insert_snippet(&mut t, 4, 4, r"\frac{}{}"),
+            (10, 10)
+        );
         assert_eq!(t, r"x + \frac{}{}");
     }
 }
