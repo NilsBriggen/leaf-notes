@@ -251,6 +251,8 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
                 return Ok(report);
             }
         }
+        #[cfg(test)]
+        seam::fire(seam::At::AfterRecheck);
         for (name, area) in due {
             let key = format!("{}/{name}", area.dir());
             let r = match area {
@@ -269,6 +271,40 @@ pub(super) fn gc_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &
     save_ledger(home, &ledger);
     crate::diag::event("gc", &format!("unused={} waiting={} removed={}", report.unused, report.waiting, report.removed.len()));
     Ok(report)
+}
+
+/// Test seams: closures that run at a named point inside `gc_on`, so a test can interleave another
+/// device's round at exactly that point (no sleeps, no threads).
+#[cfg(test)]
+pub(super) mod seam {
+    use std::cell::RefCell;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(in crate::sync) enum At {
+        /// The clean-up has re-checked `library.json` and is about to remove (or move) the due blobs.
+        AfterRecheck,
+    }
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static HOOKS: RefCell<Vec<(At, Hook)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Run `f` the next time the clean-up on this thread reaches `at`.
+    pub(in crate::sync) fn on(at: At, f: impl FnOnce() + 'static) {
+        HOOKS.with(|h| h.borrow_mut().push((at, Box::new(f))));
+    }
+
+    pub(super) fn fire(at: At) {
+        let hook = HOOKS.with(|h| {
+            let mut h = h.borrow_mut();
+            h.iter().position(|(a, _)| *a == at).map(|i| h.remove(i).1)
+        });
+        if let Some(f) = hook {
+            f();
+        }
+    }
 }
 
 /// Something wrong with the shared copy.
@@ -807,6 +843,56 @@ mod tests {
         assert!(rep.removed.is_empty() && rep.held_back.is_some(), "{rep:?}");
         assert!(shared.join("LeafNotes/files/orphan.png").exists(), "named by the other device meanwhile: kept");
         for d in [shared, a] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_blob_a_returning_device_names_between_the_recheck_and_the_removal_is_never_lost() {
+        use super::super::run::run_on;
+        use super::super::{First, Outcome};
+        let (shared, a, s, notes) = synced_folder();
+        let lf = shared.join("LeafNotes");
+        let r = folder(&s);
+        let round = |s: &SyncSettings, home: &Path, notes: &Store, first: Option<First>| match run_on(&folder(s), s, home, notes, first, false) {
+            Ok(Outcome::Synced { store, base, .. }) => {
+                base.commit(home).unwrap();
+                store
+            }
+            Ok(_) => panic!("asked first"),
+            Err(e) => panic!("round failed: {e}"),
+        };
+        // device B joined, then went away for weeks. It uses late.png; its last round had put the
+        // picture up and broke off before library.json named it.
+        let b = tmp("b");
+        std::fs::create_dir_all(b.join("files")).unwrap();
+        std::fs::write(b.join("files/late.png"), vec![3u8; 100]).unwrap();
+        let mut b_notes = round(&s, &b, &sample(), Some(First::UseShared));
+        b_notes.notebooks[0].sections[0].pages[1].blocks.push(block(0.0, 0.0, 100.0, Kind::Image { file: "late.png".into() }));
+        std::fs::write(lf.join("files/late.png"), vec![3u8; 100]).unwrap();
+
+        // device A's clean-up sees the leftover twice, a week apart ...
+        let t0 = 1_800_000_000;
+        assert_eq!(gc_on(&r, &s, &a, &notes, None, t0, GC_GRACE_SECS).unwrap().waiting, 1);
+        // ... and between its re-check of library.json and the removal, B is back: its round finds
+        // late.png missing from the manifest, "uploads" it, and writes library.json naming it
+        let (s2, b2) = (s.clone(), b.clone());
+        seam::on(seam::At::AfterRecheck, move || {
+            let _ = round(&s2, &b2, &b_notes, None);
+        });
+        gc_on(&r, &s, &a, &notes, None, t0 + 8 * DAY, GC_GRACE_SECS).unwrap();
+
+        // library.json names late.png now, so the shared copy must be able to serve it
+        let manifest: RemoteManifest = serde_json::from_slice(&std::fs::read(lf.join("library.json")).unwrap()).unwrap();
+        assert!(manifest.files.iter().any(|f| f == "late.png"), "B's round named it");
+        let fresh = tmp("fresh");
+        match run_on(&folder(&s), &s, &fresh, &sample(), Some(First::UseShared), false) {
+            Ok(Outcome::Synced { .. }) => {}
+            _ => panic!("a new device can join"),
+        }
+        assert_eq!(std::fs::read(fresh.join("files/late.png")).ok(), Some(vec![3u8; 100]), "a device joining later gets the picture library.json names");
+        assert!(verify_on(&r, &s, &b, &sample(), Check { deep: true, ..Default::default() }).unwrap().healthy(), "and Verify doesn't find it missing");
+        for d in [shared, a, b, fresh] {
             let _ = std::fs::remove_dir_all(d);
         }
     }
