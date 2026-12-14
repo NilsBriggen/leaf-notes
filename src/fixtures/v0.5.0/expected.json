@@ -1,0 +1,1879 @@
+{
+  "bin_pages": {
+    "1797290691756387": [
+      {
+        "blocks": [
+          {
+            "id": 1797290691756369,
+            "kind": {
+              "Text": {
+                "heading": 2,
+                "text": "locked-bin-secret-1c9e · Grüezi \"quotes\" \\ back\\slash\n\ttab 🍃"
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              0.10000000149011612
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          },
+          {
+            "id": 1797290691756370,
+            "kind": {
+              "Math": {
+                "src": "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt\\pi}{2}"
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              40.0
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          },
+          {
+            "id": 1797290691756371,
+            "kind": {
+              "Checklist": {
+                "items": [
+                  [
+                    true,
+                    "done"
+                  ],
+                  [
+                    false,
+                    "open"
+                  ]
+                ]
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              80.0
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          },
+          {
+            "id": 1797290691756372,
+            "kind": {
+              "Table": {
+                "rows": [
+                  [
+                    "a|b",
+                    ""
+                  ],
+                  [
+                    "1",
+                    "2\n3"
+                  ]
+                ]
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              120.0
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          },
+          {
+            "id": 1797290691756373,
+            "kind": {
+              "Code": {
+                "code": "fn main() {}\n",
+                "lang": "rust"
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              160.0
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          },
+          {
+            "id": 1797290691756374,
+            "kind": {
+              "Link": {
+                "title": "",
+                "url": "https://example.org/?q=1&x=ä"
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              200.0
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          },
+          {
+            "id": 1797290691756375,
+            "kind": {
+              "Image": {
+                "file": "1797290691756368_ef83a64a5196620b2-pic.png"
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              240.0
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          },
+          {
+            "id": 1797290691756376,
+            "kind": {
+              "File": {
+                "file": "1797290691756368_ef83a64a5196620b2-doc.pdf",
+                "name": "Lecture 3 – Übung.pdf",
+                "size": 4873
+              }
+            },
+            "pos": [
+              12.34567928314209,
+              280.0
+            ],
+            "t": 1765000000.123456,
+            "tag": "Important",
+            "width": 333.29998779296875
+          }
+        ],
+        "cards": [
+          {
+            "back": "back ∮",
+            "front": "locked-bin-secret-1c9e front",
+            "id": 1797290691756379
+          }
+        ],
+        "created": 1797287650,
+        "id": 1797290691756367,
+        "kind": "Notes",
+        "level": 1,
+        "paper": "Cornell",
+        "recordings": [
+          {
+            "file": "1797290691756368_ef83a64a5196620b2-rec.wav",
+            "id": 1797290691756378,
+            "secs": 12.75,
+            "start": 1765000000.9876542
+          }
+        ],
+        "strokes": [
+          {
+            "color": [
+              1,
+              2,
+              3,
+              200
+            ],
+            "highlighter": true,
+            "id": 1797290691756377,
+            "pen": "Calligraphy",
+            "points": [
+              [
+                0.10000000149011612,
+                0.20000000298023224,
+                0.30000001192092896
+              ],
+              [
+                3.4028234663852886e+38,
+                1.1754943508222875e-38,
+                -0.0
+              ]
+            ],
+            "t": 0.1,
+            "width": 2.5
+          }
+        ],
+        "title": "Locked page deleted"
+      }
+    ]
+  },
+  "files": {
+    "1797290691756355_ef83a64a5196620b2-doc.pdf": "9a7ab157e64eb4eb449bd5a5528cb475011a9a9e3a0ca111428e37c1c6a17cff",
+    "1797290691756355_ef83a64a5196620b2-pic.png": "c7e7ae0ac9496878a6db531444677206686d46e599fdbdd000fbe8d0b9feb3ee",
+    "1797290691756355_ef83a64a5196620b2-rec.wav": "fe2c474ebceea831fc544c1328e73fe8b3e7a5e4eb9d53826d8bafe0bd7c7a6d",
+    "1797290691756368_ef83a64a5196620b2-doc.pdf": "01d7fa57b3c4605e2ce6fe29bb1bccdf11a624a808615dc4e392a65778f2db02",
+    "1797290691756368_ef83a64a5196620b2-pic.png": "4907241953b3bbba2b075d6c9c5701fb20316523834774c96ba39d7129eb99fe",
+    "1797290691756368_ef83a64a5196620b2-rec.wav": "a8a5d9d34d5f3d9c5108564a371057f4a1dd36cc08d99c815331f8bb6c620e3d",
+    "1797290691756393-doc.pdf": "06cfc62b10093c4f4a92f0b85d46d812e0220b700258e1e1660e2c5fa69a296c",
+    "1797290691756393-pic.png": "7569859b79c5e5606efc3c97477ee82642c04f67cee06da45ca8c889e48fa13f",
+    "1797290691756393-rec.wav": "f6defe56de619234d8cbb37cbd74d0ffdecc3c5ef8f2d56b522dba209041da92",
+    "1797290691756406-doc.pdf": "82decee41c8c819dd434faecbf05de00642d6babed63f3defb9258216be2df01",
+    "1797290691756406-pic.png": "216e23e6f85537c7c32abe9d05387923bd183198181c94005686b3a418ad3c18",
+    "1797290691756406-rec.wav": "f3c8457cbe8531eb791aa42cec2b51f866e26a253c08cd61df226474d7e88bb7"
+  },
+  "legacy_section": "1797290691756344",
+  "never_on_disk": [
+    "locked-a-secret-7f3d",
+    "locked-bin-secret-1c9e",
+    "legacy-v0-secret-52aa",
+    "ATTACH<locked-a-secret-7f3d>",
+    "ATTACH<locked-bin-secret-1c9e>"
+  ],
+  "passwords": {
+    "1797290691756339": "correct horse battery staple",
+    "1797290691756344": "Tr0ub4dor&3 — ünïcødé",
+    "1797290691756387": "correct horse battery staple"
+  },
+  "plain_page": "1797290691756392",
+  "store": {
+    "notebooks": [
+      {
+        "color": [
+          15,
+          118,
+          110
+        ],
+        "id": 1797290691756348,
+        "name": "Study",
+        "sections": [
+          {
+            "color": [
+              15,
+              118,
+              110
+            ],
+            "id": 1797290691756339,
+            "lock": {
+              "data": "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",
+              "nonce": "RkCwFSM/imLF0gm4",
+              "salt": "mzWJ9rQG6OS+mq/rfGPOig==",
+              "v": 1
+            },
+            "locked_files": [
+              "1797290691756355_ef83a64a5196620b2-doc.pdf",
+              "1797290691756355_ef83a64a5196620b2-pic.png",
+              "1797290691756355_ef83a64a5196620b2-rec.wav",
+              "1797290691756368_ef83a64a5196620b2-doc.pdf",
+              "1797290691756368_ef83a64a5196620b2-pic.png",
+              "1797290691756368_ef83a64a5196620b2-rec.wav"
+            ],
+            "name": "Lectures",
+            "pages": [
+              {
+                "blocks": [
+                  {
+                    "id": 1797290691756318,
+                    "kind": {
+                      "Text": {
+                        "heading": 1,
+                        "text": "Fourier series"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      8.0
+                    ],
+                    "t": 1797287650.4885683,
+                    "tag": "None",
+                    "width": 336.0
+                  },
+                  {
+                    "id": 1797290691756319,
+                    "kind": {
+                      "Text": {
+                        "heading": 0,
+                        "text": "Any **periodic** signal is a sum of sines and cosines. The ==coefficients== say how much of each frequency $n\\omega$ is present."
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      50.0
+                    ],
+                    "t": 1797287650.4885685,
+                    "tag": "None",
+                    "width": 336.0
+                  },
+                  {
+                    "id": 1797290691756320,
+                    "kind": {
+                      "Text": {
+                        "heading": 0,
+                        "text": "- Even functions → only cosines\n- Odd functions → only sines\n- Jumps cause the *Gibbs* overshoot\n- Worked through in [[Worked example: square wave]]"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      128.0
+                    ],
+                    "t": 1797287650.4885688,
+                    "tag": "None",
+                    "width": 336.0
+                  },
+                  {
+                    "id": 1797290691756321,
+                    "kind": {
+                      "Math": {
+                        "src": "f(t) = \\frac{a_0}{2} + \\sum_{n=1}^{\\infty} \\left( a_n \\cos(n \\omega t) + b_n \\sin(n \\omega t) \\right)"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      270.0
+                    ],
+                    "t": 1797287650.4885693,
+                    "tag": "None",
+                    "width": 336.0
+                  },
+                  {
+                    "id": 1797290691756322,
+                    "kind": {
+                      "Math": {
+                        "src": "a_n = \\frac{2}{T}\\int_0^T f(t)\\cos(n\\omega t)\\,dt"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      356.0
+                    ],
+                    "t": 1797287650.4885693,
+                    "tag": "Important",
+                    "width": 336.0
+                  },
+                  {
+                    "id": 1797290691756323,
+                    "kind": {
+                      "Code": {
+                        "code": "import numpy as np\nt = np.linspace(0, 1, 500)\nf = sum(np.sin(2*np.pi*(2*k+1)*t)/(2*k+1) for k in range(10))",
+                        "lang": "python"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      426.0
+                    ],
+                    "t": 1797287650.4885695,
+                    "tag": "None",
+                    "width": 336.0
+                  },
+                  {
+                    "id": 1797290691756324,
+                    "kind": {
+                      "Checklist": {
+                        "items": [
+                          [
+                            true,
+                            "Read chapter 3.2"
+                          ],
+                          [
+                            false,
+                            "Problem set 4, ex. 1–6"
+                          ],
+                          [
+                            false,
+                            "Ask about Gibbs overshoot"
+                          ]
+                        ]
+                      }
+                    },
+                    "pos": [
+                      376.0,
+                      8.0
+                    ],
+                    "t": 1797287650.48857,
+                    "tag": "None",
+                    "width": 232.0
+                  },
+                  {
+                    "id": 1797290691756325,
+                    "kind": {
+                      "Table": {
+                        "rows": [
+                          [
+                            "Signal",
+                            "Period",
+                            "ω"
+                          ],
+                          [
+                            "Square",
+                            "2π",
+                            "1"
+                          ],
+                          [
+                            "Sawtooth",
+                            "π",
+                            "2"
+                          ]
+                        ]
+                      }
+                    },
+                    "pos": [
+                      376.0,
+                      190.0
+                    ],
+                    "t": 1797287650.4885705,
+                    "tag": "None",
+                    "width": 232.0
+                  },
+                  {
+                    "id": 1797290691756329,
+                    "kind": {
+                      "Text": {
+                        "heading": 0,
+                        "text": "← odd harmonics build a square wave"
+                      }
+                    },
+                    "pos": [
+                      376.0,
+                      388.0
+                    ],
+                    "t": 1797287650.4885743,
+                    "tag": "None",
+                    "width": 214.0
+                  }
+                ],
+                "cards": [],
+                "created": 1793700000,
+                "id": 1797290691756317,
+                "kind": "Notes",
+                "level": 0,
+                "paper": "Ruled",
+                "recordings": [],
+                "strokes": [
+                  {
+                    "color": [
+                      37,
+                      99,
+                      235,
+                      255
+                    ],
+                    "highlighter": false,
+                    "id": 1797290691756326,
+                    "pen": "Fountain",
+                    "points": [
+                      [
+                        386.0,
+                        352.0,
+                        0.550000011920929
+                      ],
+                      [
+                        390.0,
+                        347.1512451171875,
+                        0.594925045967102
+                      ],
+                      [
+                        394.0,
+                        342.54095458984375,
+                        0.6394011974334717
+                      ],
+                      [
+                        398.0,
+                        338.3958740234375,
+                        0.6829841136932373
+                      ],
+                      [
+                        402.0,
+                        334.9198303222656,
+                        0.7252382636070251
+                      ],
+                      [
+                        406.0,
+                        332.2837829589844,
+                        0.7657414674758911
+                      ],
+                      [
+                        410.0,
+                        330.61737060546875,
+                        0.8040891289710999
+                      ],
+                      [
+                        414.0,
+                        330.0025634765625,
+                        0.8398979902267456
+                      ],
+                      [
+                        418.0,
+                        330.4695739746094,
+                        0.8728102445602417
+                      ],
+                      [
+                        422.0,
+                        331.9954528808594,
+                        0.9024971127510071
+                      ],
+                      [
+                        426.0,
+                        334.5051574707031,
+                        0.9286619424819946
+                      ],
+                      [
+                        430.0,
+                        337.875244140625,
+                        0.9510433673858643
+                      ],
+                      [
+                        434.0,
+                        341.94000244140625,
+                        0.9694175720214844
+                      ],
+                      [
+                        438.0,
+                        346.49951171875,
+                        0.9836012125015259
+                      ],
+                      [
+                        442.0,
+                        351.3294982910156,
+                        0.9934523701667786
+                      ],
+                      [
+                        446.0,
+                        356.1925048828125,
+                        0.9988727569580078
+                      ],
+                      [
+                        450.0,
+                        360.84930419921875,
+                        0.9998080730438232
+                      ],
+                      [
+                        454.0,
+                        365.0708923339844,
+                        0.9962491989135742
+                      ],
+                      [
+                        458.0,
+                        368.649658203125,
+                        0.9882314205169678
+                      ],
+                      [
+                        462.0,
+                        371.40960693359375,
+                        0.9758350849151611
+                      ],
+                      [
+                        466.0,
+                        373.2149658203125,
+                        0.9591838121414185
+                      ],
+                      [
+                        470.0,
+                        373.9770202636719,
+                        0.9384442567825317
+                      ],
+                      [
+                        474.0,
+                        373.658203125,
+                        0.9138233661651611
+                      ],
+                      [
+                        478.0,
+                        372.2742614746094,
+                        0.8855673670768738
+                      ],
+                      [
+                        482.0,
+                        369.89324951171875,
+                        0.8539584279060364
+                      ],
+                      [
+                        486.0,
+                        366.6322326660156,
+                        0.8193124532699585
+                      ],
+                      [
+                        490.0,
+                        362.651611328125,
+                        0.7819756269454956
+                      ],
+                      [
+                        494.0,
+                        358.14715576171875,
+                        0.7423209547996521
+                      ],
+                      [
+                        498.0,
+                        353.3403625488281,
+                        0.7007446885108948
+                      ],
+                      [
+                        502.0,
+                        348.4676513671875,
+                        0.6576621532440186
+                      ],
+                      [
+                        506.0,
+                        343.7686767578125,
+                        0.6135039925575256
+                      ],
+                      [
+                        510.0,
+                        339.4745178222656,
+                        0.5687113404273987
+                      ],
+                      [
+                        514.0,
+                        335.79632568359375,
+                        0.5762683749198914
+                      ],
+                      [
+                        518.0,
+                        332.9150695800781,
+                        0.6209855675697327
+                      ],
+                      [
+                        522.0,
+                        330.9723815917969,
+                        0.6649935245513916
+                      ],
+                      [
+                        526.0,
+                        330.0638427734375,
+                        0.7078524827957153
+                      ],
+                      [
+                        530.0,
+                        330.234130859375,
+                        0.7491341829299927
+                      ],
+                      [
+                        534.0,
+                        331.4748229980469,
+                        0.7884262800216675
+                      ],
+                      [
+                        538.0,
+                        333.7249755859375,
+                        0.8253360390663147
+                      ],
+                      [
+                        542.0,
+                        336.8738708496094,
+                        0.8594948053359985
+                      ],
+                      [
+                        546.0,
+                        340.7666931152344,
+                        0.8905611038208008
+                      ],
+                      [
+                        550.0,
+                        345.2119140625,
+                        0.9182246923446655
+                      ],
+                      [
+                        554.0,
+                        349.99102783203125,
+                        0.942209005355835
+                      ],
+                      [
+                        558.0,
+                        354.868896484375,
+                        0.9622746706008911
+                      ],
+                      [
+                        562.0,
+                        359.605712890625,
+                        0.9782209396362305
+                      ],
+                      [
+                        566.0,
+                        363.9684753417969,
+                        0.9898885488510132
+                      ],
+                      [
+                        570.0,
+                        367.74261474609375,
+                        0.9971609115600586
+                      ],
+                      [
+                        574.0,
+                        370.7425537109375,
+                        0.9999654293060303
+                      ],
+                      [
+                        578.0,
+                        372.8207092285156,
+                        0.9982740879058838
+                      ],
+                      [
+                        582.0,
+                        373.8749084472656,
+                        0.9921036958694458
+                      ],
+                      [
+                        586.0,
+                        373.85333251953125,
+                        0.9815159440040588
+                      ],
+                      [
+                        590.0,
+                        372.7569885253906,
+                        0.9666166305541992
+                      ],
+                      [
+                        594.0,
+                        370.63983154296875,
+                        0.9475546479225159
+                      ],
+                      [
+                        598.0,
+                        367.60595703125,
+                        0.9245203137397766
+                      ]
+                    ],
+                    "t": 0.0,
+                    "width": 3.0
+                  },
+                  {
+                    "color": [
+                      253,
+                      224,
+                      71,
+                      120
+                    ],
+                    "highlighter": true,
+                    "id": 1797290691756327,
+                    "pen": "Fountain",
+                    "points": [
+                      [
+                        376.0,
+                        404.0,
+                        1.0
+                      ],
+                      [
+                        606.0,
+                        404.0,
+                        1.0
+                      ]
+                    ],
+                    "t": 0.0,
+                    "width": 16.0
+                  },
+                  {
+                    "color": [
+                      220,
+                      38,
+                      38,
+                      255
+                    ],
+                    "highlighter": false,
+                    "id": 1797290691756328,
+                    "pen": "Fountain",
+                    "points": [
+                      [
+                        386.0,
+                        452.0,
+                        1.0
+                      ],
+                      [
+                        389.0,
+                        453.9326477050781,
+                        1.0
+                      ],
+                      [
+                        392.0,
+                        454.95635986328125,
+                        1.0
+                      ],
+                      [
+                        395.0,
+                        454.5896301269531,
+                        1.0
+                      ],
+                      [
+                        398.0,
+                        453.0049743652344,
+                        1.0
+                      ],
+                      [
+                        401.0,
+                        450.9476623535156,
+                        1.0
+                      ],
+                      [
+                        404.0,
+                        449.3852844238281,
+                        1.0
+                      ],
+                      [
+                        407.0,
+                        449.0526428222656,
+                        1.0
+                      ],
+                      [
+                        410.0,
+                        450.106201171875,
+                        1.0
+                      ],
+                      [
+                        413.0,
+                        452.0504455566406,
+                        1.0
+                      ],
+                      [
+                        416.0,
+                        453.970947265625,
+                        1.0
+                      ],
+                      [
+                        419.0,
+                        454.9645080566406,
+                        1.0
+                      ],
+                      [
+                        422.0,
+                        454.5638122558594,
+                        1.0
+                      ],
+                      [
+                        425.0,
+                        452.9573059082031,
+                        1.0
+                      ],
+                      [
+                        428.0,
+                        450.90057373046875,
+                        1.0
+                      ],
+                      [
+                        431.0,
+                        449.36090087890625,
+                        1.0
+                      ],
+                      [
+                        434.0,
+                        449.0624694824219,
+                        1.0
+                      ],
+                      [
+                        437.0,
+                        450.1455993652344,
+                        1.0
+                      ],
+                      [
+                        440.0,
+                        452.1008605957031,
+                        1.0
+                      ],
+                      [
+                        443.0,
+                        454.0086975097656,
+                        1.0
+                      ],
+                      [
+                        446.0,
+                        454.9718322753906,
+                        1.0
+                      ],
+                      [
+                        449.0,
+                        454.5372314453125,
+                        1.0
+                      ],
+                      [
+                        452.0,
+                        452.90936279296875,
+                        1.0
+                      ],
+                      [
+                        455.0,
+                        450.8537902832031,
+                        1.0
+                      ],
+                      [
+                        458.0,
+                        449.3373107910156,
+                        1.0
+                      ],
+                      [
+                        461.0,
+                        449.0731201171875,
+                        1.0
+                      ],
+                      [
+                        464.0,
+                        450.18548583984375,
+                        1.0
+                      ],
+                      [
+                        467.0,
+                        452.1512756347656,
+                        1.0
+                      ],
+                      [
+                        470.0,
+                        454.0458984375,
+                        1.0
+                      ],
+                      [
+                        473.0,
+                        454.9783020019531,
+                        1.0
+                      ],
+                      [
+                        476.0,
+                        454.5099792480469,
+                        1.0
+                      ],
+                      [
+                        479.0,
+                        452.8611755371094,
+                        1.0
+                      ],
+                      [
+                        482.0,
+                        450.8073425292969,
+                        1.0
+                      ],
+                      [
+                        485.0,
+                        449.3144226074219,
+                        1.0
+                      ]
+                    ],
+                    "t": 0.0,
+                    "width": 2.5
+                  }
+                ],
+                "title": "Signals & Systems — Week 3"
+              },
+              {
+                "blocks": [
+                  {
+                    "id": 1797290691756331,
+                    "kind": {
+                      "Math": {
+                        "src": "x(t) = \\frac{4}{\\pi}\\sum_{k=0}^{\\infty}\\frac{\\sin((2k+1)t)}{2k+1}"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      8.0
+                    ],
+                    "t": 1797287650.4885752,
+                    "tag": "None",
+                    "width": 500.0
+                  },
+                  {
+                    "id": 1797290691756332,
+                    "kind": {
+                      "Math": {
+                        "src": "R(\\theta) = \\begin{pmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{pmatrix}"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      100.0
+                    ],
+                    "t": 1797287650.4885752,
+                    "tag": "None",
+                    "width": 500.0
+                  },
+                  {
+                    "id": 1797290691756333,
+                    "kind": {
+                      "Math": {
+                        "src": "|x| = \\begin{cases} x & x \\ge 0 \\\\ -x & x < 0 \\end{cases}"
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      200.0
+                    ],
+                    "t": 1797287650.4885755,
+                    "tag": "None",
+                    "width": 500.0
+                  }
+                ],
+                "cards": [],
+                "created": 1797287650,
+                "id": 1797290691756330,
+                "kind": "Notes",
+                "level": 1,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "Worked example: square wave"
+              },
+              {
+                "blocks": [],
+                "cards": [
+                  {
+                    "back": "A whole-number multiple of the base frequency",
+                    "front": "What is a harmonic?",
+                    "id": 1797290691756335
+                  },
+                  {
+                    "back": "Only the **odd** ones",
+                    "front": "Which harmonics build a square wave?",
+                    "id": 1797290691756336
+                  },
+                  {
+                    "back": "$a_n = \\frac{2}{T}\\int_0^T f(t)\\cos(n\\omega t)\\,dt$",
+                    "front": "Fourier coefficient $a_n$",
+                    "id": 1797290691756337
+                  },
+                  {
+                    "back": "The overshoot near a jump that never goes away as you add terms",
+                    "front": "What is the Gibbs phenomenon?",
+                    "id": 1797290691756338
+                  }
+                ],
+                "created": 1797287650,
+                "id": 1797290691756334,
+                "kind": "Deck",
+                "level": 0,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "Fourier — flashcards"
+              },
+              {
+                "blocks": [],
+                "cards": [],
+                "created": 1797287650,
+                "id": 1797290691756340,
+                "kind": "Notes",
+                "level": 0,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "Week 2 — Convolution"
+              },
+              {
+                "blocks": [],
+                "cards": [],
+                "created": 1797287650,
+                "id": 1797290691756341,
+                "kind": "Notes",
+                "level": 0,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "Week 1 — Intro"
+              },
+              {
+                "blocks": [
+                  {
+                    "id": 1797290691756356,
+                    "kind": {
+                      "Text": {
+                        "heading": 2,
+                        "text": "locked-a-secret-7f3d · Grüezi \"quotes\" \\ back\\slash\n\ttab 🍃"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      0.10000000149011612
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756357,
+                    "kind": {
+                      "Math": {
+                        "src": "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt\\pi}{2}"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      40.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756358,
+                    "kind": {
+                      "Checklist": {
+                        "items": [
+                          [
+                            true,
+                            "done"
+                          ],
+                          [
+                            false,
+                            "open"
+                          ]
+                        ]
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      80.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756359,
+                    "kind": {
+                      "Table": {
+                        "rows": [
+                          [
+                            "a|b",
+                            ""
+                          ],
+                          [
+                            "1",
+                            "2\n3"
+                          ]
+                        ]
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      120.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756360,
+                    "kind": {
+                      "Code": {
+                        "code": "fn main() {}\n",
+                        "lang": "rust"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      160.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756361,
+                    "kind": {
+                      "Link": {
+                        "title": "",
+                        "url": "https://example.org/?q=1&x=ä"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      200.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756362,
+                    "kind": {
+                      "Image": {
+                        "file": "1797290691756355_ef83a64a5196620b2-pic.png"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      240.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756363,
+                    "kind": {
+                      "File": {
+                        "file": "1797290691756355_ef83a64a5196620b2-doc.pdf",
+                        "name": "Lecture 3 – Übung.pdf",
+                        "size": 4873
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      280.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  }
+                ],
+                "cards": [
+                  {
+                    "back": "back ∮",
+                    "front": "locked-a-secret-7f3d front",
+                    "id": 1797290691756366
+                  }
+                ],
+                "created": 1797287650,
+                "id": 1797290691756354,
+                "kind": "Notes",
+                "level": 1,
+                "paper": "Cornell",
+                "recordings": [
+                  {
+                    "file": "1797290691756355_ef83a64a5196620b2-rec.wav",
+                    "id": 1797290691756365,
+                    "secs": 12.75,
+                    "start": 1765000000.9876542
+                  }
+                ],
+                "strokes": [
+                  {
+                    "color": [
+                      1,
+                      2,
+                      3,
+                      200
+                    ],
+                    "highlighter": true,
+                    "id": 1797290691756364,
+                    "pen": "Calligraphy",
+                    "points": [
+                      [
+                        0.10000000149011612,
+                        0.20000000298023224,
+                        0.30000001192092896
+                      ],
+                      [
+                        3.4028234663852886e+38,
+                        1.1754943508222875e-38,
+                        -0.0
+                      ]
+                    ],
+                    "t": 0.1,
+                    "width": 2.5
+                  }
+                ],
+                "title": "Locked page A"
+              }
+            ]
+          },
+          {
+            "color": [
+              217,
+              155,
+              40
+            ],
+            "id": 1797290691756344,
+            "lock": {
+              "data": "Pdq2DFqXVHkNkf/tB4uydgVDFWFPOkB3Bi5pYbVUXMmZuqqzE5aaqmLG+4DJvu+ENHgSVkjWAk14dINu7I14wasiOuxDLJknPCzmmL+6cfytS2rkcEinHl7g6aZxRYYQ0y1tRFMqp0RmFiJD7aEgQv3KCMmqX6hyzkZxZ+Nbu69C9KruoYUPuALcpTYBBzApiz222sWfpbE2vIIq1icIxXKRhmo35ucg2wYd4PnvAtzVWa7FbvSHDD26YmVsfS+qd81RujuxjLo8GuZVtQu2G178FSuiGiaAgMgn27kdS/VKS2/AaO/+iV2drBtvSJ00FhFIUuzhYr1BPAn2RWQYWpXMvfF2ZyqMpD+gdCcj1cEo/wJODIJ17PLtadz/EUcygTgTcCX4WkQQr5z0R9BNWAQmYmzYDO+0wuIkHFD787zv0nxn2oYQmIMB88yB+ZC42AUbNhbJjYSQ58A4ixTrmeNKlp8Csnb9fVcUqRLwhaADyp/bNYxHHNJF4e28JRSFIqLn5V9XiFyOXjoAUEDJ4ZfJkRw0X3KvfFofaDqF+sUmtkRmpxfkIiN2n7ZrwxpU2n8ZHkI9IlT41bsj7AgkNIHFHUKyWDjQGTfNnjJoq8GFK8mW+ma9lWYuR0sRsT5s+FUyKPdl+NO/5Zwle52gj3fuunJ6R4+PeaMcEN0i9BqEnWvR2qBoKuTUaKRkg5QgRxrHug==",
+              "nonce": "c1fQChAMjHgW8jaE",
+              "salt": "VkkmfNVbQnJWEhcjlMrRgg==",
+              "v": 1
+            },
+            "name": "Ideas",
+            "pages": [
+              {
+                "blocks": [
+                  {
+                    "id": 1797290691756343,
+                    "kind": {
+                      "Text": {
+                        "heading": 0,
+                        "text": "Sketch the onboarding flow with the pen, then convert it."
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      8.0
+                    ],
+                    "t": 1797287650.4885771,
+                    "tag": "None",
+                    "width": 400.0
+                  }
+                ],
+                "cards": [],
+                "created": 1797287650,
+                "id": 1797290691756342,
+                "kind": "Notes",
+                "level": 0,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "App ideas"
+              },
+              {
+                "blocks": [],
+                "cards": [],
+                "created": 1797287650,
+                "id": 1797290691756389,
+                "kind": "Notes",
+                "level": 0,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "legacy-v0-secret-52aa"
+              }
+            ]
+          },
+          {
+            "color": [
+              205,
+              70,
+              120
+            ],
+            "id": 1797290691756347,
+            "name": "Quick Notes",
+            "pages": [
+              {
+                "blocks": [
+                  {
+                    "id": 1797290691756346,
+                    "kind": {
+                      "Text": {
+                        "heading": 0,
+                        "text": "Tap anywhere on the page to type."
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      8.0
+                    ],
+                    "t": 1797287650.48858,
+                    "tag": "None",
+                    "width": 400.0
+                  }
+                ],
+                "cards": [],
+                "created": 1797287650,
+                "id": 1797290691756345,
+                "kind": "Notes",
+                "level": 0,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "Quick notes"
+              }
+            ]
+          },
+          {
+            "color": [
+              9,
+              8,
+              7
+            ],
+            "id": 1797290691756391,
+            "name": "Plain ✓",
+            "pages": [
+              {
+                "blocks": [
+                  {
+                    "id": 1797290691756394,
+                    "kind": {
+                      "Text": {
+                        "heading": 2,
+                        "text": "plain-visible-text-0b44 · Grüezi \"quotes\" \\ back\\slash\n\ttab 🍃 (edited)"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      0.10000000149011612
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756395,
+                    "kind": {
+                      "Math": {
+                        "src": "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt\\pi}{2}"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      40.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756396,
+                    "kind": {
+                      "Checklist": {
+                        "items": [
+                          [
+                            true,
+                            "done"
+                          ],
+                          [
+                            false,
+                            "open"
+                          ]
+                        ]
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      80.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756397,
+                    "kind": {
+                      "Table": {
+                        "rows": [
+                          [
+                            "a|b",
+                            ""
+                          ],
+                          [
+                            "1",
+                            "2\n3"
+                          ]
+                        ]
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      120.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756398,
+                    "kind": {
+                      "Code": {
+                        "code": "fn main() {}\n",
+                        "lang": "rust"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      160.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756399,
+                    "kind": {
+                      "Link": {
+                        "title": "",
+                        "url": "https://example.org/?q=1&x=ä"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      200.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756400,
+                    "kind": {
+                      "Image": {
+                        "file": "1797290691756393-pic.png"
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      240.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  },
+                  {
+                    "id": 1797290691756401,
+                    "kind": {
+                      "File": {
+                        "file": "1797290691756393-doc.pdf",
+                        "name": "Lecture 3 – Übung.pdf",
+                        "size": 4873
+                      }
+                    },
+                    "pos": [
+                      12.34567928314209,
+                      280.0
+                    ],
+                    "t": 1765000000.123456,
+                    "tag": "Important",
+                    "width": 333.29998779296875
+                  }
+                ],
+                "cards": [
+                  {
+                    "back": "back ∮",
+                    "front": "plain-visible-text-0b44 front",
+                    "id": 1797290691756404
+                  }
+                ],
+                "created": 1797287650,
+                "id": 1797290691756392,
+                "kind": "Notes",
+                "level": 1,
+                "paper": "Cornell",
+                "recordings": [
+                  {
+                    "file": "1797290691756393-rec.wav",
+                    "id": 1797290691756403,
+                    "secs": 12.75,
+                    "start": 1765000000.9876542
+                  }
+                ],
+                "strokes": [
+                  {
+                    "color": [
+                      1,
+                      2,
+                      3,
+                      200
+                    ],
+                    "highlighter": true,
+                    "id": 1797290691756402,
+                    "pen": "Calligraphy",
+                    "points": [
+                      [
+                        0.10000000149011612,
+                        0.20000000298023224,
+                        0.30000001192092896
+                      ],
+                      [
+                        3.4028234663852886e+38,
+                        1.1754943508222875e-38,
+                        -0.0
+                      ]
+                    ],
+                    "t": 0.1,
+                    "width": 2.5
+                  }
+                ],
+                "title": "Plain page"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "color": [
+          79,
+          90,
+          200
+        ],
+        "id": 1797290691756351,
+        "name": "Personal",
+        "sections": [
+          {
+            "color": [
+              79,
+              90,
+              200
+            ],
+            "id": 1797290691756352,
+            "name": "Home",
+            "pages": [
+              {
+                "blocks": [
+                  {
+                    "id": 1797290691756350,
+                    "kind": {
+                      "Checklist": {
+                        "items": [
+                          [
+                            false,
+                            "Oats"
+                          ],
+                          [
+                            false,
+                            "Lemons"
+                          ]
+                        ]
+                      }
+                    },
+                    "pos": [
+                      24.0,
+                      8.0
+                    ],
+                    "t": 1797287650.4885805,
+                    "tag": "None",
+                    "width": 300.0
+                  }
+                ],
+                "cards": [],
+                "created": 1797287650,
+                "id": 1797290691756349,
+                "kind": "Notes",
+                "level": 0,
+                "paper": "Plain",
+                "recordings": [],
+                "strokes": [],
+                "title": "Groceries"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "study": {
+      "q499ea626a9fd93da": {
+        "bx": 3,
+        "due": 1800000000
+      }
+    },
+    "trash": [
+      {
+        "deleted": 1797287650,
+        "item": {
+          "Section": {
+            "notebook": 1797290691756348,
+            "section": {
+              "color": [
+                15,
+                118,
+                110
+              ],
+              "id": 1797290691756387,
+              "lock": {
+                "data": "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",
+                "nonce": "op1VoDruKcZQ7Xc4",
+                "salt": "mzWJ9rQG6OS+mq/rfGPOig==",
+                "v": 1
+              },
+              "locked_files": [
+                "1797290691756368_ef83a64a5196620b2-doc.pdf",
+                "1797290691756368_ef83a64a5196620b2-pic.png",
+                "1797290691756368_ef83a64a5196620b2-rec.wav"
+              ],
+              "name": "Lectures (deleted page)",
+              "pages": [
+                {
+                  "blocks": [],
+                  "cards": [],
+                  "created": 0,
+                  "id": 1797290691756387,
+                  "kind": "Locked",
+                  "level": 0,
+                  "paper": "Plain",
+                  "recordings": [],
+                  "strokes": [],
+                  "title": "🔒 Locked"
+                }
+              ]
+            }
+          }
+        },
+        "label": "A page from Study › Lectures (locked)"
+      },
+      {
+        "at": 1,
+        "deleted": 1797287650,
+        "item": {
+          "Page": {
+            "notebook": 1797290691756348,
+            "page": {
+              "blocks": [
+                {
+                  "id": 1797290691756407,
+                  "kind": {
+                    "Text": {
+                      "heading": 2,
+                      "text": "plain-visible-text-0b44 · Grüezi \"quotes\" \\ back\\slash\n\ttab 🍃"
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    0.10000000149011612
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                },
+                {
+                  "id": 1797290691756408,
+                  "kind": {
+                    "Math": {
+                      "src": "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt\\pi}{2}"
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    40.0
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                },
+                {
+                  "id": 1797290691756409,
+                  "kind": {
+                    "Checklist": {
+                      "items": [
+                        [
+                          true,
+                          "done"
+                        ],
+                        [
+                          false,
+                          "open"
+                        ]
+                      ]
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    80.0
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                },
+                {
+                  "id": 1797290691756410,
+                  "kind": {
+                    "Table": {
+                      "rows": [
+                        [
+                          "a|b",
+                          ""
+                        ],
+                        [
+                          "1",
+                          "2\n3"
+                        ]
+                      ]
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    120.0
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                },
+                {
+                  "id": 1797290691756411,
+                  "kind": {
+                    "Code": {
+                      "code": "fn main() {}\n",
+                      "lang": "rust"
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    160.0
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                },
+                {
+                  "id": 1797290691756412,
+                  "kind": {
+                    "Link": {
+                      "title": "",
+                      "url": "https://example.org/?q=1&x=ä"
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    200.0
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                },
+                {
+                  "id": 1797290691756413,
+                  "kind": {
+                    "Image": {
+                      "file": "1797290691756406-pic.png"
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    240.0
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                },
+                {
+                  "id": 1797290691756414,
+                  "kind": {
+                    "File": {
+                      "file": "1797290691756406-doc.pdf",
+                      "name": "Lecture 3 – Übung.pdf",
+                      "size": 4873
+                    }
+                  },
+                  "pos": [
+                    12.34567928314209,
+                    280.0
+                  ],
+                  "t": 1765000000.123456,
+                  "tag": "Important",
+                  "width": 333.29998779296875
+                }
+              ],
+              "cards": [
+                {
+                  "back": "back ∮",
+                  "front": "plain-visible-text-0b44 front",
+                  "id": 1797290691756417
+                }
+              ],
+              "created": 1797287650,
+              "id": 1797290691756405,
+              "kind": "Notes",
+              "level": 1,
+              "paper": "Cornell",
+              "recordings": [
+                {
+                  "file": "1797290691756406-rec.wav",
+                  "id": 1797290691756416,
+                  "secs": 12.75,
+                  "start": 1765000000.9876542
+                }
+              ],
+              "strokes": [
+                {
+                  "color": [
+                    1,
+                    2,
+                    3,
+                    200
+                  ],
+                  "highlighter": true,
+                  "id": 1797290691756415,
+                  "pen": "Calligraphy",
+                  "points": [
+                    [
+                      0.10000000149011612,
+                      0.20000000298023224,
+                      0.30000001192092896
+                    ],
+                    [
+                      3.4028234663852886e+38,
+                      1.1754943508222875e-38,
+                      -0.0
+                    ]
+                  ],
+                  "t": 0.1,
+                  "width": 2.5
+                }
+              ],
+              "title": "Plain binned page"
+            },
+            "section": 1797290691756391
+          }
+        },
+        "label": "Page “Plain binned page” from Study › Plain ✓"
+      }
+    ]
+  },
+  "version": "0.5.0",
+  "visible": "plain-visible-text-0b44"
+}

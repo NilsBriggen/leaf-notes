@@ -36,6 +36,14 @@ pub mod i18n;
 mod i18n_table;
 #[cfg(any(target_os = "android", test))]
 mod insets;
+#[cfg(test)]
+mod migration_tests;
+// the generator of those fixtures, compiled with the tests so it can't rot (it runs only from freeze.sh)
+#[cfg(test)]
+#[path = "../tools/fixtures/gen_fixture.rs"]
+mod fixture_gen;
+#[cfg(test)]
+mod fixture_hook;
 /// The Android palm guard is plain logic; the desktop test build runs its unit tests from here.
 #[cfg(test)]
 #[allow(dead_code)]
