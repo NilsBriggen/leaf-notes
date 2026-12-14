@@ -612,4 +612,39 @@ mod tests {
         assert!(app.store.notebooks[0].sections[0].sealed() && app.store.notebooks[0].sections[0].pages.len() == 1);
         assert!(!app.new_page(None));
     }
+
+    #[test]
+    fn forged_or_damaged_locks_stay_sealed_on_unlock() {
+        // the full unlock path (key derived from the lock's own `v`, legacy auto-upgrade) must not open, upgrade
+        // or rewrite a lock that was relabelled to v0 (downgrade), cut short or flipped; the section stays as it was
+        let mut app = crate::safety::tests::app();
+        let sec = app.store.notebooks[0].sections[0].clone();
+        let secret = sec.pages[0].title.clone();
+        app.lock_section(sec.id, "hunter22").unwrap();
+        let good = app.store.notebooks[0].sections[0].lock.clone().unwrap();
+        let mut flipped = good.clone();
+        let first = flipped.data.remove(0);
+        let other = ['A', 'B'][usize::from(first == 'A')];
+        flipped.data.insert(0, other);
+        let mut downgraded = good.clone();
+        downgraded.v = crate::vault::V_PBKDF2;
+        let mut cut = good.clone();
+        cut.data.truncate(good.data.len() / 2);
+        let mut emptied = good.clone();
+        emptied.data.clear();
+        for lock in [downgraded, cut, emptied, flipped] {
+            app.store.notebooks[0].sections[0].lock = Some(lock.clone());
+            let r = app.unlock_section(sec.id, "hunter22");
+            assert!(r.is_err(), "opened a forged lock: {lock:?}");
+            let s = &app.store.notebooks[0].sections[0];
+            assert!(s.sealed(), "section no longer sealed");
+            assert_eq!(s.lock.as_ref(), Some(&lock), "lock rewritten");
+            let json = serde_json::to_string(&app.store).unwrap();
+            assert!(!json.contains(&secret), "plaintext appeared");
+        }
+        app.store.notebooks[0].sections[0].lock = Some(good);
+        app.unlock_section(sec.id, "hunter22").unwrap();
+        let title = &app.store.notebooks[0].sections[0].pages[0].title;
+        assert_eq!(*title, secret, "control: the genuine lock opens");
+    }
 }

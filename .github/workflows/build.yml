@@ -12,6 +12,25 @@ env:
   LEAFNOTES_GOOGLE_SECRET: ${{ secrets.LEAFNOTES_GOOGLE_SECRET }}
 
 jobs:
+  audit:
+    # RustSec advisories against Cargo.lock on every push and pull request; a release needs this job too.
+    # Blocks on high/critical (CVSS >= 7.0) and on vulnerabilities without a CVSS score (can't prove they're
+    # not high); low/medium are reported as warnings. tools/audit-gate.py has the details.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The gate's own tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: cargo audit
+        # to accept a specific advisory, add `--ignore RUSTSEC-YYYY-NNNN` here with a comment saying why
+        run: |
+          cargo audit --json > audit.json || true
+          python3 tools/audit-gate.py audit.json
+
   appimage:
     # older Ubuntu = older glibc, so the AppImage runs on more Linux distributions
     runs-on: ubuntu-22.04
@@ -23,13 +42,15 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${GITHUB_SHA::7}"; fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo test --release
-      - run: cargo build --release
+      # --locked everywhere: build exactly what Cargo.lock says, fail if it would have to change
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
       - name: Package AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -63,12 +84,13 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${GITHUB_SHA::7}"; fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@v2
-      - run: cargo install cargo-wix --locked
+      - run: cargo install cargo-wix --version 0.3.9 --locked
       # the tests on Windows too (paths, time zone, keyring code differ there)
-      - run: cargo test --release
-      - run: cargo build --release
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
       - name: Sign the program
         if: env.HAS_CERT == 'true'
         shell: pwsh
@@ -105,9 +127,8 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${GITHUB_SHA::7}"; fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup target add aarch64-linux-android && rustc --version
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-java@v4
         with:
@@ -115,7 +136,7 @@ jobs:
           java-version: "17"
       - name: Android SDK pieces (same versions as local builds)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-      - run: cargo install cargo-apk --locked
+      - run: cargo install cargo-apk --version 0.10.0 --locked
       - name: Signing key
         # The release key and its password are repository secrets (README, "Credentials"); nothing is in the repo.
         # Only builds without the secrets (pull requests from forks) get a throwaway key, never a tag build.
@@ -140,6 +161,8 @@ jobs:
       - name: Build APK
         run: |
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.1.12297006"
+          # cargo-apk has no --locked flag: check Cargo.lock up front, so the build can't change it
+          cargo fetch --locked
           cargo apk build --release --lib
           # the Java part (file picker, sharing, key store); the app can't start without it
           sh tools/android-java.sh target/release/apk/LeafNotes.apk
@@ -156,7 +179,7 @@ jobs:
   release:
     # tag a version (git tag v0.1.0 && git push --tags) to publish the three files as a release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [appimage, msi, apk]
+    needs: [audit, appimage, msi, apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write

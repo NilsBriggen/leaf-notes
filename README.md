@@ -31,7 +31,7 @@ Push a version tag (`git tag v0.1.0 && git push --tags`) to publish the three fi
 
 ## Build from source
 
-You need [Rust](https://rustup.rs). On Linux, also the ALSA headers (`libasound2-dev` / `alsa-lib-devel`).
+You need [Rust](https://rustup.rs); `rust-toolchain.toml` pins the compiler version, and rustup fetches it on the first build. On Linux, also the ALSA headers (`libasound2-dev` / `alsa-lib-devel`).
 
 ```sh
 cargo run --release
@@ -39,7 +39,9 @@ cargo test --release
 cargo run --release -- --screenshot shot.png   # renders a preview picture and exits
 ```
 
-Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk`):
+CI builds with `--locked` (exactly the versions in `Cargo.lock`) and runs `cargo audit` on every push and pull request: a known vulnerability rated high or critical (or one that has no rating) fails the build and blocks a release (`tools/audit-gate.py`).
+
+Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk --version 0.10.0 --locked`):
 
 ```sh
 rustup target add aarch64-linux-android

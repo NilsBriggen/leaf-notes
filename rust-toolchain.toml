@@ -1,0 +1,6 @@
+# One compiler for everyone: local builds, CI and release artifacts use exactly this toolchain.
+# Bump it deliberately (and run the full CI) rather than drifting with whatever `stable` is that day.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
