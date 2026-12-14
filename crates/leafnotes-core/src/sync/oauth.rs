@@ -30,19 +30,25 @@ pub(super) fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String
             ("grant_type", "refresh_token"),
         ])
         .map_err(|e| tf!("Couldn't reach Google: {e}", e = e))?;
-    let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
+    let v: Value = resp
+        .body_mut()
+        .read_json()
+        .map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
     match v["access_token"].as_str() {
         Some(t) => Ok(t.to_string()),
-        None if v["error"] == "invalid_grant" => {
-            Err(crate::tr("Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.").into())
-        }
+        None if v["error"] == "invalid_grant" => Err(crate::tr(
+            "Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.",
+        )
+        .into()),
         None => Err(tf!(
             "Google refused the sign-in: {x}",
-            x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("unknown error")
+            x = v["error_description"]
+                .as_str()
+                .or(v["error"].as_str())
+                .unwrap_or("unknown error")
         )),
     }
 }
-
 
 pub struct SignIn {
     listener: std::net::TcpListener,
@@ -56,15 +62,20 @@ pub struct SignIn {
 pub fn google_start() -> Result<(String, SignIn, std::sync::mpsc::Sender<String>), String> {
     use base64::Engine;
     use sha2::Digest;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| tf!("Couldn't start the sign-in: {e}", e = e))?;
-    let redirect = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| tf!("Couldn't start the sign-in: {e}", e = e))?;
+    let redirect = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().map_err(|e| e.to_string())?.port()
+    );
     let rand = |n: usize| -> Result<String, String> {
         let mut b = vec![0u8; n];
         getrandom::fill(&mut b).map_err(|e| e.to_string())?;
         Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
     };
     let (verifier, state) = (rand(48)?, rand(16)?);
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()));
     let url = format!(
         "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={challenge}&code_challenge_method=S256&state={state}&access_type=offline&prompt=consent",
         enc(GOOGLE_ID),
@@ -72,7 +83,17 @@ pub fn google_start() -> Result<(String, SignIn, std::sync::mpsc::Sender<String>
         enc(SCOPE)
     );
     let (tx, paste) = std::sync::mpsc::channel();
-    Ok((url, SignIn { listener, verifier, state, redirect, paste }, tx))
+    Ok((
+        url,
+        SignIn {
+            listener,
+            verifier,
+            state,
+            redirect,
+            paste,
+        },
+        tx,
+    ))
 }
 
 /// The code in an address Google sent back: Some(code) for this sign-in, None when it belongs to
@@ -91,11 +112,13 @@ pub(super) fn redirect_code(address: &str, state: &str) -> Result<Option<String>
     }
     match q.get("code") {
         Some(c) => Ok(Some(c.clone())),
-        None => Err(if q.get("error").map(String::as_str) == Some("access_denied") {
-            crate::tr("Sign-in was cancelled.").into()
-        } else {
-            crate::tr("Google didn't sign you in — try again.").into()
-        }),
+        None => Err(
+            if q.get("error").map(String::as_str) == Some("access_denied") {
+                crate::tr("Sign-in was cancelled.").into()
+            } else {
+                crate::tr("Google didn't sign you in — try again.").into()
+            },
+        ),
     }
 }
 
@@ -123,7 +146,9 @@ fn read_http_request(conn: &mut std::net::TcpStream) -> String {
 pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
     use std::io::Write;
     let deadline = std::time::Instant::now() + Duration::from_secs(300);
-    s.listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    s.listener
+        .set_nonblocking(true)
+        .map_err(|e| e.to_string())?;
     let code = loop {
         if std::time::Instant::now() > deadline {
             return Err(crate::tr("Sign-in timed out — try again.").into());
@@ -134,9 +159,16 @@ pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
                 match s.paste.try_recv() {
                     Ok(address) => match redirect_code(address.trim(), &s.state)? {
                         Some(c) => break c,
-                        None => return Err(crate::tr("That address is from another sign-in — sign in again.").into()),
+                        None => {
+                            return Err(crate::tr(
+                                "That address is from another sign-in — sign in again.",
+                            )
+                            .into())
+                        }
                     },
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(crate::tr("Sign-in was cancelled.").into()),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        return Err(crate::tr("Sign-in was cancelled.").into())
+                    }
                     Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 }
                 std::thread::sleep(Duration::from_millis(200));
@@ -149,7 +181,9 @@ pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
         let req = read_http_request(&mut conn);
         let path = req.split_whitespace().nth(1).unwrap_or("");
         if !path.contains('?') {
-            let _ = conn.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let _ = conn.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
             continue;
         }
         let found = redirect_code(path, &s.state);
@@ -189,18 +223,27 @@ pub fn google_finish(s: SignIn) -> Result<(String, String), String> {
                 return Err(tf!("Couldn't reach Google: {e}", e = e) + offline_hint(&e));
             }
             Err(_) => {
-                if matches!(s.paste.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) {
+                if matches!(
+                    s.paste.try_recv(),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected)
+                ) {
                     return Err(crate::tr("Sign-in was cancelled.").into());
                 }
                 std::thread::sleep(Duration::from_secs(2));
             }
         }
     };
-    let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
+    let v: Value = resp
+        .body_mut()
+        .read_json()
+        .map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
     let Some(refresh) = v["refresh_token"].as_str() else {
         return Err(tf!(
             "Google didn't sign you in: {x}",
-            x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("no lasting sign-in was given")
+            x = v["error_description"]
+                .as_str()
+                .or(v["error"].as_str())
+                .unwrap_or("no lasting sign-in was given")
         ));
     };
     // Verify identity via Google's userinfo endpoint using the fresh access token (fallback to id_token email).
@@ -239,7 +282,11 @@ pub(super) fn id_email(jwt: &str) -> String {
     use base64::Engine;
     jwt.split('.')
         .nth(1)
-        .and_then(|p| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(p.trim_end_matches('=')).ok())
+        .and_then(|p| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(p.trim_end_matches('='))
+                .ok()
+        })
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|v| v["email"].as_str().map(String::from))
         .unwrap_or_default()

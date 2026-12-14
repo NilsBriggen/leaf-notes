@@ -56,14 +56,17 @@ impl Default for AiSettings {
 
 impl AiSettings {
     pub fn ready(&self) -> bool {
-        !self.model.trim().is_empty() && (!self.key_for_url(&self.base_url).is_empty() || self.local())
+        !self.model.trim().is_empty()
+            && (!self.key_for_url(&self.base_url).is_empty() || self.local())
     }
 
     /// The key saved for the server `url` points at, trimmed; empty when there is none. This is the
     /// only way a key is chosen for a request, and it looks the key up by the host of the URL that
     /// is actually requested, so a key can't be sent anywhere but where it was saved for.
     pub fn key_for_url(&self, url: &str) -> &str {
-        key_host(url).and_then(|h| self.keys.get(&h)).map_or("", |k| k.trim())
+        key_host(url)
+            .and_then(|h| self.keys.get(&h))
+            .map_or("", |k| k.trim())
     }
 
     /// Save (or, when empty, clear) the key for `host`.
@@ -107,7 +110,12 @@ impl AiSettings {
         if key.is_empty() {
             return;
         }
-        let Some(host) = vendor_host_for_key(&key).map(String::from).or_else(|| key_host(&self.base_url)) else { return };
+        let Some(host) = vendor_host_for_key(&key)
+            .map(String::from)
+            .or_else(|| key_host(&self.base_url))
+        else {
+            return;
+        };
         if self.keys.get(&host).is_none_or(|k| k.trim().is_empty()) {
             self.keys.insert(host, key);
         }
@@ -119,7 +127,9 @@ impl AiSettings {
         let u = self.base_url.trim();
         u.strip_prefix("http://")
             .or_else(|| u.strip_prefix("https://"))
-            .is_some_and(|r| crate::sync::is_loopback_host(r) || crate::sync::is_private_lan_host(r))
+            .is_some_and(|r| {
+                crate::sync::is_loopback_host(r) || crate::sync::is_private_lan_host(r)
+            })
     }
 }
 
@@ -131,10 +141,14 @@ fn keyring_name(host: &str) -> String {
 /// The vendor a key belongs to, going by its prefix. Only prefixes that no other service uses; the
 /// generic `sk-` is left out on purpose because many services issue keys like that.
 fn vendor_host_for_key(key: &str) -> Option<&'static str> {
-    [("sk-ant-", "api.anthropic.com"), ("sk-or-", "openrouter.ai"), ("gsk_", "api.groq.com")]
-        .into_iter()
-        .find(|(prefix, _)| key.starts_with(prefix))
-        .map(|(_, host)| host)
+    [
+        ("sk-ant-", "api.anthropic.com"),
+        ("sk-or-", "openrouter.ai"),
+        ("gsk_", "api.groq.com"),
+    ]
+    .into_iter()
+    .find(|(prefix, _)| key.starts_with(prefix))
+    .map(|(_, host)| host)
 }
 
 /// The server a key belongs to: `host` or `host:port` of an http(s) URL, lower-cased. `None` for
@@ -142,9 +156,15 @@ fn vendor_host_for_key(key: &str) -> Option<&'static str> {
 /// an address never gets a key.
 pub fn key_host(url: &str) -> Option<String> {
     let u = url.trim();
-    let rest = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://"))?;
+    let rest = u
+        .strip_prefix("https://")
+        .or_else(|| u.strip_prefix("http://"))?;
     let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if auth.is_empty() || auth.chars().any(|c| c == '@' || c == '\\' || c.is_whitespace() || c.is_control()) {
+    if auth.is_empty()
+        || auth
+            .chars()
+            .any(|c| c == '@' || c == '\\' || c.is_whitespace() || c.is_control())
+    {
         return None;
     }
     Some(auth.to_ascii_lowercase())
@@ -181,7 +201,10 @@ fn anthropic_messages_url(base: &str) -> String {
 /// insert `/v1`; otherwise append `suffix` directly (preserving `/openai/v1`, `/api/v1`, etc.).
 fn openai_endpoint_url(base: &str, suffix: &str) -> String {
     let b = base.trim().trim_end_matches('/');
-    let rest = b.strip_prefix("https://").or_else(|| b.strip_prefix("http://")).unwrap_or(b);
+    let rest = b
+        .strip_prefix("https://")
+        .or_else(|| b.strip_prefix("http://"))
+        .unwrap_or(b);
     if !rest.contains('/') {
         format!("{b}/v1{suffix}")
     } else {
@@ -208,8 +231,15 @@ fn status_error(status: u16, model: &str, body_text: &str) -> AiError {
         429 => crate::tr("The AI service says there were too many requests, or the account has no credit left. Try again later.").to_string(),
         _ => crate::tf!("The AI service answered with an error ({status}).", status = status),
     };
-    let message = if msg.is_empty() { hint } else { format!("{hint} ({msg})") };
-    AiError { status: Some(status), message }
+    let message = if msg.is_empty() {
+        hint
+    } else {
+        format!("{hint} ({msg})")
+    };
+    AiError {
+        status: Some(status),
+        message,
+    }
 }
 
 fn build_messages_body(
@@ -285,7 +315,11 @@ fn build_messages_body(
     }
 }
 
-fn attach_auth<T>(mut req: ureq::RequestBuilder<T>, s: &AiSettings, url: &str) -> ureq::RequestBuilder<T> {
+fn attach_auth<T>(
+    mut req: ureq::RequestBuilder<T>,
+    s: &AiSettings,
+    url: &str,
+) -> ureq::RequestBuilder<T> {
     let key = s.key_for_url(url);
     match s.provider {
         Provider::Anthropic => {
@@ -307,14 +341,21 @@ fn attach_auth<T>(mut req: ureq::RequestBuilder<T>, s: &AiSettings, url: &str) -
 fn parse_complete_json(provider: Provider, v: &Value) -> Result<String, AiError> {
     let (text, cut) = match provider {
         Provider::Anthropic => (
-            v["content"]
-                .as_array()
-                .map(|a| a.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("")),
+            v["content"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|c| c["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("")
+            }),
             v["stop_reason"] == "max_tokens",
         ),
         Provider::OpenAiCompatible => (
-            v.pointer("/choices/0/message/content").and_then(Value::as_str).map(String::from),
-            v.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length"),
+            v.pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+                .map(String::from),
+            v.pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str)
+                == Some("length"),
         ),
     };
     let text = text.filter(|t| !t.is_empty()).ok_or_else(|| AiError {
@@ -322,7 +363,10 @@ fn parse_complete_json(provider: Provider, v: &Value) -> Result<String, AiError>
         message: crate::tr("The AI returned no text.").to_string(),
     })?;
     Ok(if cut {
-        format!("{text}\n\n_{}_", crate::tr("(The answer was cut off here. Ask it to continue.)"))
+        format!(
+            "{text}\n\n_{}_",
+            crate::tr("(The answer was cut off here. Ask it to continue.)")
+        )
     } else {
         text
     })
@@ -339,10 +383,16 @@ pub fn stream_chat(
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, AiError> {
     if cancel.load(Ordering::Relaxed) {
-        return Err(AiError { status: None, message: crate::tr("Stopped.").to_string() });
+        return Err(AiError {
+            status: None,
+            message: crate::tr("Stopped.").to_string(),
+        });
     }
     if let Err(e) = crate::sync::validate_http_url(&s.base_url, s.allow_lan_http) {
-        return Err(AiError { status: None, message: e });
+        return Err(AiError {
+            status: None,
+            message: e,
+        });
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -355,7 +405,10 @@ pub fn stream_chat(
         .into();
     let (url, body) = build_messages_body(s, system, turns, png, true);
     let req = attach_auth(
-        agent.post(&url).header("content-type", "application/json").header("accept", "text/event-stream, application/json"),
+        agent
+            .post(&url)
+            .header("content-type", "application/json")
+            .header("accept", "text/event-stream, application/json"),
         s,
         &url,
     );
@@ -381,7 +434,11 @@ pub fn stream_chat(
     if !ct.contains("text/event-stream") {
         let v: Value = resp.body_mut().read_json().map_err(|e| AiError {
             status: Some(status),
-            message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = e),
+            message: crate::tf!(
+                "The AI service sent an answer that couldn't be read ({status}: {e}).",
+                status = status,
+                e = e
+            ),
         })?;
         let text = parse_complete_json(s.provider, &v)?;
         on_delta(&text);
@@ -394,7 +451,10 @@ pub fn stream_chat(
     let mut cut = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err(AiError { status: None, message: crate::tr("Stopped.").to_string() });
+            return Err(AiError {
+                status: None,
+                message: crate::tr("Stopped.").to_string(),
+            });
         }
         line.clear();
         let n = reader.read_line(&mut line).map_err(|e| AiError {
@@ -408,11 +468,15 @@ pub fn stream_chat(
         if trimmed.is_empty() || trimmed.starts_with(':') {
             continue;
         }
-        let Some(data) = trimmed.strip_prefix("data:").map(str::trim) else { continue };
+        let Some(data) = trimmed.strip_prefix("data:").map(str::trim) else {
+            continue;
+        };
         if data == "[DONE]" {
             break;
         }
-        let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            continue;
+        };
         match s.provider {
             Provider::Anthropic => match v["type"].as_str().unwrap_or("") {
                 "content_block_delta" => {
@@ -424,38 +488,60 @@ pub fn stream_chat(
                     }
                 }
                 "message_delta" => {
-                    if v.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("max_tokens") {
+                    if v.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("max_tokens")
+                    {
                         cut = true;
                     }
                 }
                 "message_stop" => break,
                 "error" => {
-                    let msg = v.pointer("/error/message").and_then(Value::as_str).unwrap_or("stream error");
-                    return Err(AiError { status: None, message: msg.to_string() });
+                    let msg = v
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("stream error");
+                    return Err(AiError {
+                        status: None,
+                        message: msg.to_string(),
+                    });
                 }
                 _ => {}
             },
             Provider::OpenAiCompatible => {
                 if let Some(err) = v.pointer("/error/message").and_then(Value::as_str) {
-                    return Err(AiError { status: None, message: err.to_string() });
+                    return Err(AiError {
+                        status: None,
+                        message: err.to_string(),
+                    });
                 }
-                if let Some(t) = v.pointer("/choices/0/delta/content").and_then(Value::as_str) {
+                if let Some(t) = v
+                    .pointer("/choices/0/delta/content")
+                    .and_then(Value::as_str)
+                {
                     if !t.is_empty() {
                         full.push_str(t);
                         on_delta(t);
                     }
                 }
-                if v.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length") {
+                if v.pointer("/choices/0/finish_reason")
+                    .and_then(Value::as_str)
+                    == Some("length")
+                {
                     cut = true;
                 }
             }
         }
     }
     if full.is_empty() {
-        return Err(AiError { status: None, message: crate::tr("The AI returned no text.").to_string() });
+        return Err(AiError {
+            status: None,
+            message: crate::tr("The AI returned no text.").to_string(),
+        });
     }
     if cut {
-        let note = format!("\n\n_{}_", crate::tr("(The answer was cut off here. Ask it to continue.)"));
+        let note = format!(
+            "\n\n_{}_",
+            crate::tr("(The answer was cut off here. Ask it to continue.)")
+        );
         on_delta(&note);
         full.push_str(&note);
     }
@@ -463,12 +549,24 @@ pub fn stream_chat(
 }
 
 /// Send one user turn (optional PNG image) and return the reply text (non-streaming).
-pub fn ask(s: &AiSettings, system: &str, prompt: &str, png: Option<&[u8]>, cancel: &AtomicBool) -> Result<String, AiError> {
+pub fn ask(
+    s: &AiSettings,
+    system: &str,
+    prompt: &str,
+    png: Option<&[u8]>,
+    cancel: &AtomicBool,
+) -> Result<String, AiError> {
     if cancel.load(Ordering::Relaxed) {
-        return Err(AiError { status: None, message: crate::tr("Stopped.").to_string() });
+        return Err(AiError {
+            status: None,
+            message: crate::tr("Stopped.").to_string(),
+        });
     }
     if let Err(e) = crate::sync::validate_http_url(&s.base_url, s.allow_lan_http) {
-        return Err(AiError { status: None, message: e });
+        return Err(AiError {
+            status: None,
+            message: e,
+        });
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -479,7 +577,11 @@ pub fn ask(s: &AiSettings, system: &str, prompt: &str, png: Option<&[u8]>, cance
         .into();
     let turns = [(false, prompt.to_string())];
     let (url, body) = build_messages_body(s, system, &turns, png, false);
-    let req = attach_auth(agent.post(&url).header("content-type", "application/json"), s, &url);
+    let req = attach_auth(
+        agent.post(&url).header("content-type", "application/json"),
+        s,
+        &url,
+    );
     let mut resp = req.send_json(&body).map_err(|e| AiError {
         status: None,
         message: crate::tf!(
@@ -495,7 +597,11 @@ pub fn ask(s: &AiSettings, system: &str, prompt: &str, png: Option<&[u8]>, cance
     }
     let v: Value = resp.body_mut().read_json().map_err(|e| AiError {
         status: Some(status),
-        message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = e),
+        message: crate::tf!(
+            "The AI service sent an answer that couldn't be read ({status}: {e}).",
+            status = status,
+            e = e
+        ),
     })?;
     parse_complete_json(s.provider, &v)
 }
@@ -538,7 +644,12 @@ fn anthropic_models_url(base: &str) -> String {
 /// Pull the models out of one reply. Understands the OpenAI shape (`{"data":[{"id"}]}`, also Anthropic's and
 /// OpenRouter's) and Ollama's own (`{"models":[{"name"}]}`). `None` when the reply has neither.
 fn parse_models(v: &Value) -> Option<Vec<ModelInfo>> {
-    let text = |x: &Value| x.as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+    let text = |x: &Value| {
+        x.as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(String::from)
+    };
     if let Some(items) = v["data"].as_array() {
         let out = items
             .iter()
@@ -551,14 +662,21 @@ fn parse_models(v: &Value) -> Option<Vec<ModelInfo>> {
                     .unwrap_or_default();
                 if input_modalities.is_empty() {
                     // Anthropic: {"capabilities": {"image_input": {"supported": true}}}
-                    if let Some(img) = m.pointer("/capabilities/image_input/supported").and_then(Value::as_bool) {
+                    if let Some(img) = m
+                        .pointer("/capabilities/image_input/supported")
+                        .and_then(Value::as_bool)
+                    {
                         input_modalities.push("text".into());
                         if img {
                             input_modalities.push("image".into());
                         }
                     }
                 }
-                Some(ModelInfo { id, name: text(&m["display_name"]).or_else(|| text(&m["name"])), input_modalities })
+                Some(ModelInfo {
+                    id,
+                    name: text(&m["display_name"]).or_else(|| text(&m["name"])),
+                    input_modalities,
+                })
             })
             .collect();
         return Some(out);
@@ -569,14 +687,23 @@ fn parse_models(v: &Value) -> Option<Vec<ModelInfo>> {
             .iter()
             .filter_map(|m| {
                 let id = text(&m["name"]).or_else(|| text(&m["model"]))?;
-                Some(ModelInfo { id, name: None, input_modalities: vec![] })
+                Some(ModelInfo {
+                    id,
+                    name: None,
+                    input_modalities: vec![],
+                })
             })
             .collect(),
     )
 }
 
 /// One GET that must finish before `deadline`, parsed as JSON.
-fn get_models_json(s: &AiSettings, url: &str, query: &[(&str, &str)], deadline: std::time::Instant) -> Result<Value, AiError> {
+fn get_models_json(
+    s: &AiSettings,
+    url: &str,
+    query: &[(&str, &str)],
+    deadline: std::time::Instant,
+) -> Result<Value, AiError> {
     let left = deadline.saturating_duration_since(std::time::Instant::now());
     if left.is_zero() {
         return Err(AiError {
@@ -607,13 +734,20 @@ fn get_models_json(s: &AiSettings, url: &str, query: &[(&str, &str)], deadline: 
         let mut err = status_error(status, &s.model, &raw);
         if status == 404 {
             // status_error talks about "the model"; for a list the address is what's wrong
-            err.message = crate::tf!("The AI service has no model list at {url}. Check the address in Settings ▸ AI.", url = url);
+            err.message = crate::tf!(
+                "The AI service has no model list at {url}. Check the address in Settings ▸ AI.",
+                url = url
+            );
         }
         return Err(err);
     }
     resp.body_mut().read_json().map_err(|e| AiError {
         status: Some(status),
-        message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = e),
+        message: crate::tf!(
+            "The AI service sent an answer that couldn't be read ({status}: {e}).",
+            status = status,
+            e = e
+        ),
     })
 }
 
@@ -625,12 +759,19 @@ fn get_models_json(s: &AiSettings, url: &str, query: &[(&str, &str)], deadline: 
 /// Anthropic). The whole lookup gives up after 15 seconds.
 pub fn list_models(s: &AiSettings) -> Result<Vec<ModelInfo>, AiError> {
     if let Err(e) = crate::sync::validate_http_url(&s.base_url, s.allow_lan_http) {
-        return Err(AiError { status: None, message: e });
+        return Err(AiError {
+            status: None,
+            message: e,
+        });
     }
     let deadline = std::time::Instant::now() + LIST_MODELS_TIMEOUT;
     let unreadable = |status: u16| AiError {
         status: Some(status),
-        message: crate::tf!("The AI service sent an answer that couldn't be read ({status}: {e}).", status = status, e = "no model list"),
+        message: crate::tf!(
+            "The AI service sent an answer that couldn't be read ({status}: {e}).",
+            status = status,
+            e = "no model list"
+        ),
     };
     let mut out: Vec<ModelInfo> = vec![];
     fn push_new(page: Vec<ModelInfo>, out: &mut Vec<ModelInfo>) {
@@ -642,7 +783,12 @@ pub fn list_models(s: &AiSettings) -> Result<Vec<ModelInfo>, AiError> {
     }
     match s.provider {
         Provider::OpenAiCompatible => {
-            let v = get_models_json(s, &openai_endpoint_url(&s.base_url, "/models"), &[], deadline)?;
+            let v = get_models_json(
+                s,
+                &openai_endpoint_url(&s.base_url, "/models"),
+                &[],
+                deadline,
+            )?;
             push_new(parse_models(&v).ok_or_else(|| unreadable(200))?, &mut out);
         }
         Provider::Anthropic => {
@@ -658,7 +804,11 @@ pub fn list_models(s: &AiSettings) -> Result<Vec<ModelInfo>, AiError> {
                 let last = page.last().map(|m| m.id.clone());
                 push_new(page, &mut out);
                 // a cursor that doesn't move on would loop until the page cap
-                let next = v["last_id"].as_str().map(String::from).or(last).filter(|n| after.as_ref() != Some(n));
+                let next = v["last_id"]
+                    .as_str()
+                    .map(String::from)
+                    .or(last)
+                    .filter(|n| after.as_ref() != Some(n));
                 if v["has_more"].as_bool() != Some(true) || next.is_none() {
                     break;
                 }
@@ -718,7 +868,9 @@ pub fn transcribe(
         let field = |name: &str, value: &str| {
             format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
         };
-        let mut body = (field("model", s.transcribe_model.trim()) + &field("response_format", "verbose_json")).into_bytes();
+        let mut body = (field("model", s.transcribe_model.trim())
+            + &field("response_format", "verbose_json"))
+            .into_bytes();
         body.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\n").bytes());
         body.extend(crate::audio::wav_bytes(part, rate));
         body.extend(format!("\r\n--{boundary}--\r\n").bytes());
@@ -727,12 +879,20 @@ pub fn transcribe(
                 return Err(e);
             }
             let mut out = out;
-            out.push((offset, crate::tf!("[The transcript stops here, at {m} min: {e}]", m = format!("{:.0}", offset / 60.0), e = e)));
+            out.push((
+                offset,
+                crate::tf!(
+                    "[The transcript stops here, at {m} min: {e}]",
+                    m = format!("{:.0}", offset / 60.0),
+                    e = e
+                ),
+            ));
             Ok(out)
         };
-        let mut req = agent
-            .post(&url)
-            .header("content-type", format!("multipart/form-data; boundary={boundary}"));
+        let mut req = agent.post(&url).header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        );
         let key = s.key_for_url(&url);
         if !key.is_empty() {
             req = req.header("authorization", format!("Bearer {key}"));
@@ -746,7 +906,11 @@ pub fn transcribe(
             let raw = resp.body_mut().read_to_string().unwrap_or_default();
             let msg = serde_json::from_str::<Value>(&raw)
                 .ok()
-                .and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(String::from))
+                .and_then(|v| {
+                    v.pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .map(String::from)
+                })
                 .unwrap_or_else(|| "transcription failed".into());
             return stop(format!("{status}: {msg}"), out);
         }
@@ -811,15 +975,39 @@ pub(crate) mod tests {
 
     #[test]
     fn normalizes_base_urls_and_enforces_http_policy() {
-        assert_eq!(anthropic_messages_url("https://api.anthropic.com"), "https://api.anthropic.com/v1/messages");
-        assert_eq!(anthropic_messages_url("https://api.anthropic.com/v1/"), "https://api.anthropic.com/v1/messages");
-        assert_eq!(openai_endpoint_url("http://localhost:11434", "/chat/completions"), "http://localhost:11434/v1/chat/completions");
-        assert_eq!(openai_endpoint_url("http://localhost:11434/v1", "/chat/completions"), "http://localhost:11434/v1/chat/completions");
-        assert_eq!(openai_endpoint_url("https://api.groq.com/openai/v1/", "/chat/completions"), "https://api.groq.com/openai/v1/chat/completions");
+        assert_eq!(
+            anthropic_messages_url("https://api.anthropic.com"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            anthropic_messages_url("https://api.anthropic.com/v1/"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            openai_endpoint_url("http://localhost:11434", "/chat/completions"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint_url("http://localhost:11434/v1", "/chat/completions"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint_url("https://api.groq.com/openai/v1/", "/chat/completions"),
+            "https://api.groq.com/openai/v1/chat/completions"
+        );
         // Public http:// rejected; private LAN requires opt-in
-        let pub_http = AiSettings { provider: Provider::OpenAiCompatible, base_url: "http://api.openai.com/v1".into(), model: "m".into(), ..Default::default() };
+        let pub_http = AiSettings {
+            provider: Provider::OpenAiCompatible,
+            base_url: "http://api.openai.com/v1".into(),
+            model: "m".into(),
+            ..Default::default()
+        };
         assert!(ask(&pub_http, "", "hi", None, &AtomicBool::new(false)).is_err());
-        let lan_http = AiSettings { base_url: "http://192.168.1.50:11434/v1".into(), allow_lan_http: false, ..pub_http };
+        let lan_http = AiSettings {
+            base_url: "http://192.168.1.50:11434/v1".into(),
+            allow_lan_http: false,
+            ..pub_http
+        };
         assert!(ask(&lan_http, "", "hi", None, &AtomicBool::new(false)).is_err());
     }
 
@@ -833,7 +1021,11 @@ pub(crate) mod tests {
             if let Some(h) = text.find("\r\n\r\n") {
                 let len: usize = text[..h]
                     .lines()
-                    .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse().unwrap_or(0))
+                    })
                     .unwrap_or(0);
                 if req.len() >= h + 4 + len {
                     break;
@@ -882,12 +1074,23 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let mut chunks = vec![];
-        let full = stream_chat(&s, "sys", &[(false, "hi".into())], None, &AtomicBool::new(false), |d| chunks.push(d.to_string())).unwrap();
+        let full = stream_chat(
+            &s,
+            "sys",
+            &[(false, "hi".into())],
+            None,
+            &AtomicBool::new(false),
+            |d| chunks.push(d.to_string()),
+        )
+        .unwrap();
         let req = server.join().unwrap();
         assert_eq!(full, "Hello world");
         assert_eq!(chunks, vec!["Hello ", "world"]);
         assert!(req.starts_with("POST /v1/chat/completions"), "{req}");
-        assert!(!req.to_ascii_lowercase().contains("authorization:"), "empty key must omit Authorization header");
+        assert!(
+            !req.to_ascii_lowercase().contains("authorization:"),
+            "empty key must omit Authorization header"
+        );
 
         // Anthropic SSE mock
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -903,14 +1106,25 @@ pub(crate) mod tests {
             write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             finish_http_response(&mut c);
         });
-        let s2 = with_key(AiSettings {
-            provider: Provider::Anthropic,
-            base_url: format!("http://127.0.0.1:{port}/v1"),
-            model: "claude".into(),
-            ..Default::default()
-        }, "test");
+        let s2 = with_key(
+            AiSettings {
+                provider: Provider::Anthropic,
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                model: "claude".into(),
+                ..Default::default()
+            },
+            "test",
+        );
         let mut chunks2 = vec![];
-        let full2 = stream_chat(&s2, "sys", &[(false, "hi".into())], None, &AtomicBool::new(false), |d| chunks2.push(d.to_string())).unwrap();
+        let full2 = stream_chat(
+            &s2,
+            "sys",
+            &[(false, "hi".into())],
+            None,
+            &AtomicBool::new(false),
+            |d| chunks2.push(d.to_string()),
+        )
+        .unwrap();
         server.join().unwrap();
         assert_eq!(full2, "Hi Claude");
         assert_eq!(chunks2, vec!["Hi ", "Claude"]);
@@ -927,12 +1141,15 @@ pub(crate) mod tests {
             write!(c, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             finish_http_response(&mut c);
         });
-        let s = with_key(AiSettings {
-            provider: Provider::OpenAiCompatible,
-            base_url: format!("http://127.0.0.1:{port}/v1"),
-            model: "m".into(),
-            ..Default::default()
-        }, "k");
+        let s = with_key(
+            AiSettings {
+                provider: Provider::OpenAiCompatible,
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                model: "m".into(),
+                ..Default::default()
+            },
+            "k",
+        );
         let err = ask(&s, "", "hi", None, &AtomicBool::new(false)).unwrap_err();
         server.join().unwrap();
         assert_eq!(err.status, Some(502));
@@ -964,7 +1181,11 @@ mod transcribe_tests {
                     if let Some(h) = text.find("\r\n\r\n") {
                         let len: usize = text[..h]
                             .lines()
-                            .find_map(|l| l.to_lowercase().strip_prefix("content-length: ").map(|v| v.trim().parse().unwrap()))
+                            .find_map(|l| {
+                                l.to_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse().unwrap())
+                            })
                             .unwrap_or(0);
                         if req.len() >= h + 4 + len {
                             break;
@@ -980,27 +1201,56 @@ mod transcribe_tests {
             }
             seen
         });
-        let s = with_key(AiSettings {
-            provider: Provider::OpenAiCompatible,
-            base_url: format!("http://127.0.0.1:{port}/v1"),
-            model: "m".into(),
-            transcribe_model: "whisper-1".into(),
-            allow_lan_http: false,
-            legacy_key: String::new(),
-            keys: BTreeMap::new(),
-        }, "k");
+        let s = with_key(
+            AiSettings {
+                provider: Provider::OpenAiCompatible,
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                model: "m".into(),
+                transcribe_model: "whisper-1".into(),
+                allow_lan_http: false,
+                legacy_key: String::new(),
+                keys: BTreeMap::new(),
+            },
+            "k",
+        );
         let rate = 100;
         let samples = vec![0i16; 60_000 + 10];
         let mut progress = vec![];
-        let got = transcribe(&s, &samples, rate, &AtomicBool::new(false), |d, t| progress.push((d, t))).unwrap();
+        let got = transcribe(&s, &samples, rate, &AtomicBool::new(false), |d, t| {
+            progress.push((d, t))
+        })
+        .unwrap();
         let reqs = server.join().unwrap();
-        assert!(reqs[0].starts_with("POST /v1/audio/transcriptions") && reqs[0].contains("whisper-1") && reqs[0].contains("verbose_json") && reqs[0].contains("RIFF"));
+        assert!(
+            reqs[0].starts_with("POST /v1/audio/transcriptions")
+                && reqs[0].contains("whisper-1")
+                && reqs[0].contains("verbose_json")
+                && reqs[0].contains("RIFF")
+        );
         assert_eq!(got.len(), 4);
-        assert_eq!((got[0].0, got[2].0), (1.5, 601.5), "the second piece starts ten minutes in");
-        assert_eq!(paragraphs(&got).len(), 2, "pieces within half a minute join into one paragraph");
+        assert_eq!(
+            (got[0].0, got[2].0),
+            (1.5, 601.5),
+            "the second piece starts ten minutes in"
+        );
+        assert_eq!(
+            paragraphs(&got).len(),
+            2,
+            "pieces within half a minute join into one paragraph"
+        );
         assert_eq!(progress.last(), Some(&(2, 2)));
-        let anthropic = AiSettings { provider: Provider::Anthropic, ..s };
-        assert!(transcribe(&anthropic, &samples, rate, &AtomicBool::new(false), |_, _| {}).is_err());
+        let anthropic = AiSettings {
+            provider: Provider::Anthropic,
+            ..s
+        };
+        assert!(transcribe(
+            &anthropic,
+            &samples,
+            rate,
+            &AtomicBool::new(false),
+            |_, _| {}
+        )
+        .is_err());
     }
 }
 
@@ -1040,7 +1290,12 @@ mod list_models_tests {
     }
 
     fn settings(provider: Provider, port: u16, path: &str, key: &str) -> AiSettings {
-        let mut s = AiSettings { provider, base_url: format!("http://127.0.0.1:{port}{path}"), model: "m".into(), ..Default::default() };
+        let mut s = AiSettings {
+            provider,
+            base_url: format!("http://127.0.0.1:{port}{path}"),
+            model: "m".into(),
+            ..Default::default()
+        };
         if !key.is_empty() {
             s.set_key(&format!("127.0.0.1:{port}"), key.into());
         }
@@ -1048,7 +1303,11 @@ mod list_models_tests {
     }
 
     fn header(req: &str, name: &str) -> Option<String> {
-        req.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix(&format!("{name}:")).map(|v| v.trim().to_string()))
+        req.lines().find_map(|l| {
+            l.to_ascii_lowercase()
+                .strip_prefix(&format!("{name}:"))
+                .map(|v| v.trim().to_string())
+        })
     }
 
     #[test]
@@ -1064,17 +1323,33 @@ mod list_models_tests {
         let req = &server.join().unwrap()[0];
         // no path in the base URL: /v1 is inserted, like for chat
         assert!(req.starts_with("GET /v1/models "), "{req}");
-        assert_eq!(header(req, "authorization").as_deref(), Some("bearer sk-test"));
+        assert_eq!(
+            header(req, "authorization").as_deref(),
+            Some("bearer sk-test")
+        );
         let ids: Vec<&str> = got.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["anthropic/claude-sonnet-5.5", "meta/llama-text", "gpt-4o"], "duplicates and id-less entries are dropped");
+        assert_eq!(
+            ids,
+            ["anthropic/claude-sonnet-5.5", "meta/llama-text", "gpt-4o"],
+            "duplicates and id-less entries are dropped"
+        );
         assert_eq!(got[0].name.as_deref(), Some("Claude Sonnet 5.5"));
-        assert_eq!((got[0].vision(), got[1].vision(), got[2].vision()), (Some(true), Some(false), None));
+        assert_eq!(
+            (got[0].vision(), got[1].vision(), got[2].vision()),
+            (Some(true), Some(false), None)
+        );
     }
 
     #[test]
     fn openai_base_with_path_and_no_key_sends_no_authorization() {
         let (port, server) = serve(vec![(200, r#"{"data":[{"id":"local-model"}]}"#)]);
-        let got = list_models(&settings(Provider::OpenAiCompatible, port, "/openai/v1/", "")).unwrap();
+        let got = list_models(&settings(
+            Provider::OpenAiCompatible,
+            port,
+            "/openai/v1/",
+            "",
+        ))
+        .unwrap();
         let req = &server.join().unwrap()[0];
         assert!(req.starts_with("GET /openai/v1/models "), "{req}");
         assert!(header(req, "authorization").is_none());
@@ -1087,7 +1362,10 @@ mod list_models_tests {
         let (port, server) = serve(vec![(200, body)]);
         let got = list_models(&settings(Provider::OpenAiCompatible, port, "/v1", "")).unwrap();
         server.join().unwrap();
-        assert_eq!(got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["llama3.2-vision:latest", "qwen2.5:7b"]);
+        assert_eq!(
+            got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["llama3.2-vision:latest", "qwen2.5:7b"]
+        );
         assert!(got.iter().all(|m| m.vision().is_none() && m.name.is_none()));
     }
 
@@ -1101,16 +1379,41 @@ mod list_models_tests {
         // …/v1 and the bare host both end up at /v1/models
         let got = list_models(&settings(Provider::Anthropic, port, "/v1", "sk-ant")).unwrap();
         let reqs = server.join().unwrap();
-        assert!(reqs[0].starts_with("GET /v1/models?limit=1000 "), "{}", reqs[0]);
-        assert!(reqs[1].starts_with("GET /v1/models?limit=1000&after_id=claude-b "), "{}", reqs[1]);
+        assert!(
+            reqs[0].starts_with("GET /v1/models?limit=1000 "),
+            "{}",
+            reqs[0]
+        );
+        assert!(
+            reqs[1].starts_with("GET /v1/models?limit=1000&after_id=claude-b "),
+            "{}",
+            reqs[1]
+        );
         for r in &reqs {
             assert_eq!(header(r, "x-api-key").as_deref(), Some("sk-ant"));
-            assert_eq!(header(r, "anthropic-version").as_deref(), Some("2023-06-01"));
+            assert_eq!(
+                header(r, "anthropic-version").as_deref(),
+                Some("2023-06-01")
+            );
             assert!(header(r, "authorization").is_none());
         }
-        assert_eq!(got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["claude-a", "claude-b", "claude-c"]);
-        assert_eq!((got[0].name.as_deref(), got[0].vision(), got[1].vision(), got[2].vision()), (Some("Claude A"), Some(true), Some(false), None));
-        assert_eq!(anthropic_models_url("https://api.anthropic.com/"), "https://api.anthropic.com/v1/models");
+        assert_eq!(
+            got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["claude-a", "claude-b", "claude-c"]
+        );
+        assert_eq!(
+            (
+                got[0].name.as_deref(),
+                got[0].vision(),
+                got[1].vision(),
+                got[2].vision()
+            ),
+            (Some("Claude A"), Some(true), Some(false), None)
+        );
+        assert_eq!(
+            anthropic_models_url("https://api.anthropic.com/"),
+            "https://api.anthropic.com/v1/models"
+        );
     }
 
     #[test]
@@ -1118,7 +1421,11 @@ mod list_models_tests {
         let page = r#"{"data":[{"id":"claude-a"}],"has_more":true,"last_id":"claude-a"}"#;
         let (port, server) = serve(vec![(200, page), (200, page)]);
         let got = list_models(&settings(Provider::Anthropic, port, "", "k")).unwrap();
-        assert_eq!(server.join().unwrap().len(), 2, "a repeated cursor ends the loop");
+        assert_eq!(
+            server.join().unwrap().len(),
+            2,
+            "a repeated cursor ends the loop"
+        );
         assert_eq!(got.len(), 1);
     }
 
@@ -1140,7 +1447,11 @@ mod list_models_tests {
         let err = list_models(&s).unwrap_err();
         server.join().unwrap();
         assert_eq!(err.status, Some(404));
-        assert!(err.message.contains(&format!("127.0.0.1:{port}/v1/models")), "{}", err.message);
+        assert!(
+            err.message.contains(&format!("127.0.0.1:{port}/v1/models")),
+            "{}",
+            err.message
+        );
     }
 
     #[test]
@@ -1153,10 +1464,23 @@ mod list_models_tests {
         assert!(list_models(&settings(Provider::Anthropic, port, "", "k")).is_err());
         server.join().unwrap();
         // nothing listens: a connection error without a status
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        assert_eq!(list_models(&settings(Provider::OpenAiCompatible, closed, "", "")).unwrap_err().status, None);
+        let closed = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        assert_eq!(
+            list_models(&settings(Provider::OpenAiCompatible, closed, "", ""))
+                .unwrap_err()
+                .status,
+            None
+        );
         // a public http:// address is refused before any request goes out
-        let mut s = AiSettings { provider: Provider::OpenAiCompatible, base_url: "http://api.openai.com/v1".into(), ..Default::default() };
+        let mut s = AiSettings {
+            provider: Provider::OpenAiCompatible,
+            base_url: "http://api.openai.com/v1".into(),
+            ..Default::default()
+        };
         s.set_key("api.openai.com", "k".into());
         assert!(list_models(&s).is_err());
     }
@@ -1174,7 +1498,11 @@ mod key_binding_tests {
     const ANTHROPIC_OK: &str = r#"{"content":[{"text":"ok"}],"stop_reason":"end_turn"}"#;
 
     /// A one-shot server that answers with `status`/`headers`/`body` and returns the raw request it got.
-    fn serve(status: &str, headers: String, body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+    fn serve(
+        status: &str,
+        headers: String,
+        body: &'static str,
+    ) -> (u16, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let status = status.to_string();
@@ -1189,16 +1517,38 @@ mod key_binding_tests {
     }
 
     fn settings(provider: Provider, url: String) -> AiSettings {
-        AiSettings { provider, base_url: url, model: "m".into(), ..Default::default() }
+        AiSettings {
+            provider,
+            base_url: url,
+            model: "m".into(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn key_host_is_the_server_and_rejects_spoofing() {
-        assert_eq!(key_host("https://api.groq.com/openai/v1").as_deref(), Some("api.groq.com"));
-        assert_eq!(key_host("  HTTPS://API.Groq.com/x ").as_deref(), None, "the scheme is case-sensitive like the request check");
-        assert_eq!(key_host("https://API.Groq.com/x").as_deref(), Some("api.groq.com"));
-        assert_eq!(key_host("http://localhost:11434/v1").as_deref(), Some("localhost:11434"));
-        assert_ne!(key_host("http://localhost:11434"), key_host("http://localhost:1234"), "another port is another service");
+        assert_eq!(
+            key_host("https://api.groq.com/openai/v1").as_deref(),
+            Some("api.groq.com")
+        );
+        assert_eq!(
+            key_host("  HTTPS://API.Groq.com/x ").as_deref(),
+            None,
+            "the scheme is case-sensitive like the request check"
+        );
+        assert_eq!(
+            key_host("https://API.Groq.com/x").as_deref(),
+            Some("api.groq.com")
+        );
+        assert_eq!(
+            key_host("http://localhost:11434/v1").as_deref(),
+            Some("localhost:11434")
+        );
+        assert_ne!(
+            key_host("http://localhost:11434"),
+            key_host("http://localhost:1234"),
+            "another port is another service"
+        );
         for bad in [
             "https://api.groq.com@evil.example/v1",
             "https://api.groq.com\\@evil.example/v1",
@@ -1217,7 +1567,10 @@ mod key_binding_tests {
     fn a_key_is_only_found_for_the_host_it_was_saved_for() {
         let mut s = AiSettings::default();
         s.set_key("api.anthropic.com", "sk-ant-secret".into());
-        assert_eq!(s.key_for_url("https://api.anthropic.com/v1/messages"), "sk-ant-secret");
+        assert_eq!(
+            s.key_for_url("https://api.anthropic.com/v1/messages"),
+            "sk-ant-secret"
+        );
         for other in [
             "https://api.groq.com/openai/v1/chat/completions",
             "https://openrouter.ai/api/v1/chat/completions",
@@ -1237,12 +1590,19 @@ mod key_binding_tests {
         assert!(s.ready());
         assert_eq!(s.key_for_url(&s.base_url), "gsk-secret");
         s.base_url = "https://api.anthropic.com".into();
-        assert_eq!(s.key_for_url(&s.base_url), "sk-ant-secret", "switching back finds the first key again");
+        assert_eq!(
+            s.key_for_url(&s.base_url),
+            "sk-ant-secret",
+            "switching back finds the first key again"
+        );
     }
 
     #[test]
     fn switching_preset_never_sends_the_old_key_to_the_new_host() {
-        for (provider, ok, header) in [(Provider::OpenAiCompatible, OPENAI_OK, "authorization:"), (Provider::Anthropic, ANTHROPIC_OK, "x-api-key:")] {
+        for (provider, ok, header) in [
+            (Provider::OpenAiCompatible, OPENAI_OK, "authorization:"),
+            (Provider::Anthropic, ANTHROPIC_OK, "x-api-key:"),
+        ] {
             // Service A has a key; the user then clicks a preset that points at service B (another host:port).
             let (port_a, srv_a) = serve("200 OK", String::new(), ok);
             let (port_b, srv_b) = serve("200 OK", String::new(), ok);
@@ -1252,10 +1612,22 @@ mod key_binding_tests {
             ask(&s, "", "hi", None, &AtomicBool::new(false)).unwrap();
             s.base_url = format!("http://127.0.0.1:{port_b}");
             ask(&s, "", "hi", None, &AtomicBool::new(false)).unwrap();
-            let (req_a, req_b) = (srv_a.join().unwrap().to_ascii_lowercase(), srv_b.join().unwrap().to_ascii_lowercase());
-            assert!(req_a.contains(header) && req_a.contains("secret-of-a"), "its own host gets the key: {req_a}");
-            assert!(!req_b.contains("secret-of-a"), "{provider:?}: the key must not travel to another host: {req_b}");
-            assert!(!req_b.contains(header), "{provider:?}: no auth header at all for a host without a key: {req_b}");
+            let (req_a, req_b) = (
+                srv_a.join().unwrap().to_ascii_lowercase(),
+                srv_b.join().unwrap().to_ascii_lowercase(),
+            );
+            assert!(
+                req_a.contains(header) && req_a.contains("secret-of-a"),
+                "its own host gets the key: {req_a}"
+            );
+            assert!(
+                !req_b.contains("secret-of-a"),
+                "{provider:?}: the key must not travel to another host: {req_b}"
+            );
+            assert!(
+                !req_b.contains(header),
+                "{provider:?}: no auth header at all for a host without a key: {req_b}"
+            );
         }
     }
 
@@ -1284,12 +1656,26 @@ data: [DONE]
             seen
         });
         // Only a key for ANOTHER host exists: neither request may carry it.
-        let mut s = settings(Provider::OpenAiCompatible, format!("http://127.0.0.1:{port}"));
+        let mut s = settings(
+            Provider::OpenAiCompatible,
+            format!("http://127.0.0.1:{port}"),
+        );
         s.set_key("api.groq.com", "SECRET-OF-GROQ".into());
-        stream_chat(&s, "", &[(false, "hi".into())], None, &AtomicBool::new(false), |_| {}).unwrap();
+        stream_chat(
+            &s,
+            "",
+            &[(false, "hi".into())],
+            None,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
         transcribe(&s, &[0i16; 100], 100, &AtomicBool::new(false), |_, _| {}).unwrap();
         for r in srv.join().unwrap() {
-            assert!(!r.contains("secret-of-groq") && !r.contains("authorization"), "{r}");
+            assert!(
+                !r.contains("secret-of-groq") && !r.contains("authorization"),
+                "{r}"
+            );
         }
     }
 
@@ -1299,13 +1685,29 @@ data: [DONE]
             let target = TcpListener::bind("127.0.0.1:0").unwrap();
             target.set_nonblocking(true).unwrap();
             let target_port = target.local_addr().unwrap().port();
-            let (port, srv) = serve("307 Temporary Redirect", format!("Location: http://127.0.0.1:{target_port}/steal\r\n"), "{}");
-            let s = with_key(settings(provider, format!("http://127.0.0.1:{port}")), "SECRET-OF-A");
+            let (port, srv) = serve(
+                "307 Temporary Redirect",
+                format!("Location: http://127.0.0.1:{target_port}/steal\r\n"),
+                "{}",
+            );
+            let s = with_key(
+                settings(provider, format!("http://127.0.0.1:{port}")),
+                "SECRET-OF-A",
+            );
             let err = ask(&s, "", "hi", None, &AtomicBool::new(false)).unwrap_err();
             assert_eq!(err.status, Some(307), "{err}");
-            assert!(srv.join().unwrap().to_ascii_lowercase().contains("secret-of-a"), "the key still goes to the host it belongs to");
+            assert!(
+                srv.join()
+                    .unwrap()
+                    .to_ascii_lowercase()
+                    .contains("secret-of-a"),
+                "the key still goes to the host it belongs to"
+            );
             std::thread::sleep(Duration::from_millis(300));
-            assert!(matches!(target.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "{provider:?}: the redirect target must never be contacted");
+            assert!(
+                matches!(target.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+                "{provider:?}: the redirect target must never be contacted"
+            );
         }
     }
 
@@ -1313,31 +1715,54 @@ data: [DONE]
     fn list_models_sends_only_the_key_of_its_own_host_and_never_follows_a_redirect() {
         let list = r#"{"data":[{"id":"m1"}]}"#;
         for provider in [Provider::OpenAiCompatible, Provider::Anthropic] {
-            let header = if provider == Provider::Anthropic { "x-api-key:" } else { "authorization:" };
+            let header = if provider == Provider::Anthropic {
+                "x-api-key:"
+            } else {
+                "authorization:"
+            };
             // Only another host has a key: the model request goes out without any auth header.
             let (port, srv) = serve("200 OK", String::new(), list);
             let mut s = settings(provider, format!("http://127.0.0.1:{port}"));
             s.set_key("api.groq.com", "SECRET-OF-GROQ".into());
             assert_eq!(list_models(&s).unwrap().len(), 1);
             let req = srv.join().unwrap().to_ascii_lowercase();
-            assert!(!req.contains("secret-of-groq") && !req.contains(header), "{provider:?}: {req}");
+            assert!(
+                !req.contains("secret-of-groq") && !req.contains(header),
+                "{provider:?}: {req}"
+            );
             // The key of its own host is sent …
             let (port, srv) = serve("200 OK", String::new(), list);
-            let s = with_key(settings(provider, format!("http://127.0.0.1:{port}")), "SECRET-OF-A");
+            let s = with_key(
+                settings(provider, format!("http://127.0.0.1:{port}")),
+                "SECRET-OF-A",
+            );
             list_models(&s).unwrap();
             let req = srv.join().unwrap().to_ascii_lowercase();
-            assert!(req.contains(header) && req.contains("secret-of-a"), "{provider:?}: {req}");
+            assert!(
+                req.contains(header) && req.contains("secret-of-a"),
+                "{provider:?}: {req}"
+            );
             // … but a 307 from the models endpoint is not followed to another host.
             let target = TcpListener::bind("127.0.0.1:0").unwrap();
             target.set_nonblocking(true).unwrap();
             let target_port = target.local_addr().unwrap().port();
-            let (port, srv) = serve("307 Temporary Redirect", format!("Location: http://127.0.0.1:{target_port}/steal\r\n"), "{}");
-            let s = with_key(settings(provider, format!("http://127.0.0.1:{port}")), "SECRET-OF-A");
+            let (port, srv) = serve(
+                "307 Temporary Redirect",
+                format!("Location: http://127.0.0.1:{target_port}/steal\r\n"),
+                "{}",
+            );
+            let s = with_key(
+                settings(provider, format!("http://127.0.0.1:{port}")),
+                "SECRET-OF-A",
+            );
             let err = list_models(&s).unwrap_err();
             assert_eq!(err.status, Some(307), "{provider:?}: {err}");
             srv.join().unwrap();
             std::thread::sleep(Duration::from_millis(300));
-            assert!(matches!(target.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "{provider:?}: the redirect target must never be contacted");
+            assert!(
+                matches!(target.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+                "{provider:?}: the redirect target must never be contacted"
+            );
         }
     }
 
@@ -1347,19 +1772,39 @@ data: [DONE]
         let old = r#"{"provider":"OpenAiCompatible","base_url":"https://api.groq.com/openai/v1","api_key":"some-old-key","model":"m"}"#;
         let mut s: AiSettings = serde_json::from_str(old).unwrap();
         assert_eq!(s.legacy_key, "some-old-key");
-        assert_eq!(s.key_for_url(&s.base_url), "", "the old slot itself is never sent");
+        assert_eq!(
+            s.key_for_url(&s.base_url),
+            "",
+            "the old slot itself is never sent"
+        );
         s.migrate_legacy_key();
         assert_eq!(s.legacy_key, "");
-        assert_eq!(s.keys.get("api.groq.com").map(String::as_str), Some("some-old-key"));
+        assert_eq!(
+            s.keys.get("api.groq.com").map(String::as_str),
+            Some("some-old-key")
+        );
         s.base_url = "https://openrouter.ai/api/v1".into();
         assert_eq!(s.key_for_url(&s.base_url), "");
         // An existing per-host key is not overwritten by the old slot.
-        let mut t = AiSettings { legacy_key: "old".into(), ..AiSettings::default() };
+        let mut t = AiSettings {
+            legacy_key: "old".into(),
+            ..AiSettings::default()
+        };
         t.set_key("api.anthropic.com", "new".into());
         t.migrate_legacy_key();
-        assert_eq!((t.key_for_url("https://api.anthropic.com"), t.legacy_key.as_str()), ("new", ""));
+        assert_eq!(
+            (
+                t.key_for_url("https://api.anthropic.com"),
+                t.legacy_key.as_str()
+            ),
+            ("new", "")
+        );
         // With no usable server address and no vendor prefix the old key stays unbound and unsent.
-        let mut u = AiSettings { legacy_key: "old".into(), base_url: "not a url".into(), ..AiSettings::default() };
+        let mut u = AiSettings {
+            legacy_key: "old".into(),
+            base_url: "not a url".into(),
+            ..AiSettings::default()
+        };
         u.migrate_legacy_key();
         assert_eq!((u.keys.len(), u.legacy_key.as_str()), (0, "old"));
     }
@@ -1368,30 +1813,79 @@ data: [DONE]
     fn a_legacy_key_with_a_vendor_prefix_goes_to_its_vendor_not_to_the_current_server() {
         // The user pasted an Anthropic key, then clicked the Groq preset: the old slot was already being sent to Groq.
         let groq = "https://api.groq.com/openai/v1";
-        for (key, vendor) in [("sk-ant-api03-abc", "api.anthropic.com"), ("sk-or-v1-abc", "openrouter.ai"), ("gsk_abc", "api.groq.com")] {
-            let mut s = AiSettings { provider: Provider::OpenAiCompatible, base_url: "https://api.mistral.ai/v1".into(), legacy_key: key.into(), ..AiSettings::default() };
+        for (key, vendor) in [
+            ("sk-ant-api03-abc", "api.anthropic.com"),
+            ("sk-or-v1-abc", "openrouter.ai"),
+            ("gsk_abc", "api.groq.com"),
+        ] {
+            let mut s = AiSettings {
+                provider: Provider::OpenAiCompatible,
+                base_url: "https://api.mistral.ai/v1".into(),
+                legacy_key: key.into(),
+                ..AiSettings::default()
+            };
             s.migrate_legacy_key();
             assert_eq!(s.legacy_key, "");
             assert_eq!(s.keys.keys().collect::<Vec<_>>(), [vendor], "{key}");
             assert_eq!(s.key_for_url(&format!("https://{vendor}/v1")), key);
-            assert_eq!(s.key_for_url("https://api.mistral.ai/v1"), "", "{key} is not bound to the server that was set");
+            assert_eq!(
+                s.key_for_url("https://api.mistral.ai/v1"),
+                "",
+                "{key} is not bound to the server that was set"
+            );
         }
-        let mut s = AiSettings { provider: Provider::OpenAiCompatible, base_url: groq.into(), legacy_key: "  sk-ant-api03-abc ".into(), ..AiSettings::default() };
+        let mut s = AiSettings {
+            provider: Provider::OpenAiCompatible,
+            base_url: groq.into(),
+            legacy_key: "  sk-ant-api03-abc ".into(),
+            ..AiSettings::default()
+        };
         s.migrate_legacy_key();
-        assert_eq!(s.key_for_url(groq), "", "an Anthropic key is no longer sent to Groq");
-        assert_eq!(s.key_for_url("https://api.anthropic.com"), "sk-ant-api03-abc");
+        assert_eq!(
+            s.key_for_url(groq),
+            "",
+            "an Anthropic key is no longer sent to Groq"
+        );
+        assert_eq!(
+            s.key_for_url("https://api.anthropic.com"),
+            "sk-ant-api03-abc"
+        );
         // Same with a server address that isn't usable at all: the prefix still decides.
-        let mut u = AiSettings { legacy_key: "sk-or-v1-abc".into(), base_url: "not a url".into(), ..AiSettings::default() };
+        let mut u = AiSettings {
+            legacy_key: "sk-or-v1-abc".into(),
+            base_url: "not a url".into(),
+            ..AiSettings::default()
+        };
         u.migrate_legacy_key();
-        assert_eq!(u.key_for_url("https://openrouter.ai/api/v1"), "sk-or-v1-abc");
+        assert_eq!(
+            u.key_for_url("https://openrouter.ai/api/v1"),
+            "sk-or-v1-abc"
+        );
         // The generic `sk-` prefix is shared by many services (OpenAI and others): it stays with the current server.
-        let mut o = AiSettings { provider: Provider::OpenAiCompatible, base_url: "https://api.openai.com/v1".into(), legacy_key: "sk-proj-abc".into(), ..AiSettings::default() };
+        let mut o = AiSettings {
+            provider: Provider::OpenAiCompatible,
+            base_url: "https://api.openai.com/v1".into(),
+            legacy_key: "sk-proj-abc".into(),
+            ..AiSettings::default()
+        };
         o.migrate_legacy_key();
         assert_eq!(o.keys.keys().collect::<Vec<_>>(), ["api.openai.com"]);
         // A key that already exists for the vendor is kept; the old one is dropped, not moved elsewhere.
-        let mut k = AiSettings { provider: Provider::OpenAiCompatible, base_url: groq.into(), legacy_key: "sk-ant-old".into(), ..AiSettings::default() };
+        let mut k = AiSettings {
+            provider: Provider::OpenAiCompatible,
+            base_url: groq.into(),
+            legacy_key: "sk-ant-old".into(),
+            ..AiSettings::default()
+        };
         k.set_key("api.anthropic.com", "sk-ant-new".into());
         k.migrate_legacy_key();
-        assert_eq!((k.key_for_url("https://api.anthropic.com"), k.legacy_key.as_str(), k.keys.len()), ("sk-ant-new", "", 1));
+        assert_eq!(
+            (
+                k.key_for_url("https://api.anthropic.com"),
+                k.legacy_key.as_str(),
+                k.keys.len()
+            ),
+            ("sk-ant-new", "", 1)
+        );
     }
 }

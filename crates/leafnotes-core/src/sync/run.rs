@@ -61,7 +61,8 @@ pub struct PendingBase(Vec<u8>);
 
 impl PendingBase {
     pub fn commit(&self, home: &Path) -> Result<(), String> {
-        write_atomic(&home.join(BASE_FILE), &self.0).map_err(|e| tf!("Couldn't save the sync state: {e}", e = e))
+        write_atomic(&home.join(BASE_FILE), &self.0)
+            .map_err(|e| tf!("Couldn't save the sync state: {e}", e = e))
     }
 }
 
@@ -80,7 +81,6 @@ fn page_stub(p: &Page) -> Page {
         recordings: vec![],
     }
 }
-
 
 type PagePayloads = HashMap<u64, (String, Vec<u8>)>;
 
@@ -101,11 +101,21 @@ fn split_store(store: &Store) -> Result<(Store, PagePayloads), String> {
                     stubs.push(page_stub(p));
                 }
             }
-            sections.push(Section { pages: stubs, ..s.clone_meta() });
+            sections.push(Section {
+                pages: stubs,
+                ..s.clone_meta()
+            });
         }
-        notebooks.push(Notebook { sections, ..n.clone_meta() });
+        notebooks.push(Notebook {
+            sections,
+            ..n.clone_meta()
+        });
     }
-    let library = Store { notebooks, trash: store.trash.clone(), study: store.study.clone() };
+    let library = Store {
+        notebooks,
+        trash: store.trash.clone(),
+        study: store.study.clone(),
+    };
     Ok((library, pages))
 }
 
@@ -181,7 +191,10 @@ fn hydrate_v2(
                         .to_string()
                 })?;
                 let loaded: Page = serde_json::from_slice(&bytes).map_err(|e| {
-                    tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e)
+                    tf!(
+                        "The synced notes couldn't be read ({e}), so nothing was changed.",
+                        e = e
+                    )
                 })?;
                 *p = loaded;
             }
@@ -198,7 +211,13 @@ fn hydrate_v2(
 }
 
 /// One sync round. `home` is this device's data folder. `quick` uses short timeouts (when closing the app).
-pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, String> {
+pub fn run(
+    s: &SyncSettings,
+    home: &Path,
+    local: &Store,
+    first: Option<First>,
+    quick: bool,
+) -> Result<Outcome, String> {
     let remote = connect(s, quick)?;
     // closing the app: the files get about 10 s in all, the rest go next time
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -215,7 +234,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
 
     // Several tries: if another device writes in between, fetch its version and merge again.
     for _ in 0..4 {
-        let known = base.as_ref().map(|b| b.tag.as_str()).filter(|t| !t.is_empty());
+        let known = base
+            .as_ref()
+            .map(|b| b.tag.as_str())
+            .filter(|t| !t.is_empty());
         let shared: Option<SharedState> = match remote.get_library(known)? {
             Got::Same => Some(SharedState::unchanged_since(base.as_ref())?),
             Got::Data(bytes, tag) => {
@@ -248,7 +270,11 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             (Some(sh), _, Some(First::UseShared)) => sh.store.clone(),
             (Some(sh), Some(b), _) => merge(&b.store, local, &sh.store)?,
             (Some(sh), None, Some(First::Merge)) => merge(
-                &Store { notebooks: vec![], trash: vec![], study: HashMap::new() },
+                &Store {
+                    notebooks: vec![],
+                    trash: vec![],
+                    study: HashMap::new(),
+                },
                 local,
                 &sh.store,
             )?,
@@ -256,7 +282,13 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
                 // the untouched sample notebook isn't "this device's notes": the synced ones simply replace it
                 if has_notes(local) && !untouched_sample(local) {
                     return Ok(Outcome::AskFirst {
-                        pages: sh.store.notebooks.iter().flat_map(|n| &n.sections).map(|s| s.pages.len()).sum(),
+                        pages: sh
+                            .store
+                            .notebooks
+                            .iter()
+                            .flat_map(|n| &n.sections)
+                            .map(|s| s.pages.len())
+                            .sum(),
                     });
                 }
                 sh.store.clone()
@@ -267,8 +299,13 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
         // Compute referenced attachments so we never upload local orphan files.
         let referenced = storage::store_files(&merged);
         let merged_legacy_locked = storage::has_unmanifested_locked_section(&merged)
-            || shared.as_ref().is_some_and(|sh| sh.legacy_locked && storage::has_unmanifested_locked_section(&sh.store));
-        let mut have: Vec<String> = shared.as_ref().map(|sh| sh.files.clone()).unwrap_or_default();
+            || shared.as_ref().is_some_and(|sh| {
+                sh.legacy_locked && storage::has_unmanifested_locked_section(&sh.store)
+            });
+        let mut have: Vec<String> = shared
+            .as_ref()
+            .map(|sh| sh.files.clone())
+            .unwrap_or_default();
         let mut have_set: HashSet<String> = have.iter().cloned().collect();
         let (mut up, mut down) = (0, 0);
 
@@ -282,7 +319,8 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             }
             if s.max_recording_mb > 0
                 && f.ends_with(".wav")
-                && std::fs::metadata(files.join(&f)).is_ok_and(|m| m.len() > s.max_recording_mb as u64 * 1_000_000)
+                && std::fs::metadata(files.join(&f))
+                    .is_ok_and(|m| m.len() > s.max_recording_mb as u64 * 1_000_000)
             {
                 continue;
             }
@@ -338,7 +376,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
 
         // Split merged store into library stubs + per-page payloads and upload only changed pages.
         let (library, merged_pages) = split_store(&merged)?;
-        let merged_page_hashes: HashMap<u64, String> = merged_pages.iter().map(|(&id, (h, _))| (id, h.clone())).collect();
+        let merged_page_hashes: HashMap<u64, String> = merged_pages
+            .iter()
+            .map(|(&id, (h, _))| (id, h.clone()))
+            .collect();
         let remote_hashes = shared.as_ref().map(|sh| &sh.page_hashes);
 
         let need_write = shared.as_ref().is_none_or(|sh| {
@@ -350,7 +391,10 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
         });
 
         let tag = if !need_write {
-            shared.as_ref().and_then(|sh| sh.tag.clone()).unwrap_or_default()
+            shared
+                .as_ref()
+                .and_then(|sh| sh.tag.clone())
+                .unwrap_or_default()
         } else {
             for (&id, (h, bytes)) in &merged_pages {
                 let already_remote = remote_hashes.and_then(|m| m.get(&id)) == Some(h);
@@ -399,9 +443,14 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
             store: merged.clone(),
         })
         .map_err(|e| e.to_string())?;
-        let problem = failed
-            .first()
-            .map(|(f, e)| tf!("{n} file(s) couldn't be synced this time (first: {f}: {e}).", n = failed.len(), f = f, e = e));
+        let problem = failed.first().map(|(f, e)| {
+            tf!(
+                "{n} file(s) couldn't be synced this time (first: {f}: {e}).",
+                n = failed.len(),
+                f = f,
+                e = e
+            )
+        });
         let changed = canon(&merged) != canon(local);
         return Ok(Outcome::Synced {
             store: merged,
@@ -420,10 +469,17 @@ fn parse_manifest_v2(bytes: &[u8]) -> Result<RemoteManifest, String> {
         crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string()
     })?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
-        return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
+        return Err(crate::tr(
+            "The synced notes come from a newer Leaf Notes — update this app to keep syncing.",
+        )
+        .into());
     }
-    serde_json::from_value::<RemoteManifest>(v)
-        .map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))
+    serde_json::from_value::<RemoteManifest>(v).map_err(|e| {
+        tf!(
+            "The synced notes couldn't be read ({e}), so nothing was changed.",
+            e = e
+        )
+    })
 }
 
 fn parse_shared_v1(bytes: &[u8]) -> Result<(Store, Vec<String>), String> {
@@ -431,14 +487,26 @@ fn parse_shared_v1(bytes: &[u8]) -> Result<(Store, Vec<String>), String> {
         crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string()
     })?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
-        return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
+        return Err(crate::tr(
+            "The synced notes come from a newer Leaf Notes — update this app to keep syncing.",
+        )
+        .into());
     }
     let store: Store = serde_json::from_value(v.get("store").cloned().unwrap_or(Value::Null))
-        .map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))?;
+        .map_err(|e| {
+            tf!(
+                "The synced notes couldn't be read ({e}), so nothing was changed.",
+                e = e
+            )
+        })?;
     let files = v
         .get("files")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| f.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     Ok((store, files))
 }
@@ -460,12 +528,16 @@ fn untouched_sample(s: &Store) -> bool {
 }
 
 fn has_notes(s: &Store) -> bool {
-    s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).any(|p| {
-        !p.blocks.is_empty()
-            || !p.strokes.is_empty()
-            || p.cards.iter().any(|c| !c.front.is_empty())
-            || (!p.title.trim().is_empty() && p.title != "Untitled page")
-    })
+    s.notebooks
+        .iter()
+        .flat_map(|n| &n.sections)
+        .flat_map(|s| &s.pages)
+        .any(|p| {
+            !p.blocks.is_empty()
+                || !p.strokes.is_empty()
+                || p.cards.iter().any(|c| !c.front.is_empty())
+                || (!p.title.trim().is_empty() && p.title != "Untitled page")
+        })
 }
 
 fn list_files(dir: &Path) -> Vec<String> {
@@ -491,16 +563,29 @@ mod shared_state_tests {
 
     #[test]
     fn unchanged_without_a_base_is_a_typed_error() {
-        assert!(matches!(SharedState::unchanged_since(None), Err(SyncError::MissingBase)));
+        assert!(matches!(
+            SharedState::unchanged_since(None),
+            Err(SyncError::MissingBase)
+        ));
         let e = String::from(SyncError::MissingBase);
         assert!(e.contains("Your notes on this device are safe"), "{e}");
     }
 
     #[test]
     fn unchanged_hands_back_the_saved_base() {
-        let base = Base { target: "t".into(), tag: "tag-1".into(), files: vec!["a.png".into()], page_hashes: HashMap::new(), legacy_locked: false, store: sample() };
+        let base = Base {
+            target: "t".into(),
+            tag: "tag-1".into(),
+            files: vec!["a.png".into()],
+            page_hashes: HashMap::new(),
+            legacy_locked: false,
+            store: sample(),
+        };
         let s = SharedState::unchanged_since(Some(&base)).expect("a base");
-        assert_eq!((s.tag.as_deref(), s.files.as_slice(), s.from_v1), (Some("tag-1"), &["a.png".to_string()][..], false));
+        assert_eq!(
+            (s.tag.as_deref(), s.files.as_slice(), s.from_v1),
+            (Some("tag-1"), &["a.png".to_string()][..], false)
+        );
         assert_eq!(s.store.notebooks.len(), base.store.notebooks.len());
     }
 }

@@ -12,9 +12,9 @@
 //!
 //! The Paste button of `fields::secret_field` (next to API keys, passwords and addresses) reads the clipboard directly.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))] // the bridge itself is Android-only; its logic is tested everywhere
-use eframe::egui::{Event, OutputCommand};
 #[cfg(target_os = "android")]
 use eframe::egui;
+use eframe::egui::{Event, OutputCommand};
 
 /// Sits in egui-winit's internal clipboard so that Ctrl+V always produces a `Paste` event; never reaches a text field.
 pub(crate) const PRIMER: &str = "\u{200b}";
@@ -31,7 +31,13 @@ pub(crate) enum Outgoing {
 
 /// The last text copy in the frame's output wins, as it does in egui-winit.
 pub(crate) fn outgoing(commands: &[OutputCommand]) -> Outgoing {
-    match commands.iter().rev().find_map(|c| if let OutputCommand::CopyText(t) = c { Some(t) } else { None }) {
+    match commands.iter().rev().find_map(|c| {
+        if let OutputCommand::CopyText(t) = c {
+            Some(t)
+        } else {
+            None
+        }
+    }) {
         None => Outgoing::Nothing,
         Some(t) if t == PRIMER => Outgoing::Nothing,
         Some(t) if t.is_empty() => Outgoing::Emptied,
@@ -43,12 +49,17 @@ pub(crate) fn outgoing(commands: &[OutputCommand]) -> Outgoing {
 /// there is a paste, and answers `None` when the clipboard can't be asked (then the app-internal text stays, if it is
 /// real) or `Some("")` when it holds nothing pasteable as text (then there is nothing to paste).
 pub(crate) fn rewrite_pastes(events: &mut Vec<Event>, read: impl FnOnce() -> Option<String>) {
-    if !events.iter().any(|e| matches!(e, Event::Paste(_))) { return; }
+    if !events.iter().any(|e| matches!(e, Event::Paste(_))) {
+        return;
+    }
     let system = read();
     events.retain_mut(|e| {
         let Event::Paste(text) = e else { return true };
         match &system {
-            Some(s) if !s.is_empty() => { *text = s.replace("\r\n", "\n"); true }
+            Some(s) if !s.is_empty() => {
+                *text = s.replace("\r\n", "\n");
+                true
+            }
             Some(_) => false,
             None => text != PRIMER,
         }
@@ -57,19 +68,27 @@ pub(crate) fn rewrite_pastes(events: &mut Vec<Event>, read: impl FnOnce() -> Opt
 
 /// The system clipboard's text: `None` when it can't be read, `Some("")` when it holds no text.
 #[cfg(target_os = "android")]
-pub(crate) fn get_text() -> Option<String> { crate::droid::clipboard_text() }
+pub(crate) fn get_text() -> Option<String> {
+    crate::droid::clipboard_text()
+}
 
 /// Put text on the system clipboard (false: it didn't work).
 #[cfg(target_os = "android")]
-pub(crate) fn set_text(text: &str) -> bool { crate::droid::set_clipboard_text(text) }
+pub(crate) fn set_text(text: &str) -> bool {
+    crate::droid::set_clipboard_text(text)
+}
 
 #[cfg(target_os = "android")]
 #[derive(Default)]
-pub(crate) struct Bridge { primed: bool }
+pub(crate) struct Bridge {
+    primed: bool,
+}
 
 #[cfg(target_os = "android")]
 impl egui::Plugin for Bridge {
-    fn debug_name(&self) -> &'static str { "leafnotes clipboard bridge" }
+    fn debug_name(&self) -> &'static str {
+        "leafnotes clipboard bridge"
+    }
 
     fn input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
         rewrite_pastes(&mut input.events, get_text);
@@ -78,42 +97,61 @@ impl egui::Plugin for Bridge {
     fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
         let commands = &mut output.platform_output.commands;
         let out = outgoing(commands);
-        let reprime = matches!(out, Outgoing::Emptied) || (!self.primed && matches!(out, Outgoing::Nothing));
-        if let Outgoing::Text(t) = out { set_text(&t); }
-        if reprime { commands.push(OutputCommand::CopyText(PRIMER.into())); }
+        let reprime =
+            matches!(out, Outgoing::Emptied) || (!self.primed && matches!(out, Outgoing::Nothing));
+        if let Outgoing::Text(t) = out {
+            set_text(&t);
+        }
+        if reprime {
+            commands.push(OutputCommand::CopyText(PRIMER.into()));
+        }
         self.primed = true;
     }
 }
 
 /// Whether the Paste button of `fields::secret_field` can read the system clipboard (Android; tests have a stand-in).
 /// On the desktop Ctrl+V pastes into the focused box.
-pub(crate) const fn can_read() -> bool { cfg!(any(target_os = "android", test)) }
+pub(crate) const fn can_read() -> bool {
+    cfg!(any(target_os = "android", test))
+}
 
 // The text the tests pretend is on the system clipboard (`None`: can't be read).
 #[cfg(all(test, not(target_os = "android")))]
 thread_local! { pub(crate) static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) }; }
 
 #[cfg(all(test, not(target_os = "android")))]
-pub(crate) fn get_text() -> Option<String> { TEST_CLIPBOARD.with(|c| c.borrow().clone()) }
+pub(crate) fn get_text() -> Option<String> {
+    TEST_CLIPBOARD.with(|c| c.borrow().clone())
+}
 
 #[cfg(not(any(test, target_os = "android")))]
-pub(crate) fn get_text() -> Option<String> { None }
+pub(crate) fn get_text() -> Option<String> {
+    None
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn copy(t: &str) -> OutputCommand { OutputCommand::CopyText(t.into()) }
+    fn copy(t: &str) -> OutputCommand {
+        OutputCommand::CopyText(t.into())
+    }
 
     #[test]
     fn last_copy_wins() {
-        assert_eq!(outgoing(&[copy("a"), copy("b")]), Outgoing::Text("b".into()));
+        assert_eq!(
+            outgoing(&[copy("a"), copy("b")]),
+            Outgoing::Text("b".into())
+        );
     }
 
     #[test]
     fn no_copy_no_change() {
         assert_eq!(outgoing(&[]), Outgoing::Nothing);
-        assert_eq!(outgoing(&[OutputCommand::TextSelectionSettled("x".into())]), Outgoing::Nothing);
+        assert_eq!(
+            outgoing(&[OutputCommand::TextSelectionSettled("x".into())]),
+            Outgoing::Nothing
+        );
     }
 
     #[test]
@@ -130,7 +168,10 @@ mod tests {
     fn paste_takes_the_system_text() {
         let mut ev = vec![Event::Paste("old".into()), Event::Text("x".into())];
         rewrite_pastes(&mut ev, || Some("sk-key\r\nline".into()));
-        assert_eq!(ev, vec![Event::Paste("sk-key\nline".into()), Event::Text("x".into())]);
+        assert_eq!(
+            ev,
+            vec![Event::Paste("sk-key\nline".into()), Event::Text("x".into())]
+        );
     }
 
     #[test]

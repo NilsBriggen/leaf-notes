@@ -68,16 +68,23 @@ pub fn check(current: &'static str, skip: String) -> Receiver<UpdateResult> {
                 .map_err(|e| crate::tf!("Couldn't check for updates: {e}", e = e))?;
             let status = resp.status();
             if !status.is_success() {
-                return Err(crate::tf!("Couldn't check for updates ({status}).", status = status));
+                return Err(crate::tf!(
+                    "Couldn't check for updates ({status}).",
+                    status = status
+                ));
             }
             let v: serde_json::Value = resp
                 .body_mut()
                 .read_json()
                 .map_err(|e| crate::tf!("Couldn't read the update response: {e}", e = e))?;
-            let list = v.as_array().ok_or_else(|| crate::tr("Unexpected update response.").to_string())?;
+            let list = v
+                .as_array()
+                .ok_or_else(|| crate::tr("Unexpected update response.").to_string())?;
             let newest = list
                 .iter()
-                .filter(|r| r["draft"] != true && (r["prerelease"] != true || current.contains('-')))
+                .filter(|r| {
+                    r["draft"] != true && (r["prerelease"] != true || current.contains('-'))
+                })
                 .filter_map(|r| {
                     let direct = r["assets"].as_array().and_then(|a| pick_asset(a));
                     let notes: String = r["body"]
@@ -109,7 +116,12 @@ pub fn cmp(a: &str, b: &str) -> Ordering {
         let v = v.trim().trim_start_matches('v');
         let v = v.split_once('+').map_or(v, |(core, _)| core);
         let (nums, pre) = v.split_once('-').map_or((v, ""), |(n, p)| (n, p));
-        let n: Vec<u64> = nums.split('.').map(|x| x.parse().unwrap_or(0)).chain(std::iter::repeat(0)).take(3).collect();
+        let n: Vec<u64> = nums
+            .split('.')
+            .map(|x| x.parse().unwrap_or(0))
+            .chain(std::iter::repeat(0))
+            .take(3)
+            .collect();
         (n, pre)
     }
     let (na, pa) = split(a);
@@ -154,10 +166,18 @@ mod tests {
     #[test]
     fn compares_versions() {
         assert_eq!(cmp("v0.2.0-beta", "0.1.2"), Greater);
-        assert_eq!(cmp("v0.1.2-beta", "0.1.2"), Less, "a beta comes before the release");
+        assert_eq!(
+            cmp("v0.1.2-beta", "0.1.2"),
+            Less,
+            "a beta comes before the release"
+        );
         assert_eq!(cmp("v0.1.10", "0.1.9"), Greater);
         assert_eq!(cmp("v0.2.0", "0.2.0"), Equal);
-        assert_eq!(cmp("v0.2.0-beta.10", "v0.2.0-beta.2"), Greater, "numeric prerelease identifiers");
+        assert_eq!(
+            cmp("v0.2.0-beta.10", "v0.2.0-beta.2"),
+            Greater,
+            "numeric prerelease identifiers"
+        );
         assert_eq!(cmp("v0.2.0-alpha.1", "v0.2.0-alpha"), Greater);
     }
 }

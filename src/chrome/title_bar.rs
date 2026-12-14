@@ -180,21 +180,50 @@ impl NotesApp {
 
     pub(crate) fn tab_names(&self) -> [String; 6] {
         let due = self.st.cache.due_now;
-        let study = if due > 0 { tf!("Study · {due}", due = due) } else { tr("Study").to_string() };
-        [tr("Home").into(), tr("Insert").into(), tr("Draw").into(), tr("AI").into(), study, tr("View").into()]
+        let study = if due > 0 {
+            tf!("Study · {due}", due = due)
+        } else {
+            tr("Study").to_string()
+        };
+        [
+            tr("Home").into(),
+            tr("Insert").into(),
+            tr("Draw").into(),
+            tr("AI").into(),
+            study,
+            tr("View").into(),
+        ]
     }
 
     /// The width the tab pill takes with `pad` around each name.
     fn tabs_width(&self, ui: &egui::Ui, pad: f32) -> f32 {
-        self.tab_names().iter().map(|n| ui.painter().layout_no_wrap(n.clone(), FontId::proportional(14.0), Color32::WHITE).size().x + pad).sum::<f32>() + 8.0
+        self.tab_names()
+            .iter()
+            .map(|n| {
+                ui.painter()
+                    .layout_no_wrap(n.clone(), FontId::proportional(14.0), Color32::WHITE)
+                    .size()
+                    .x
+                    + pad
+            })
+            .sum::<f32>()
+            + 8.0
     }
 
     /// The ribbon tabs as a segmented pill; shrinks padding first and adds visible overflow cue on narrow phones.
     pub(crate) fn tabs(&mut self, ui: &mut egui::Ui) {
         let show_expand = !self.st.p.ribbon_open;
-        let expand_w = if show_expand { crate::touch::tap(30.0) } else { 0.0 };
+        let expand_w = if show_expand {
+            crate::touch::tap(30.0)
+        } else {
+            0.0
+        };
         let avail = (ui.available_width() - expand_w).max(80.0);
-        let mut pad = if avail < 440.0 || self.st.nav.short { 16.0 } else { 30.0 };
+        let mut pad = if avail < 440.0 || self.st.nav.short {
+            16.0
+        } else {
+            30.0
+        };
         if self.tabs_width(ui, pad) > avail + 1.0 {
             pad = 10.0;
         }
@@ -207,7 +236,9 @@ impl NotesApp {
                 .max_width(avail)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .auto_shrink([false, true]);
-            if let Some(off) = pending { sa = sa.horizontal_scroll_offset(off); }
+            if let Some(off) = pending {
+                sa = sa.horizontal_scroll_offset(off);
+            }
             let out = sa.show(ui, |ui| self.tabs_inner(ui, pad));
             let max_x = (out.content_size.x - out.inner_rect.width()).max(0.0);
             if max_x > 2.0 {
@@ -216,25 +247,79 @@ impl NotesApp {
                 let p = ui.painter();
                 let step = (out.inner_rect.width() * 0.5).max(80.0);
                 if off > 2.0 {
-                    let r = Rect::from_center_size(Pos2::new(out.inner_rect.left() + 10.0, out.inner_rect.center().y), Vec2::new(20.0, 26.0));
-                    let resp = ui.interact(crate::touch::hit(r), ui.scope_id().with("tabs-l"), Sense::click());
-                    p.rect(r, 8.0, bg, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
-                    p.text(r.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(15.0), ui.visuals().strong_text_color());
-                    if resp.clicked() { ui.data_mut(|d| d.insert_temp(nudge_id, (off - step).max(0.0))); ui.ctx().request_repaint(); }
+                    let r = Rect::from_center_size(
+                        Pos2::new(out.inner_rect.left() + 10.0, out.inner_rect.center().y),
+                        Vec2::new(20.0, 26.0),
+                    );
+                    let resp = ui.interact(
+                        crate::touch::hit(r),
+                        ui.scope_id().with("tabs-l"),
+                        Sense::click(),
+                    );
+                    p.rect(
+                        r,
+                        8.0,
+                        bg,
+                        ui.visuals().widgets.noninteractive.bg_stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                    p.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        "‹",
+                        FontId::proportional(15.0),
+                        ui.visuals().strong_text_color(),
+                    );
+                    if resp.clicked() {
+                        ui.data_mut(|d| d.insert_temp(nudge_id, (off - step).max(0.0)));
+                        ui.ctx().request_repaint();
+                    }
                 }
                 if off < max_x - 2.0 {
-                    let r = Rect::from_center_size(Pos2::new(out.inner_rect.right() - 10.0, out.inner_rect.center().y), Vec2::new(20.0, 26.0));
-                    let resp = ui.interact(crate::touch::hit(r), ui.scope_id().with("tabs-r"), Sense::click());
-                    p.rect(r, 8.0, bg, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
-                    p.text(r.center(), Align2::CENTER_CENTER, "›", FontId::proportional(15.0), ui.visuals().strong_text_color());
-                    if resp.clicked() { ui.data_mut(|d| d.insert_temp(nudge_id, (off + step).min(max_x))); ui.ctx().request_repaint(); }
+                    let r = Rect::from_center_size(
+                        Pos2::new(out.inner_rect.right() - 10.0, out.inner_rect.center().y),
+                        Vec2::new(20.0, 26.0),
+                    );
+                    let resp = ui.interact(
+                        crate::touch::hit(r),
+                        ui.scope_id().with("tabs-r"),
+                        Sense::click(),
+                    );
+                    p.rect(
+                        r,
+                        8.0,
+                        bg,
+                        ui.visuals().widgets.noninteractive.bg_stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                    p.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        "›",
+                        FontId::proportional(15.0),
+                        ui.visuals().strong_text_color(),
+                    );
+                    if resp.clicked() {
+                        ui.data_mut(|d| d.insert_temp(nudge_id, (off + step).min(max_x)));
+                        ui.ctx().request_repaint();
+                    }
                 }
             }
         } else {
             self.tabs_inner(ui, pad);
         }
         if show_expand
-            && ui.add(crate::touch::button(RichText::new("⌄").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false)).tip("Show the toolbar").clicked()
+            && ui
+                .add(
+                    crate::touch::button(
+                        RichText::new("⌄")
+                            .size(16.0)
+                            .color(ui.visuals().weak_text_color()),
+                    )
+                    .frame_when_inactive(false),
+                )
+                .tip("Show the toolbar")
+                .clicked()
         {
             self.st.p.ribbon_open = true;
             self.st.dirty = true;
@@ -245,34 +330,85 @@ impl NotesApp {
         let v = ui.visuals().clone();
         let acc = accent(ui);
         let tab_names = self.tab_names();
-        let names = [Tab::Home, Tab::Insert, Tab::Draw, Tab::Ai, Tab::Study, Tab::View].into_iter().zip(tab_names.iter()).collect::<Vec<_>>();
+        let names = [
+            Tab::Home,
+            Tab::Insert,
+            Tab::Draw,
+            Tab::Ai,
+            Tab::Study,
+            Tab::View,
+        ]
+        .into_iter()
+        .zip(tab_names.iter())
+        .collect::<Vec<_>>();
         let font = FontId::proportional(14.0);
-        let widths: Vec<f32> = tab_names.iter().map(|n| crate::touch::tap(ui.painter().layout_no_wrap(n.to_string(), font.clone(), Color32::WHITE).size().x + pad)).collect();
+        let widths: Vec<f32> = tab_names
+            .iter()
+            .map(|n| {
+                crate::touch::tap(
+                    ui.painter()
+                        .layout_no_wrap(n.to_string(), font.clone(), Color32::WHITE)
+                        .size()
+                        .x
+                        + pad,
+                )
+            })
+            .collect();
         let touch = crate::touch::on();
         let track_h = crate::touch::tap(34.0);
-        let (track, _) = ui.allocate_exact_size(Vec2::new(widths.iter().sum::<f32>() + 8.0, track_h), Sense::hover());
-        ui.painter().rect_filled(track, track_h / 2.0, if v.dark_mode { Color32::from_rgb(30, 36, 37) } else { Color32::from_rgb(222, 229, 226) });
+        let (track, _) = ui.allocate_exact_size(
+            Vec2::new(widths.iter().sum::<f32>() + 8.0, track_h),
+            Sense::hover(),
+        );
+        ui.painter().rect_filled(
+            track,
+            track_h / 2.0,
+            if v.dark_mode {
+                Color32::from_rgb(30, 36, 37)
+            } else {
+                Color32::from_rgb(222, 229, 226)
+            },
+        );
         let mut x = track.left() + 4.0;
         for ((t, name), w) in names.iter().zip(widths) {
-            let r = Rect::from_min_size(Pos2::new(x, track.top() + 4.0), Vec2::new(w, track_h - 8.0));
+            let r =
+                Rect::from_min_size(Pos2::new(x, track.top() + 4.0), Vec2::new(w, track_h - 8.0));
             x += w;
             // the pill is drawn inside the track; the finger target is the track's full height
-            let hit = if touch { Rect::from_min_size(Pos2::new(r.left(), track.top()), Vec2::new(w, track_h)) } else { r };
-            let resp = ui.interact(hit, ui.scope_id().with(("tab", name.as_str())), Sense::click());
+            let hit = if touch {
+                Rect::from_min_size(Pos2::new(r.left(), track.top()), Vec2::new(w, track_h))
+            } else {
+                r
+            };
+            let resp = ui.interact(
+                hit,
+                ui.scope_id().with(("tab", name.as_str())),
+                Sense::click(),
+            );
             focus_ring(ui, &resp, r, 13.0);
             let (label, chosen) = (name.to_string(), self.st.tab == *t);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, &label));
             let sel = self.st.tab == *t;
             let open = self.st.p.ribbon_open;
             if sel && open {
-                ui.painter().add(egui::Shape::rect_filled(r.translate(Vec2::new(0.0, 1.0)), 13.0, Color32::from_black_alpha(18)));
+                ui.painter().add(egui::Shape::rect_filled(
+                    r.translate(Vec2::new(0.0, 1.0)),
+                    13.0,
+                    Color32::from_black_alpha(18),
+                ));
                 ui.painter().rect_filled(r, 13.0, v.extreme_bg_color);
             } else if resp.hovered() {
-                ui.painter().rect_filled(r, 13.0, v.widgets.hovered.weak_bg_fill);
+                ui.painter()
+                    .rect_filled(r, 13.0, v.widgets.hovered.weak_bg_fill);
             }
             let col = if sel && open { acc } else { v.text_color() };
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, name, font.clone(), col);
-            let resp = if sel && open { resp.tip("Click again to fold the toolbar away") } else { resp };
+            ui.painter()
+                .text(r.center(), Align2::CENTER_CENTER, name, font.clone(), col);
+            let resp = if sel && open {
+                resp.tip("Click again to fold the toolbar away")
+            } else {
+                resp
+            };
             if resp.clicked() {
                 self.pick_tab(*t);
             }
@@ -286,7 +422,9 @@ impl NotesApp {
             self.st.tab = t;
             self.st.p.ribbon_open = true;
             self.st.nav.ribbon_sheet = true;
-            if t == Tab::Draw && self.st.canvas.tool == Tool::Type { self.st.canvas.tool = Tool::Pen; }
+            if t == Tab::Draw && self.st.canvas.tool == Tool::Type {
+                self.st.canvas.tool = Tool::Pen;
+            }
             return;
         }
         if self.st.tab == t {
@@ -304,9 +442,25 @@ impl NotesApp {
 
     /// While recording: drop a note on the page that is linked to this moment of the recording.
     pub(crate) fn mark_moment(&mut self) {
-        let at = self.st.audio.recorder.as_ref().map_or(0.0, |r| now_f() - r.3);
+        let at = self
+            .st
+            .audio
+            .recorder
+            .as_ref()
+            .map_or(0.0, |r| now_f() - r.3);
         let y = self.next_free_y();
-        let mut b = block(24.0, y, 260.0, Kind::Text { text: tf!("⚑ Marked at {t}", t = format!("{:02}:{:02}", at as u64 / 60, at as u64 % 60)), heading: 0 });
+        let mut b = block(
+            24.0,
+            y,
+            260.0,
+            Kind::Text {
+                text: tf!(
+                    "⚑ Marked at {t}",
+                    t = format!("{:02}:{:02}", at as u64 / 60, at as u64 % 60)
+                ),
+                heading: 0,
+            },
+        );
         b.tag = Tag::Important;
         let snap = self.page().clone();
         self.st.snap(&snap);

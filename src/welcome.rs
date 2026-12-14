@@ -77,7 +77,10 @@ impl NotesApp {
     /// Decide what to show at start: the tour on a new install, What's new after an update.
     pub(crate) fn greet(&mut self, fresh_install: bool) {
         if fresh_install {
-            self.st.modals.push(ActiveModal::Tour { step: 0, fresh: true });
+            self.st.modals.push(ActiveModal::Tour {
+                step: 0,
+                fresh: true,
+            });
         } else if self.st.p.seen_version != VERSION && CHANGES.iter().any(|(v, _)| *v == VERSION) {
             self.st.modals.push(ActiveModal::News);
         }
@@ -87,19 +90,37 @@ impl NotesApp {
         }
     }
 
-    pub(crate) fn tour_window(&mut self, ctx: &egui::Context, mut step: u8, fresh: bool) -> Option<(u8, bool)> {
+    pub(crate) fn tour_window(
+        &mut self,
+        ctx: &egui::Context,
+        mut step: u8,
+        fresh: bool,
+    ) -> Option<(u8, bool)> {
         const STEPS: u8 = 5;
         let (mut close, mut empty_start) = (false, false);
         let mut open_settings_tab = None;
         let id = egui::Id::unique("tour");
         let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
-        let spec = crate::chrome::sheet::Spec::new(520.0).margin(24).radius(20).top((fit.room.height() * 0.08).min(80.0));
+        let spec = crate::chrome::sheet::Spec::new(520.0)
+            .margin(24)
+            .radius(20)
+            .top((fit.room.height() * 0.08).min(80.0));
         // the body scrolls inside the dialog; what stays is the step dots and the Back / Next row (taller on a phone)
         let body_max_h = (fit.max_h(&spec) - if fit.phone { 160.0 } else { 125.0 }).max(80.0);
         let modal = crate::chrome::sheet::modal(ctx, fit, id, spec, |ui, _| {
             let w = ui.available_width();
-            let big = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(tr(t)).font(rich::serif(26.0)).color(ui.visuals().strong_text_color())); ui.add_space(6.0); };
-            let text = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(tr(t)).size(15.0)); ui.add_space(4.0); };
+            let big = |ui: &mut egui::Ui, t: &str| {
+                ui.label(
+                    RichText::new(tr(t))
+                        .font(rich::serif(26.0))
+                        .color(ui.visuals().strong_text_color()),
+                );
+                ui.add_space(6.0);
+            };
+            let text = |ui: &mut egui::Ui, t: &str| {
+                ui.label(RichText::new(tr(t)).size(15.0));
+                ui.add_space(4.0);
+            };
             let min_h = if step == 4 && !fresh {
                 0.0
             } else {
@@ -186,16 +207,57 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 for i in 0..STEPS {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 4.0, if i == step { accent(ui) } else { ui.visuals().widgets.inactive.bg_fill });
+                    ui.painter().circle_filled(
+                        r.center(),
+                        4.0,
+                        if i == step {
+                            accent(ui)
+                        } else {
+                            ui.visuals().widgets.inactive.bg_fill
+                        },
+                    );
                 }
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if step + 1 < STEPS && ui.add(crate::touch::button(RichText::new(tr("Next")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0))).clicked() { step += 1; }
-                    if step + 1 == STEPS && !fresh && ui.add(crate::touch::button(RichText::new(tr("Done")).color(Color32::WHITE)).fill(accent_base()).min_tap(Vec2::new(90.0, 30.0))).clicked() { close = true; }
-                    if step > 0 && ui.button(tr("Back")).clicked() { step -= 1; }
-                    if step + 1 < STEPS && ui.add(crate::touch::button(tr("Skip")).frame_when_inactive(false)).clicked() { close = true; }
+                    if step + 1 < STEPS
+                        && ui
+                            .add(
+                                crate::touch::button(
+                                    RichText::new(tr("Next")).color(Color32::WHITE),
+                                )
+                                .fill(accent_base())
+                                .min_tap(Vec2::new(90.0, 30.0)),
+                            )
+                            .clicked()
+                    {
+                        step += 1;
+                    }
+                    if step + 1 == STEPS
+                        && !fresh
+                        && ui
+                            .add(
+                                crate::touch::button(
+                                    RichText::new(tr("Done")).color(Color32::WHITE),
+                                )
+                                .fill(accent_base())
+                                .min_tap(Vec2::new(90.0, 30.0)),
+                            )
+                            .clicked()
+                    {
+                        close = true;
+                    }
+                    if step > 0 && ui.button(tr("Back")).clicked() {
+                        step -= 1;
+                    }
+                    if step + 1 < STEPS
+                        && ui
+                            .add(crate::touch::button(tr("Skip")).frame_when_inactive(false))
+                            .clicked()
+                    {
+                        close = true;
+                    }
                 });
             });
         });
@@ -205,43 +267,85 @@ impl NotesApp {
         if empty_start {
             let now = now_secs();
             for n in std::mem::take(&mut self.store.notebooks) {
-                self.store.trash.push(Trashed { label: tf!("Notebook “{name}”", name = n.name), deleted: now, item: TrashItem::Notebook(n), at: None });
+                self.store.trash.push(Trashed {
+                    label: tf!("Notebook “{name}”", name = n.name),
+                    deleted: now,
+                    item: TrashItem::Notebook(n),
+                    at: None,
+                });
             }
-            self.store.notebooks = vec![Notebook { id: new_id(), name: tr("My Notebook").into(), color: PALETTE[0], sections: vec![Section { id: new_id(), name: tr("Quick Notes").into(), color: PALETTE[1], pages: vec![Page::new(tr("First page"))], lock: None, locked_files: vec![] }] }];
+            self.store.notebooks = vec![Notebook {
+                id: new_id(),
+                name: tr("My Notebook").into(),
+                color: PALETTE[0],
+                sections: vec![Section {
+                    id: new_id(),
+                    name: tr("Quick Notes").into(),
+                    color: PALETTE[1],
+                    pages: vec![Page::new(tr("First page"))],
+                    lock: None,
+                    locked_files: vec![],
+                }],
+            }];
             (self.nb, self.sec, self.pg) = (0, 0, 0);
             self.st.dirty = true;
             self.st.cache.derived_dirty = true;
         }
-        if close || modal.should_close() { None } else { Some((step, fresh)) }
+        if close || modal.should_close() {
+            None
+        } else {
+            Some((step, fresh))
+        }
     }
 
     pub(crate) fn news_window(&mut self, ctx: &egui::Context) -> bool {
         let mut close = false;
         let id = egui::Id::unique("news");
         let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
-        let spec = crate::chrome::sheet::Spec::new(460.0).margin(20).top((fit.room.height() * 0.08).min(64.0));
+        let spec = crate::chrome::sheet::Spec::new(460.0)
+            .margin(20)
+            .top((fit.room.height() * 0.08).min(64.0));
         // the list gets what the title and the "Got it" button leave
         let max_h = (fit.max_h(&spec) - if fit.phone { 170.0 } else { 130.0 }).clamp(60.0, 420.0);
         let modal = crate::chrome::sheet::modal(ctx, fit, id, spec, |ui, _| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION)).font(rich::serif(20.0)).color(ui.visuals().strong_text_color()));
+                ui.label(
+                    RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION))
+                        .font(rich::serif(20.0))
+                        .color(ui.visuals().strong_text_color()),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui
+                        .add(
+                            crate::touch::button(RichText::new("✕").size(15.0))
+                                .frame_when_inactive(false),
+                        )
+                        .tip("Close (Esc)")
+                        .clicked()
+                    {
+                        close = true;
+                    }
                 });
             });
             ui.add_space(6.0);
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().min_scrolled_height(max_h).max_height(max_h).auto_shrink([false, false]).show(ui, |ui| {
-                if let Some((_, items)) = CHANGES.iter().find(|(v, _)| *v == VERSION) {
-                    for item in *items {
-                        ui.label(RichText::new(format!("•  {}", tr(item))).size(14.0));
-                        ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .min_scrolled_height(max_h)
+                .max_height(max_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    if let Some((_, items)) = CHANGES.iter().find(|(v, _)| *v == VERSION) {
+                        for item in *items {
+                            ui.label(RichText::new(format!("•  {}", tr(item))).size(14.0));
+                            ui.add_space(4.0);
+                        }
                     }
-                }
-            });
+                });
             ui.add_space(8.0);
-            if ui.button(tr("Got it")).clicked() { close = true; }
+            if ui.button(tr("Got it")).clicked() {
+                close = true;
+            }
         });
         !(close || modal.should_close())
     }
@@ -267,53 +371,92 @@ impl NotesApp {
         ];
         let id = egui::Id::unique("help");
         let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
-        let spec = crate::chrome::sheet::Spec::new(560.0).margin(20).top((fit.room.height() * 0.06).min(52.0));
+        let spec = crate::chrome::sheet::Spec::new(560.0)
+            .margin(20)
+            .top((fit.room.height() * 0.06).min(52.0));
         let max_h = (fit.max_h(&spec) - if fit.phone { 250.0 } else { 170.0 }).clamp(60.0, 640.0);
         let modal = crate::chrome::sheet::modal(ctx, fit, id, spec, |ui, _| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("Help")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
+                ui.label(
+                    RichText::new(tr("Help"))
+                        .font(rich::serif(22.0))
+                        .color(ui.visuals().strong_text_color()),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui
+                        .add(
+                            crate::touch::button(RichText::new("✕").size(15.0))
+                                .frame_when_inactive(false),
+                        )
+                        .tip("Close (Esc)")
+                        .clicked()
+                    {
+                        close = true;
+                    }
                 });
             });
             ui.add_space(6.0);
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().min_scrolled_height(max_h).max_height(max_h).auto_shrink([false, false]).show(ui, |ui| {
-                for (title, body) in topics {
-                    ui.label(RichText::new(tr(title)).size(16.0).strong());
-                    let mut body = tr(body).to_string();
-                    if self.st.nav.touch_ui {
-                        if !body.contains(tr("Long-press")) {
-                            body = body.replace("Right-click", tr("Long-press")).replace("Rechtsklick", tr("Long-press")).replace("Clic droit", tr("Long-press"));
+            egui::ScrollArea::vertical()
+                .min_scrolled_height(max_h)
+                .max_height(max_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (title, body) in topics {
+                        ui.label(RichText::new(tr(title)).size(16.0).strong());
+                        let mut body = tr(body).to_string();
+                        if self.st.nav.touch_ui {
+                            if !body.contains(tr("Long-press")) {
+                                body = body
+                                    .replace("Right-click", tr("Long-press"))
+                                    .replace("Rechtsklick", tr("Long-press"))
+                                    .replace("Clic droit", tr("Long-press"));
+                            }
+                            body = body
+                                .replace("Click empty paper", tr("Tap empty paper"))
+                                .replace("Klicke auf leeres Papier", tr("Tap empty paper"))
+                                .replace("Cliquez sur une zone vide", tr("Tap empty paper"))
+                                .replace(" Ctrl+K jumps to any page.", "")
+                                .replace(" Strg+K springt zu jeder Seite.", "")
+                                .replace(" Ctrl+K ouvre n'importe quelle page.", "");
                         }
-                        body = body
-                            .replace("Click empty paper", tr("Tap empty paper"))
-                            .replace("Klicke auf leeres Papier", tr("Tap empty paper"))
-                            .replace("Cliquez sur une zone vide", tr("Tap empty paper"))
-                            .replace(" Ctrl+K jumps to any page.", "")
-                            .replace(" Strg+K springt zu jeder Seite.", "")
-                            .replace(" Ctrl+K ouvre n'importe quelle page.", "");
+                        ui.label(body);
+                        ui.add_space(8.0);
                     }
-                    ui.label(body);
-                    ui.add_space(8.0);
-                }
-            });
+                });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 if ui.button(tr("Show the welcome tour")).clicked() {
-                    self.st.modals.push(ActiveModal::Tour { step: 0, fresh: false });
+                    self.st.modals.push(ActiveModal::Tour {
+                        step: 0,
+                        fresh: false,
+                    });
                     close = true;
                 }
                 if ui.button(tr("What's new")).clicked() {
                     self.st.modals.push(ActiveModal::News);
                 }
                 if ui.button(tr("✉  Send feedback")).clicked() {
-                    let body = format!("\n\n---\nLeaf Notes {VERSION} · {} {}", std::env::consts::OS, std::env::consts::ARCH);
-                    ctx.open_url(egui::OpenUrl::new_tab(format!("{ISSUES}?body={}", enc(&body))));
+                    let body = format!(
+                        "\n\n---\nLeaf Notes {VERSION} · {} {}",
+                        std::env::consts::OS,
+                        std::env::consts::ARCH
+                    );
+                    ctx.open_url(egui::OpenUrl::new_tab(format!(
+                        "{ISSUES}?body={}",
+                        enc(&body)
+                    )));
                 }
             });
-            ui.label(RichText::new(tf!("Leaf Notes {v} · free software under the GPL-3.0", v = VERSION)).size(11.5).weak());
+            ui.label(
+                RichText::new(tf!(
+                    "Leaf Notes {v} · free software under the GPL-3.0",
+                    v = VERSION
+                ))
+                .size(11.5)
+                .weak(),
+            );
         });
         !(close || modal.should_close())
     }
@@ -327,7 +470,10 @@ fn write_crash_report(dir: &std::path::Path, info: &std::panic::PanicHookInfo<'_
         .map(|s| s.to_string())
         .or_else(|| info.payload().downcast_ref::<String>().cloned())
         .unwrap_or_default();
-    let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+    let at = info
+        .location()
+        .map(|l| format!("{}:{}", l.file(), l.line()))
+        .unwrap_or_default();
     let trace = std::backtrace::Backtrace::force_capture().to_string();
     let text = without_home(&format!(
         "Leaf Notes {VERSION} · {} {}\n\npanicked at {at}: {}\n\n{trace}",
@@ -335,7 +481,10 @@ fn write_crash_report(dir: &std::path::Path, info: &std::panic::PanicHookInfo<'_
         std::env::consts::ARCH,
         redact(&msg)
     ));
-    let _ = crate::storage::write_atomic(&dir.join(format!("crash-{}.txt", now_secs())), text.as_bytes());
+    let _ = crate::storage::write_atomic(
+        &dir.join(format!("crash-{}.txt", now_secs())),
+        text.as_bytes(),
+    );
 }
 
 /// Crash reports: if the app itself panics, a short report is kept; next start asks whether to send it.
@@ -362,7 +511,11 @@ pub(crate) fn crash_reports_in(dir: &std::path::Path) -> Vec<std::path::PathBuf>
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("crash-") && n.ends_with(".txt")))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("crash-") && n.ends_with(".txt"))
+        })
         .collect();
     v.sort();
     v.reverse();
@@ -375,11 +528,21 @@ pub(crate) fn crash_reports() -> Vec<std::path::PathBuf> {
 }
 
 impl NotesApp {
-    pub(crate) fn crash_window(&mut self, ctx: &egui::Context, _path: &std::path::Path, text: &str) -> bool {
+    pub(crate) fn crash_window(
+        &mut self,
+        ctx: &egui::Context,
+        _path: &std::path::Path,
+        text: &str,
+    ) -> bool {
         let (mut send, mut delete, mut later) = (false, false, false);
         let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
-        let modal = crate::chrome::sheet::modal(ctx, fit, egui::Id::unique("crash"), crate::chrome::sheet::Spec::new(520.0).no_scroll(), |ui, max_modal_h| {
-            egui::ScrollArea::vertical().id_salt("crash-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
+        let modal = crate::chrome::sheet::modal(
+            ctx,
+            fit,
+            egui::Id::unique("crash"),
+            crate::chrome::sheet::Spec::new(520.0).no_scroll(),
+            |ui, max_modal_h| {
+                egui::ScrollArea::vertical().id_salt("crash-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.label(RichText::new(tr("Leaf Notes closed unexpectedly")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.label(tr("Your notes were saved up to a few seconds before. A short report of what went wrong can help fix it; it contains no notes, only where in the program it happened. You'll see it before it's sent."));
                 ui.add_space(6.0);
@@ -393,41 +556,80 @@ impl NotesApp {
                     if ui.button(tr("Not now")).clicked() { later = true; }
                 });
             });
-        });
-        if later || modal.should_close() { return false; }
+            },
+        );
+        if later || modal.should_close() {
+            return false;
+        }
         if send {
-            let body: String = format!("What were you doing when it happened?\n\n\n```\n{}\n```", report_part(text));
-            ctx.open_url(egui::OpenUrl::new_tab(format!("{ISSUES}?title={}&body={}", enc("Crash report"), enc(&body))));
+            let body: String = format!(
+                "What were you doing when it happened?\n\n\n```\n{}\n```",
+                report_part(text)
+            );
+            ctx.open_url(egui::OpenUrl::new_tab(format!(
+                "{ISSUES}?title={}&body={}",
+                enc("Crash report"),
+                enc(&body)
+            )));
         }
         if send || delete {
-            for p in crash_reports() { let _ = std::fs::remove_file(p); }
+            for p in crash_reports() {
+                let _ = std::fs::remove_file(p);
+            }
             return false;
         }
         true
     }
 }
 
-fn report_part(text: &str) -> String { text.chars().take(2000).collect() }
+fn report_part(text: &str) -> String {
+    text.chars().take(2000).collect()
+}
 
 fn redact(msg: &str) -> String {
     let mut out = String::new();
     let mut quote: Option<char> = None;
     for c in msg.lines().next().unwrap_or("").chars() {
         match quote {
-            Some(q) if c == q => { quote = None; out.push('…'); out.push(c); }
+            Some(q) if c == q => {
+                quote = None;
+                out.push('…');
+                out.push(c);
+            }
             Some(_) => {}
-            None => { out.push(c); if matches!(c, '`' | '"') { quote = Some(c); } }
+            None => {
+                out.push(c);
+                if matches!(c, '`' | '"') {
+                    quote = Some(c);
+                }
+            }
         }
     }
     out.chars().take(300).collect()
 }
 
 fn without_home(s: &str) -> String {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-    if home.len() > 1 { s.replace(&home, "~") } else { s.to_string() }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
+    if home.len() > 1 {
+        s.replace(&home, "~")
+    } else {
+        s.to_string()
+    }
 }
 
-fn enc(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
 
 #[cfg(test)]
 mod tests {
@@ -447,7 +649,9 @@ mod tests {
         assert_eq!(reports.len(), 1);
         let text = std::fs::read_to_string(&reports[0]).unwrap();
         assert!(text.contains("test crash") && text.contains(super::VERSION));
-        let r = super::redact("byte index 3 is not a char boundary of `my secret note`\nmore \"also secret\"");
+        let r = super::redact(
+            "byte index 3 is not a char boundary of `my secret note`\nmore \"also secret\"",
+        );
         assert!(!r.contains("secret") && r.contains("byte index 3"), "{r}");
         let _ = std::fs::remove_dir_all(dir);
     }

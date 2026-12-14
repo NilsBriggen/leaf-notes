@@ -1175,4 +1175,5 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("Title of the new page", "Titel der neuen Seite", "Titre de la nouvelle page"),
     ("a new page", "eine neue Seite", "une nouvelle page"),
     ("＋  New page here", "＋  Neue Seite hier", "＋  Nouvelle page ici"),
+    ("The old version is now a page of its own, next to the current one.", "Die alte Version ist jetzt eine eigene Seite neben der aktuellen.", "L'ancienne version est maintenant une page à part, à côté de la version actuelle."),
 ];

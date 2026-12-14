@@ -36,7 +36,9 @@ pub enum VaultError {
 }
 
 impl From<VaultError> for String {
-    fn from(e: VaultError) -> String { e.to_string() }
+    fn from(e: VaultError) -> String {
+        e.to_string()
+    }
 }
 
 /// Why the notes folder couldn't be loaded (see `storage`).
@@ -48,7 +50,9 @@ pub enum StorageError {
 }
 
 impl From<StorageError> for String {
-    fn from(e: StorageError) -> String { e.to_string() }
+    fn from(e: StorageError) -> String {
+        e.to_string()
+    }
 }
 
 /// Failures of the sync engine that are bugs or corrupt state rather than a network problem.
@@ -63,5 +67,7 @@ pub enum SyncError {
 }
 
 impl From<SyncError> for String {
-    fn from(e: SyncError) -> String { e.to_string() }
+    fn from(e: SyncError) -> String {
+        e.to_string()
+    }
 }

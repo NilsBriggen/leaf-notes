@@ -15,25 +15,51 @@ pub(crate) const TOUCH_GAP: f32 = 6.0;
 thread_local! { static TOUCH: Cell<bool> = const { Cell::new(false) }; }
 
 /// Called every frame with whether the finger layout is on.
-pub(crate) fn set(on: bool) { TOUCH.with(|t| t.set(on)); }
+pub(crate) fn set(on: bool) {
+    TOUCH.with(|t| t.set(on));
+}
 
 /// Whether the frame being drawn is a finger layout.
-pub(crate) fn on() -> bool { TOUCH.with(Cell::get) }
+pub(crate) fn on() -> bool {
+    TOUCH.with(Cell::get)
+}
 
 /// One length (a row height, a button side): `desktop`, or on a touch layout at least [`TOUCH_MIN`].
-pub(crate) fn tap(desktop: f32) -> f32 { if on() { desktop.max(TOUCH_MIN) } else { desktop } }
+pub(crate) fn tap(desktop: f32) -> f32 {
+    if on() {
+        desktop.max(TOUCH_MIN)
+    } else {
+        desktop
+    }
+}
 
 /// A control's size: `desktop`, or on a touch layout at least [`TOUCH_MIN`] each way.
-pub(crate) fn tap_size(desktop: Vec2) -> Vec2 { if on() { desktop.max(Vec2::splat(TOUCH_MIN)) } else { desktop } }
+pub(crate) fn tap_size(desktop: Vec2) -> Vec2 {
+    if on() {
+        desktop.max(Vec2::splat(TOUCH_MIN))
+    } else {
+        desktop
+    }
+}
 
 /// The hit rect of a control drawn as `drawn`: the same, grown around its centre to [`TOUCH_MIN`] each way on a
 /// touch layout (for `ui.interact` on something painted by hand).
 pub(crate) fn hit(drawn: egui::Rect) -> egui::Rect {
-    if on() { egui::Rect::from_center_size(drawn.center(), drawn.size().max(Vec2::splat(TOUCH_MIN))) } else { drawn }
+    if on() {
+        egui::Rect::from_center_size(drawn.center(), drawn.size().max(Vec2::splat(TOUCH_MIN)))
+    } else {
+        drawn
+    }
 }
 
 /// The air between two neighbouring controls: `desktop`, or on a touch layout at least [`TOUCH_GAP`].
-pub(crate) fn gap(desktop: f32) -> f32 { if on() { desktop.max(TOUCH_GAP) } else { desktop } }
+pub(crate) fn gap(desktop: f32) -> f32 {
+    if on() {
+        desktop.max(TOUCH_GAP)
+    } else {
+        desktop
+    }
+}
 
 /// A button that is at least [`TOUCH_MIN`] wide and high on a touch layout (and as egui makes it elsewhere).
 pub(crate) fn button<'a>(content: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
@@ -46,25 +72,43 @@ pub(crate) trait TapExt {
 }
 
 /// A link to `url`: egui's own on a mouse layout; on a finger layout an underlined button, so it has a 44 dp target.
-pub(crate) fn link_to(ui: &mut egui::Ui, text: impl Into<egui::RichText>, url: &str) -> egui::Response {
-    if !on() { return ui.hyperlink_to(text.into(), url); }
+pub(crate) fn link_to(
+    ui: &mut egui::Ui,
+    text: impl Into<egui::RichText>,
+    url: &str,
+) -> egui::Response {
+    if !on() {
+        return ui.hyperlink_to(text.into(), url);
+    }
     let colour = ui.visuals().hyperlink_color;
-    let r = ui.add(button(text.into().color(colour).underline()).frame(false)).on_hover_text(url);
-    if r.clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(url)); }
+    let r = ui
+        .add(button(text.into().color(colour).underline()).frame(false))
+        .on_hover_text(url);
+    if r.clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+    }
     r
 }
 
 /// `ui.small_button` on a mouse layout; a full-size button on a finger layout.
 pub(crate) fn small_button<'a>(content: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
-    if on() { button(content) } else { egui::Button::new(content).small() }
+    if on() {
+        button(content)
+    } else {
+        egui::Button::new(content).small()
+    }
 }
 
 impl TapExt for egui::Button<'_> {
-    fn min_tap(self, desktop: Vec2) -> Self { self.min_size(tap_size(desktop)) }
+    fn min_tap(self, desktop: Vec2) -> Self {
+        self.min_size(tap_size(desktop))
+    }
 }
 
 impl TapExt for egui::TextEdit<'_> {
-    fn min_tap(self, desktop: Vec2) -> Self { self.min_size(tap_size(desktop)) }
+    fn min_tap(self, desktop: Vec2) -> Self {
+        self.min_size(tap_size(desktop))
+    }
 }
 
 #[cfg(test)]

@@ -20,17 +20,25 @@ const STREAM_CHUNK_SAMPLES: usize = 8_192; // ~0.51s of 16 kHz mono = 16 KiB
 /// May the app use the microphone right now? (Desktop systems don't ask apps; Android does.)
 pub fn mic_granted() -> bool {
     #[cfg(target_os = "android")]
-    { android::granted() }
+    {
+        android::granted()
+    }
     #[cfg(not(target_os = "android"))]
-    { true }
+    {
+        true
+    }
 }
 
 /// Show the system's "allow microphone?" dialog (Android); the answer is picked up by polling `mic_granted`.
 pub fn mic_request() -> Result<(), String> {
     #[cfg(target_os = "android")]
-    { android::request() }
+    {
+        android::request()
+    }
     #[cfg(not(target_os = "android"))]
-    { Ok(()) }
+    {
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -49,11 +57,17 @@ mod android {
         ACTIVITY.store(0, std::sync::atomic::Ordering::Release);
     }
 
-    pub(crate) fn with_activity<R>(f: impl for<'j> FnOnce(&mut Env<'j>, JObject<'j>) -> jni::errors::Result<R>) -> Result<R, String> {
+    pub(crate) fn with_activity<R>(
+        f: impl for<'j> FnOnce(&mut Env<'j>, JObject<'j>) -> jni::errors::Result<R>,
+    ) -> Result<R, String> {
         let ctx = ndk_context::android_context();
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) };
         let act = ACTIVITY.load(std::sync::atomic::Ordering::Acquire);
-        let raw = if act != 0 { act as jobject } else { ctx.context() as jobject };
+        let raw = if act != 0 {
+            act as jobject
+        } else {
+            ctx.context() as jobject
+        };
         vm.attach_current_thread(|env: &mut Env<'_>| {
             let activity = unsafe { JObject::from_raw(env, raw) };
             let r = f(env, activity);
@@ -69,13 +83,24 @@ mod android {
     pub fn granted() -> bool {
         with_activity(|env, act| {
             let p = env.new_string(MIC)?;
-            env.call_method(&act, JNIString::new("checkSelfPermission"), jni::jni_sig!("(Ljava/lang/String;)I"), &[(&p).into()])?.i()
+            env.call_method(
+                &act,
+                JNIString::new("checkSelfPermission"),
+                jni::jni_sig!("(Ljava/lang/String;)I"),
+                &[(&p).into()],
+            )?
+            .i()
         }) == Ok(0)
     }
 
     pub fn request() -> Result<(), String> {
         with_activity(|env, act| {
-            env.call_method(&act, JNIString::new("requestMic"), jni::jni_sig!("()V"), &[])?;
+            env.call_method(
+                &act,
+                JNIString::new("requestMic"),
+                jni::jni_sig!("()V"),
+                &[],
+            )?;
             Ok(())
         })
     }
@@ -219,7 +244,9 @@ where
         cfg,
         move |data: &[T], _: &cpal::InputCallbackInfo| {
             // Reuse a preallocated buffer from the writer pool to avoid heap allocations on the audio thread.
-            let mut out = pool_rx.try_recv().unwrap_or_else(|_| Vec::with_capacity(2048));
+            let mut out = pool_rx
+                .try_recv()
+                .unwrap_or_else(|_| Vec::with_capacity(2048));
             out.clear();
             dm.feed(data, &mut out);
             let _ = tx.try_send(out);
@@ -254,7 +281,8 @@ impl Recorder {
         let part = part_path(path);
         let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
         crate::storage::set_private_perms(&part);
-        file.write_all(&wav_header_rate(0, RATE)).map_err(|e| e.to_string())?;
+        file.write_all(&wav_header_rate(0, RATE))
+            .map_err(|e| e.to_string())?;
         let writer = std::thread::spawn(move || -> Result<u64, String> {
             let mut n = 0u64;
             let mut buf = std::io::BufWriter::new(file);
@@ -267,7 +295,8 @@ impl Recorder {
             }
             let mut file = buf.into_inner().map_err(|e| e.to_string())?;
             file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-            file.write_all(&wav_header_rate(n, RATE)).map_err(|e| e.to_string())?;
+            file.write_all(&wav_header_rate(n, RATE))
+                .map_err(|e| e.to_string())?;
             let _ = file.sync_all();
             Ok(n)
         });
@@ -279,17 +308,30 @@ impl Recorder {
             SampleFormat::U16 => input_stream::<u16>(&dev, cfg, tx, pool_rx, error.clone()),
             SampleFormat::I24 => input_stream::<cpal::I24>(&dev, cfg, tx, pool_rx, error.clone()),
             SampleFormat::I32 => input_stream::<i32>(&dev, cfg, tx, pool_rx, error.clone()),
-            f => Err(tf!("Unsupported microphone format {f}", f = format!("{:?}", f))),
+            f => Err(tf!(
+                "Unsupported microphone format {f}",
+                f = format!("{:?}", f)
+            )),
         }?;
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Recorder { stream: Some(stream), writer: Some(writer), path: path.to_path_buf(), error })
+        Ok(Recorder {
+            stream: Some(stream),
+            writer: Some(writer),
+            path: path.to_path_buf(),
+            error,
+        })
     }
 
     /// A recorder with no microphone behind it, for tests: stopping it finishes an empty file.
     #[cfg(test)]
     pub(crate) fn silent(path: &Path) -> Recorder {
         let _ = std::fs::write(part_path(path), wav_header_rate(0, RATE));
-        Recorder { stream: None, writer: Some(std::thread::spawn(|| Ok(0u64))), path: path.to_path_buf(), error: Arc::new(std::sync::Mutex::new(None)) }
+        Recorder {
+            stream: None,
+            writer: Some(std::thread::spawn(|| Ok(0u64))),
+            path: path.to_path_buf(),
+            error: Arc::new(std::sync::Mutex::new(None)),
+        }
     }
 
     /// Stop and finish the file; returns its length in seconds.
@@ -312,7 +354,12 @@ pub fn load_wav(path: &Path) -> Result<Vec<i16>, String> {
     if b.len() < 44 || &b[..4] != b"RIFF" {
         return Err(crate::tr("Not a recording file").into());
     }
-    Ok(b[44..].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect())
+    Ok(b[44..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes(*c))
+        .collect())
 }
 
 /// Inspect a WAV file header without reading its PCM payload into RAM.
@@ -349,7 +396,9 @@ fn spawn_wav_reader(
 ) -> (Receiver<AudioChunk>, std::thread::JoinHandle<()>) {
     let (tx, rx) = sync_channel::<AudioChunk>(16); // max ~256 KiB buffered
     let handle = std::thread::spawn(move || {
-        let Ok(mut file) = std::fs::File::open(&path) else { return };
+        let Ok(mut file) = std::fs::File::open(&path) else {
+            return;
+        };
         let mut cur_gen = 0u64;
         let mut cur_sample = 0usize;
         let _ = file.seek(SeekFrom::Start(44));
@@ -386,7 +435,11 @@ fn spawn_wav_reader(
                 .iter()
                 .map(|c| i16::from_le_bytes(*c))
                 .collect();
-            let mut chunk = AudioChunk { gen: cur_gen, start: cur_sample, samples };
+            let mut chunk = AudioChunk {
+                gen: cur_gen,
+                start: cur_sample,
+                samples,
+            };
             cur_sample += n_samples;
             loop {
                 if stop.load(Ordering::Acquire) || seek_gen.load(Ordering::Acquire) != cur_gen {
@@ -418,14 +471,22 @@ struct StreamCursor {
 
 impl StreamCursor {
     fn new(rx: Receiver<AudioChunk>, total_samples: usize) -> Self {
-        Self { rx, cur: None, next: None, gen: 0, pos: 0.0, total_samples }
+        Self {
+            rx,
+            cur: None,
+            next: None,
+            gen: 0,
+            pos: 0.0,
+            total_samples,
+        }
     }
 
     fn sync_seek(&mut self, seek_gen: &AtomicU64, seek_target: &AtomicU64) {
         let g = seek_gen.load(Ordering::Acquire);
         if g != self.gen {
             self.gen = g;
-            self.pos = (seek_target.load(Ordering::Acquire) as usize).min(self.total_samples) as f64;
+            self.pos =
+                (seek_target.load(Ordering::Acquire) as usize).min(self.total_samples) as f64;
             self.cur = None;
             self.next = None;
             while let Ok(c) = self.rx.try_recv() {
@@ -530,7 +591,11 @@ fn output_stream<T: SizedSample + FromSample<f32>>(
             let step = base * f64::from_bits(speed.load(Ordering::Relaxed)).clamp(0.5, 3.0);
             let on = playing.load(Ordering::Relaxed);
             for frame in out.chunks_mut(ch.max(1)) {
-                let v = if on { cursor.next_sample(step).unwrap_or(0.0) } else { 0.0 };
+                let v = if on {
+                    cursor.next_sample(step).unwrap_or(0.0)
+                } else {
+                    0.0
+                };
                 for x in frame.iter_mut() {
                     *x = T::from_sample(v);
                 }
@@ -553,7 +618,9 @@ impl Player {
     pub fn open(path: &Path, id: u64) -> Result<Player, String> {
         let (total_samples, rate) = inspect_wav(path)?;
         let len = total_samples as f32 / rate as f32;
-        let dev = cpal::default_host().default_output_device().ok_or("No speaker found.")?;
+        let dev = cpal::default_host()
+            .default_output_device()
+            .ok_or("No speaker found.")?;
         let sup = dev.default_output_config().map_err(|e| e.to_string())?;
         let pos = Arc::new(AtomicU64::new(0f64.to_bits()));
         let seek_gen = Arc::new(AtomicU64::new(0));
@@ -571,12 +638,65 @@ impl Player {
         let cursor = StreamCursor::new(rx, total_samples);
         let cfg: cpal::StreamConfig = sup.into();
         let stream = match sup.sample_format() {
-            SampleFormat::F32 => output_stream::<f32>(&dev, cfg, cursor, rate, pos.clone(), seek_gen.clone(), seek_target.clone(), playing.clone(), speed.clone()),
-            SampleFormat::I16 => output_stream::<i16>(&dev, cfg, cursor, rate, pos.clone(), seek_gen.clone(), seek_target.clone(), playing.clone(), speed.clone()),
-            SampleFormat::U16 => output_stream::<u16>(&dev, cfg, cursor, rate, pos.clone(), seek_gen.clone(), seek_target.clone(), playing.clone(), speed.clone()),
-            SampleFormat::I24 => output_stream::<cpal::I24>(&dev, cfg, cursor, rate, pos.clone(), seek_gen.clone(), seek_target.clone(), playing.clone(), speed.clone()),
-            SampleFormat::I32 => output_stream::<i32>(&dev, cfg, cursor, rate, pos.clone(), seek_gen.clone(), seek_target.clone(), playing.clone(), speed.clone()),
-            f => Err(tf!("Unsupported speaker format {f}", f = format!("{:?}", f))),
+            SampleFormat::F32 => output_stream::<f32>(
+                &dev,
+                cfg,
+                cursor,
+                rate,
+                pos.clone(),
+                seek_gen.clone(),
+                seek_target.clone(),
+                playing.clone(),
+                speed.clone(),
+            ),
+            SampleFormat::I16 => output_stream::<i16>(
+                &dev,
+                cfg,
+                cursor,
+                rate,
+                pos.clone(),
+                seek_gen.clone(),
+                seek_target.clone(),
+                playing.clone(),
+                speed.clone(),
+            ),
+            SampleFormat::U16 => output_stream::<u16>(
+                &dev,
+                cfg,
+                cursor,
+                rate,
+                pos.clone(),
+                seek_gen.clone(),
+                seek_target.clone(),
+                playing.clone(),
+                speed.clone(),
+            ),
+            SampleFormat::I24 => output_stream::<cpal::I24>(
+                &dev,
+                cfg,
+                cursor,
+                rate,
+                pos.clone(),
+                seek_gen.clone(),
+                seek_target.clone(),
+                playing.clone(),
+                speed.clone(),
+            ),
+            SampleFormat::I32 => output_stream::<i32>(
+                &dev,
+                cfg,
+                cursor,
+                rate,
+                pos.clone(),
+                seek_gen.clone(),
+                seek_target.clone(),
+                playing.clone(),
+                speed.clone(),
+            ),
+            f => Err(tf!(
+                "Unsupported speaker format {f}",
+                f = format!("{:?}", f)
+            )),
         };
         let stream = match stream {
             Ok(s) => s,
@@ -617,9 +737,18 @@ impl Player {
     pub(crate) fn silent(id: u64, len: f32) -> Player {
         let rate = 8000;
         Player {
-            stream: None, reader: None, stop: Arc::new(AtomicBool::new(false)), pos: Arc::new(AtomicU64::new(0f64.to_bits())),
-            seek_gen: Arc::new(AtomicU64::new(0)), seek_target: Arc::new(AtomicU64::new(0)), playing: Arc::new(AtomicBool::new(false)),
-            speed: Arc::new(AtomicU64::new(1f64.to_bits())), rate, total_samples: (len * rate as f32) as usize, len, id,
+            stream: None,
+            reader: None,
+            stop: Arc::new(AtomicBool::new(false)),
+            pos: Arc::new(AtomicU64::new(0f64.to_bits())),
+            seek_gen: Arc::new(AtomicU64::new(0)),
+            seek_target: Arc::new(AtomicU64::new(0)),
+            playing: Arc::new(AtomicBool::new(false)),
+            speed: Arc::new(AtomicU64::new(1f64.to_bits())),
+            rate,
+            total_samples: (len * rate as f32) as usize,
+            len,
+            id,
         }
     }
 
@@ -658,7 +787,10 @@ mod tests {
         std::fs::write(part_path(&p), bytes).unwrap();
         let secs = finish_unfinished(&p).unwrap();
         assert!((secs - 3.0).abs() < 0.01 && p.exists() && !part_path(&p).exists());
-        assert_eq!(std::fs::read(&p).unwrap()[..44], wav_header_rate(RATE as u64 * 3, RATE)[..]);
+        assert_eq!(
+            std::fs::read(&p).unwrap()[..44],
+            wav_header_rate(RATE as u64 * 3, RATE)[..]
+        );
         let _ = std::fs::remove_file(p);
     }
 
@@ -672,7 +804,13 @@ mod tests {
         let seek_gen = Arc::new(AtomicU64::new(0));
         let seek_target = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
-        let (rx, handle) = spawn_wav_reader(p.clone(), total, seek_gen.clone(), seek_target.clone(), stop.clone());
+        let (rx, handle) = spawn_wav_reader(
+            p.clone(),
+            total,
+            seek_gen.clone(),
+            seek_target.clone(),
+            stop.clone(),
+        );
         let mut cur = StreamCursor::new(rx, total);
         // Wait briefly for initial chunk and verify sample 0
         std::thread::sleep(Duration::from_millis(30));
@@ -706,7 +844,13 @@ mod tests {
 
     #[test]
     fn a_slow_microphone_is_not_padded_with_silence() {
-        let mut dm = Downmix { channels: 1, step: 8_000.0 / RATE as f64, phase: 0.0, sum: 0.0, count: 0 };
+        let mut dm = Downmix {
+            channels: 1,
+            step: 8_000.0 / RATE as f64,
+            phase: 0.0,
+            sum: 0.0,
+            count: 0,
+        };
         let mut out = vec![];
         dm.feed(&vec![0.5f32; 8_000], &mut out);
         assert!((out.len() as i64 - RATE as i64).abs() <= 1, "{}", out.len());
@@ -715,7 +859,13 @@ mod tests {
 
     #[test]
     fn downmixes_to_16k_and_reads_back() {
-        let mut dm = Downmix { channels: 2, step: 48_000.0 / RATE as f64, phase: 0.0, sum: 0.0, count: 0 };
+        let mut dm = Downmix {
+            channels: 2,
+            step: 48_000.0 / RATE as f64,
+            phase: 0.0,
+            sum: 0.0,
+            count: 0,
+        };
         let input: Vec<f32> = (0..48_000)
             .flat_map(|i| {
                 let v = (i as f32 * 0.01).sin() * 0.5;

@@ -9,7 +9,13 @@ impl NotesApp {
     pub(crate) fn nav(&mut self, ui: &mut egui::Ui) {
         let full = ui.ctx().content_rect().width();
         let phone = full < crate::DRAWER_COVER_W;
-        let sec_w = if phone { 150.0 } else if self.st.nav.narrow { 172.0 } else { 204.0 };
+        let sec_w = if phone {
+            150.0
+        } else if self.st.nav.narrow {
+            172.0
+        } else {
+            204.0
+        };
         egui::Panel::left("sections")
             .show_separator_line(false)
             .resizable(false)
@@ -231,46 +237,117 @@ impl NotesApp {
         let sec_color = c3(self.store.notebooks[self.nb].sections[self.sec].color);
         let pages = egui::Panel::left("pages").show_separator_line(false);
         let pages = if phone {
-            pages.resizable(false).exact_size((full - sec_w - 6.0).max(140.0))
+            pages
+                .resizable(false)
+                .exact_size((full - sec_w - 6.0).max(140.0))
         } else if self.st.nav.narrow {
-            pages.resizable(true).default_size(204.0).size_range(160.0..=320.0)
+            pages
+                .resizable(true)
+                .default_size(204.0)
+                .size_range(160.0..=320.0)
         } else {
-            pages.resizable(true).default_size(236.0).size_range(170.0..=400.0)
+            pages
+                .resizable(true)
+                .default_size(236.0)
+                .size_range(170.0..=400.0)
         };
         pages
-            .frame(crate::card(ui).inner_margin(egui::Margin { left: 10, right: 10, top: 12, bottom: 10 }).outer_margin(egui::Margin { left: 0, right: 6, top: 0, bottom: 12 }))
+            .frame(
+                crate::card(ui)
+                    .inner_margin(egui::Margin {
+                        left: 10,
+                        right: 10,
+                        top: 12,
+                        bottom: 10,
+                    })
+                    .outer_margin(egui::Margin {
+                        left: 0,
+                        right: 6,
+                        top: 0,
+                        bottom: 12,
+                    }),
+            )
             .show(ui, |ui| {
-                if self.st.nav.tasks { self.tasks_panel(ui); return; }
-                if self.st.nav.search_open || !self.st.nav.search.trim().is_empty() || self.st.nav.tag_filter.is_some() { self.search_panel(ui); return; }
-                let name = self.store.notebooks[self.nb].sections[self.sec].name.clone();
+                if self.st.nav.tasks {
+                    self.tasks_panel(ui);
+                    return;
+                }
+                if self.st.nav.search_open
+                    || !self.st.nav.search.trim().is_empty()
+                    || self.st.nav.tag_filter.is_some()
+                {
+                    self.search_panel(ui);
+                    return;
+                }
+                let name = self.store.notebooks[self.nb].sections[self.sec]
+                    .name
+                    .clone();
                 ui.horizontal(|ui| {
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
                     ui.painter().circle_filled(dot.center(), 5.0, sec_color);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let t = ui.add(crate::touch::button("▾").frame_when_inactive(false)).tip("New page on a background, or a flashcard deck");
+                        let t = ui
+                            .add(crate::touch::button("▾").frame_when_inactive(false))
+                            .tip("New page on a background, or a flashcard deck");
                         egui::Popup::menu(&t).show(|ui| {
                             for (p, icon, name) in PAPERS {
-                                if ui.button(tf!("{icon}  {name}", icon = icon, name = tr(name))).clicked() { self.new_page(Some(p)); ui.close(); }
+                                if ui
+                                    .button(tf!("{icon}  {name}", icon = icon, name = tr(name)))
+                                    .clicked()
+                                {
+                                    self.new_page(Some(p));
+                                    ui.close();
+                                }
                             }
                             ui.separator();
                             for (i, (name, ..)) in crate::TEMPLATES.iter().enumerate() {
-                                if ui.button(format!("▦  {}", tr(name))).clicked() { self.new_page_template(i); ui.close(); }
+                                if ui.button(format!("▦  {}", tr(name))).clicked() {
+                                    self.new_page_template(i);
+                                    ui.close();
+                                }
                             }
                             ui.separator();
-                            if ui.button(tr("▤  Flashcard deck")).clicked() { self.new_deck("New deck", vec![]); ui.close(); }
+                            if ui.button(tr("▤  Flashcard deck")).clicked() {
+                                self.new_deck("New deck", vec![]);
+                                ui.close();
+                            }
                         });
-                        if ui.add(crate::touch::button(RichText::new(tr("+ Page")).color(accent(ui))).frame_when_inactive(false)).tip("New page (Ctrl+N)").clicked() {
+                        if ui
+                            .add(
+                                crate::touch::button(RichText::new(tr("+ Page")).color(accent(ui)))
+                                    .frame_when_inactive(false),
+                            )
+                            .tip("New page (Ctrl+N)")
+                            .clicked()
+                        {
                             self.new_page(None);
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(egui::Label::new(RichText::new(name).font(rich::serif(18.0)).color(ui.visuals().strong_text_color())).truncate());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(name)
+                                        .font(rich::serif(18.0))
+                                        .color(ui.visuals().strong_text_color()),
+                                )
+                                .truncate(),
+                            );
                         });
                     });
                 });
                 ui.add_space(2.0);
                 let r = ui.cursor();
-                ui.painter().line_segment([Pos2::new(r.left() + 2.0, r.top()), Pos2::new(r.left() + 40.0, r.top())], EStroke::new(3.0, sec_color));
-                ui.painter().hline(r.left() + 44.0..=r.right(), r.top(), EStroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(r.left() + 2.0, r.top()),
+                        Pos2::new(r.left() + 40.0, r.top()),
+                    ],
+                    EStroke::new(3.0, sec_color),
+                );
+                ui.painter().hline(
+                    r.left() + 44.0..=r.right(),
+                    r.top(),
+                    EStroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
+                );
                 ui.add_space(6.0);
                 self.page_list(ui);
             });
@@ -286,27 +363,77 @@ impl NotesApp {
     fn notebook_switcher(&mut self, ui: &mut egui::Ui) {
         let n = &self.store.notebooks[self.nb];
         let (id, name, color) = (n.id, n.name.clone(), c3(n.color));
-        if self.st.nav.rename.as_ref().is_some_and(|r| r.0 == 0 && r.1 == id) {
+        if self
+            .st
+            .nav
+            .rename
+            .as_ref()
+            .is_some_and(|r| r.0 == 0 && r.1 == id)
+        {
             nav_item(ui, &mut self.st, 0, id, &name, None, true, 0, None);
             return;
         }
-        let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), crate::touch::tap(40.0)), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), crate::touch::tap(40.0)),
+            Sense::click(),
+        );
         let v = ui.visuals();
-        ui.painter().rect_filled(rect, 8.0, if r.hovered() { v.widgets.hovered.weak_bg_fill } else { v.extreme_bg_color });
-        ui.painter().rect_stroke(rect, 8.0, v.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+        ui.painter().rect_filled(
+            rect,
+            8.0,
+            if r.hovered() {
+                v.widgets.hovered.weak_bg_fill
+            } else {
+                v.extreme_bg_color
+            },
+        );
+        ui.painter().rect_stroke(
+            rect,
+            8.0,
+            v.widgets.noninteractive.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
         let badge = Rect::from_min_size(rect.min + Vec2::new(8.0, 8.0), Vec2::splat(24.0));
         ui.painter().rect_filled(badge, 6.0, color);
-        ui.painter().text(badge.center(), Align2::CENTER_CENTER, name.chars().next().unwrap_or('N').to_uppercase().to_string(), FontId::proportional(14.0), Color32::WHITE);
+        ui.painter().text(
+            badge.center(),
+            Align2::CENTER_CENTER,
+            name.chars()
+                .next()
+                .unwrap_or('N')
+                .to_uppercase()
+                .to_string(),
+            FontId::proportional(14.0),
+            Color32::WHITE,
+        );
         let p = ui.painter_at(rect.shrink(2.0));
         // Ellipsize notebook title cleanly so it never overlaps the right-aligned chevron.
         let text_left = badge.right() + 8.0;
         let text_w = (rect.right() - 24.0 - text_left).max(16.0);
-        let g = one_line(&p, &name, FontId::proportional(14.5), v.strong_text_color(), text_w);
-        p.galley(Pos2::new(text_left, rect.center().y - g.size().y / 2.0), g, v.strong_text_color());
-        p.text(Pos2::new(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, "⏷", FontId::proportional(12.0), v.weak_text_color());
+        let g = one_line(
+            &p,
+            &name,
+            FontId::proportional(14.5),
+            v.strong_text_color(),
+            text_w,
+        );
+        p.galley(
+            Pos2::new(text_left, rect.center().y - g.size().y / 2.0),
+            g,
+            v.strong_text_color(),
+        );
+        p.text(
+            Pos2::new(rect.right() - 10.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            "⏷",
+            FontId::proportional(12.0),
+            v.weak_text_color(),
+        );
         focus_ring(ui, &r, rect, 8.0);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
-        if r.double_clicked() { self.st.nav.rename = Some((0, id, name.clone())); }
+        if r.double_clicked() {
+            self.st.nav.rename = Some((0, id, name.clone()));
+        }
         let r = r.tip("Switch notebook");
         let mut pick = None;
         let mut action = 0;
@@ -316,35 +443,84 @@ impl NotesApp {
             ui.set_width(236.0);
             ui.label(RichText::new(tr("NOTEBOOKS")).size(10.5).weak());
             for (i, n) in self.store.notebooks.iter().enumerate() {
-                let r = nav_item(ui, &mut self.st, 3, n.id, &n.name, Some(c3(n.color)), i == self.nb, 0, None);
-                if r.clicked() { pick = Some(i); ui.close(); }
+                let r = nav_item(
+                    ui,
+                    &mut self.st,
+                    3,
+                    n.id,
+                    &n.name,
+                    Some(c3(n.color)),
+                    i == self.nb,
+                    0,
+                    None,
+                );
+                if r.clicked() {
+                    pick = Some(i);
+                    ui.close();
+                }
             }
             ui.separator();
-            if ui.button(tr("+  New notebook")).clicked() { action = 1; ui.close(); }
-            if ui.button(tr("✎  Rename this notebook")).clicked() { action = 2; ui.close(); }
-            if ui.button(tr("🗑  Recently deleted")).clicked() { action = 3; ui.close(); }
+            if ui.button(tr("+  New notebook")).clicked() {
+                action = 1;
+                ui.close();
+            }
+            if ui.button(tr("✎  Rename this notebook")).clicked() {
+                action = 2;
+                ui.close();
+            }
+            if ui.button(tr("🗑  Recently deleted")).clicked() {
+                action = 3;
+                ui.close();
+            }
             ui.horizontal_wrapped(|ui| {
                 for c in PALETTE {
-                    let (rect, cr) = ui.allocate_exact_size(Vec2::splat(crate::touch::tap(18.0)), Sense::click());
-                    ui.painter().rect_filled(rect.shrink((rect.width() - 16.0) / 2.0), 4.0, c3(c));
+                    let (rect, cr) = ui
+                        .allocate_exact_size(Vec2::splat(crate::touch::tap(18.0)), Sense::click());
+                    ui.painter()
+                        .rect_filled(rect.shrink((rect.width() - 16.0) / 2.0), 4.0, c3(c));
                     if cur_color == c {
-                        ui.painter().rect_stroke(rect.shrink((rect.width() - 18.0) / 2.0), 5.0, EStroke::new(2.0, ui.visuals().strong_text_color()), egui::StrokeKind::Outside);
+                        ui.painter().rect_stroke(
+                            rect.shrink((rect.width() - 18.0) / 2.0),
+                            5.0,
+                            EStroke::new(2.0, ui.visuals().strong_text_color()),
+                            egui::StrokeKind::Outside,
+                        );
                     }
-                    if cr.clicked() { action = 10 + PALETTE.iter().position(|x| *x == c).unwrap_or(0); ui.close(); }
+                    if cr.clicked() {
+                        action = 10 + PALETTE.iter().position(|x| *x == c).unwrap_or(0);
+                        ui.close();
+                    }
                 }
             });
-            if self.nb > 0 && ui.button(tr("Move up")).clicked() { action = 5; ui.close(); }
-            if self.nb + 1 < self.store.notebooks.len() && ui.button(tr("Move down")).clicked() { action = 6; ui.close(); }
-            if self.store.notebooks.len() > 1 && ui.button(RichText::new(tr("Delete this notebook")).color(danger_color(ui))).clicked() {
+            if self.nb > 0 && ui.button(tr("Move up")).clicked() {
+                action = 5;
+                ui.close();
+            }
+            if self.nb + 1 < self.store.notebooks.len() && ui.button(tr("Move down")).clicked() {
+                action = 6;
+                ui.close();
+            }
+            if self.store.notebooks.len() > 1
+                && ui
+                    .button(RichText::new(tr("Delete this notebook")).color(danger_color(ui)))
+                    .clicked()
+            {
                 action = 4;
                 ui.close();
             }
         });
-        if let Some(i) = pick { self.open_section(i, 0); }
+        if let Some(i) = pick {
+            self.open_section(i, 0);
+        }
         match action {
             1 => {
                 let c = PALETTE[self.store.notebooks.len() % PALETTE.len()];
-                let n = Notebook { id: new_id(), name: tr("New notebook").into(), color: c, sections: vec![] };
+                let n = Notebook {
+                    id: new_id(),
+                    name: tr("New notebook").into(),
+                    color: c,
+                    sections: vec![],
+                };
                 self.st.nav.rename = Some((0, n.id, n.name.clone()));
                 self.store.notebooks.push(n);
                 self.go_to(self.store.notebooks.len() - 1, 0, 0);
@@ -353,7 +529,11 @@ impl NotesApp {
             3 => self.st.modals.push(ActiveModal::Trash),
             4 => self.delete(id),
             5 | 6 => {
-                let (a, b) = if action == 5 { (self.nb, self.nb - 1) } else { (self.nb, self.nb + 1) };
+                let (a, b) = if action == 5 {
+                    (self.nb, self.nb - 1)
+                } else {
+                    (self.nb, self.nb + 1)
+                };
                 self.store.notebooks.swap(a, b);
                 self.nb = b;
                 self.st.dirty = true;
@@ -369,7 +549,14 @@ impl NotesApp {
     fn add_section(&mut self) {
         let nb = &mut self.store.notebooks[self.nb];
         let c = PALETTE[(nb.sections.len() + 1) % PALETTE.len()];
-        let s = Section { id: new_id(), name: tr("New section").into(), color: c, pages: vec![], lock: None, locked_files: vec![] };
+        let s = Section {
+            id: new_id(),
+            name: tr("New section").into(),
+            color: c,
+            pages: vec![],
+            lock: None,
+            locked_files: vec![],
+        };
         self.st.nav.rename = Some((0, s.id, s.name.clone()));
         nb.sections.push(s);
         let (n, i) = (self.nb, nb.sections.len() - 1);
@@ -377,8 +564,16 @@ impl NotesApp {
     }
 
     fn page_list(&mut self, ui: &mut egui::Ui) {
-        let targets: Vec<(u64, String)> = self.store.notebooks.iter()
-            .flat_map(|n| n.sections.iter().filter(|s| !s.sealed()).map(move |s| (s.id, format!("{} › {}", n.name, s.name))))
+        let targets: Vec<(u64, String)> = self
+            .store
+            .notebooks
+            .iter()
+            .flat_map(|n| {
+                n.sections
+                    .iter()
+                    .filter(|s| !s.sealed())
+                    .map(move |s| (s.id, format!("{} › {}", n.name, s.name)))
+            })
             .collect();
         let (nb, sec) = (self.nb, self.sec);
         let sec_id = self.store.notebooks[nb].sections[sec].id;
@@ -386,90 +581,243 @@ impl NotesApp {
         let mut clicked = None;
         let mut act: Option<(usize, u8)> = None;
         let mut move_to = None;
-        egui::ScrollArea::vertical().id_salt("pages-scroll").auto_shrink([false; 2]).show(ui, |ui| {
-            let section = &self.store.notebooks[nb].sections[sec];
-            let n = section.pages.len();
-            for (i, p) in section.pages.iter().enumerate() {
-                let title = if p.title.trim().is_empty() { tr("Untitled page") } else { &p.title };
-                let first = p.blocks.iter().filter(|b| matches!(&b.kind, Kind::Text { heading: 0, .. } | Kind::Checklist { .. })).min_by(|a, b| a.pos[1].total_cmp(&b.pos[1]));
-                let preview = first.map(|b| b.kind.summary().replace(['*', '=', '$', '`'], "")).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| format_date(p.created, false));
-                let preview = if p.kind == PageKind::Deck {
-                    let now = now_secs();
-                    let (due, new) = p.deck().iter().fold((0, 0), |(d, n), c| match self.store.study.get(&c.key) {
-                        None => (d, n + 1),
-                        Some(s) if s.due <= now => (d + 1, n),
-                        _ => (d, n),
-                    });
-                    if due + new > 0 { tf!("▤ {due} due · {new} new · {n} cards", due = due, new = new, n = p.cards.len()) }
-                    else { tf!("▤ Flashcards · {n} cards", n = p.cards.len()) }
-                } else if p.kind == PageKind::Locked {
-                    tr("Encrypted").to_string()
-                } else {
-                    preview
-                };
-                let sub = Some(if preview.chars().count() > 48 { format!("{}…", preview.chars().take(48).collect::<String>()) } else { preview });
-                let r = nav_item(ui, &mut self.st, 2, p.id, title, None, i == self.pg, p.level, sub);
-                if r.clicked() { clicked = Some(i); }
-                if i == self.pg && self.st.nav.reveal { r.scroll_to_me(None); self.st.nav.reveal = false; }
-                if self.st.canvas.input == Input::Mouse && p.kind != PageKind::Locked && self.st.nav.rename.is_none() {
-                    let d = r.interact(Sense::drag());
-                    d.dnd_set_drag_payload(DragPage(sec_id, i));
-                    let last = |from: usize| i + 1 == n && from < i;
-                    if let Some(x) = d.dnd_hover_payload::<DragPage>().filter(|x| x.0 == sec_id && x.1 != i) {
-                        ui.painter().hline(r.rect.x_range(), if last(x.1) { r.rect.bottom() } else { r.rect.top() }, EStroke::new(2.0, accent(ui)));
-                    }
-                    if let Some(x) = d.dnd_release_payload::<DragPage>() {
-                        if x.0 == sec_id && x.1 != i { drop_to = Some((x.1, if last(x.1) { n } else { i })); }
-                    }
-                }
-                if p.kind == PageKind::Locked { continue; }
-                r.context_menu(|ui| {
-                    if ui.button(tr("Rename")).clicked() { self.st.nav.rename = Some((2, p.id, title.to_string())); ui.close(); }
-                    if ui.button(tr("Duplicate")).clicked() { act = Some((i, 4)); ui.close(); }
-                    if ui.button(tr(if p.level == 0 { "Make subpage" } else { "Promote to page" })).clicked() { act = Some((i, 1)); ui.close(); }
-                    if i > 0 && ui.button(tr("Move up")).clicked() { act = Some((i, 2)); ui.close(); }
-                    if i + 1 < n && ui.button(tr("Move down")).clicked() { act = Some((i, 3)); ui.close(); }
-                    ui.menu_button(tr("Move to section"), |ui| {
-                        egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                            for (id, label) in &targets {
-                                if *id != section.id && ui.button(label).clicked() { move_to = Some((i, *id)); ui.close(); }
+        egui::ScrollArea::vertical()
+            .id_salt("pages-scroll")
+            .auto_shrink([false; 2])
+            .show(ui, |ui| {
+                let section = &self.store.notebooks[nb].sections[sec];
+                let n = section.pages.len();
+                for (i, p) in section.pages.iter().enumerate() {
+                    let title = if p.title.trim().is_empty() {
+                        tr("Untitled page")
+                    } else {
+                        &p.title
+                    };
+                    let first = p
+                        .blocks
+                        .iter()
+                        .filter(|b| {
+                            matches!(
+                                &b.kind,
+                                Kind::Text { heading: 0, .. } | Kind::Checklist { .. }
+                            )
+                        })
+                        .min_by(|a, b| a.pos[1].total_cmp(&b.pos[1]));
+                    let preview = first
+                        .map(|b| b.kind.summary().replace(['*', '=', '$', '`'], ""))
+                        .filter(|t| !t.trim().is_empty())
+                        .unwrap_or_else(|| format_date(p.created, false));
+                    let preview = if p.kind == PageKind::Deck {
+                        let now = now_secs();
+                        let (due, new) = p.deck().iter().fold((0, 0), |(d, n), c| {
+                            match self.store.study.get(&c.key) {
+                                None => (d, n + 1),
+                                Some(s) if s.due <= now => (d + 1, n),
+                                _ => (d, n),
                             }
                         });
+                        if due + new > 0 {
+                            tf!(
+                                "▤ {due} due · {new} new · {n} cards",
+                                due = due,
+                                new = new,
+                                n = p.cards.len()
+                            )
+                        } else {
+                            tf!("▤ Flashcards · {n} cards", n = p.cards.len())
+                        }
+                    } else if p.kind == PageKind::Locked {
+                        tr("Encrypted").to_string()
+                    } else {
+                        preview
+                    };
+                    let sub = Some(if preview.chars().count() > 48 {
+                        format!("{}…", preview.chars().take(48).collect::<String>())
+                    } else {
+                        preview
                     });
-                    if ui.button(tr("Copy as Markdown")).clicked() { act = Some((i, 5)); ui.close(); }
-                    if ui.button(tr("Copy link")).tip("Copies [[the page's name]], to paste into another page").clicked() { ui.ctx().copy_text(format!("[[{title}]]")); ui.close(); }
-                    let fav = self.st.p.favorites.contains(&p.id);
-                    if ui.button(tr(if fav { "Remove from favourites" } else { "Add to favourites" })).clicked() { act = Some((i, 6)); ui.close(); }
-                    if ui.button(tr("Page history…")).clicked() { act = Some((i, 7)); ui.close(); }
-                    ui.separator();
-                    if ui.button(RichText::new(tr("Delete page")).color(danger_color(ui))).clicked() {
-                        self.st.nav.pending_delete = Some(p.id);
-                        ui.close();
+                    let r = nav_item(
+                        ui,
+                        &mut self.st,
+                        2,
+                        p.id,
+                        title,
+                        None,
+                        i == self.pg,
+                        p.level,
+                        sub,
+                    );
+                    if r.clicked() {
+                        clicked = Some(i);
                     }
-                });
-            }
-        });
+                    if i == self.pg && self.st.nav.reveal {
+                        r.scroll_to_me(None);
+                        self.st.nav.reveal = false;
+                    }
+                    if self.st.canvas.input == Input::Mouse
+                        && p.kind != PageKind::Locked
+                        && self.st.nav.rename.is_none()
+                    {
+                        let d = r.interact(Sense::drag());
+                        d.dnd_set_drag_payload(DragPage(sec_id, i));
+                        let last = |from: usize| i + 1 == n && from < i;
+                        if let Some(x) = d
+                            .dnd_hover_payload::<DragPage>()
+                            .filter(|x| x.0 == sec_id && x.1 != i)
+                        {
+                            ui.painter().hline(
+                                r.rect.x_range(),
+                                if last(x.1) {
+                                    r.rect.bottom()
+                                } else {
+                                    r.rect.top()
+                                },
+                                EStroke::new(2.0, accent(ui)),
+                            );
+                        }
+                        if let Some(x) = d.dnd_release_payload::<DragPage>() {
+                            if x.0 == sec_id && x.1 != i {
+                                drop_to = Some((x.1, if last(x.1) { n } else { i }));
+                            }
+                        }
+                    }
+                    if p.kind == PageKind::Locked {
+                        continue;
+                    }
+                    r.context_menu(|ui| {
+                        if ui.button(tr("Rename")).clicked() {
+                            self.st.nav.rename = Some((2, p.id, title.to_string()));
+                            ui.close();
+                        }
+                        if ui.button(tr("Duplicate")).clicked() {
+                            act = Some((i, 4));
+                            ui.close();
+                        }
+                        if ui
+                            .button(tr(if p.level == 0 {
+                                "Make subpage"
+                            } else {
+                                "Promote to page"
+                            }))
+                            .clicked()
+                        {
+                            act = Some((i, 1));
+                            ui.close();
+                        }
+                        if i > 0 && ui.button(tr("Move up")).clicked() {
+                            act = Some((i, 2));
+                            ui.close();
+                        }
+                        if i + 1 < n && ui.button(tr("Move down")).clicked() {
+                            act = Some((i, 3));
+                            ui.close();
+                        }
+                        ui.menu_button(tr("Move to section"), |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(300.0)
+                                .show(ui, |ui| {
+                                    for (id, label) in &targets {
+                                        if *id != section.id && ui.button(label).clicked() {
+                                            move_to = Some((i, *id));
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                        });
+                        if ui.button(tr("Copy as Markdown")).clicked() {
+                            act = Some((i, 5));
+                            ui.close();
+                        }
+                        if ui
+                            .button(tr("Copy link"))
+                            .tip("Copies [[the page's name]], to paste into another page")
+                            .clicked()
+                        {
+                            ui.ctx().copy_text(format!("[[{title}]]"));
+                            ui.close();
+                        }
+                        let fav = self.st.p.favorites.contains(&p.id);
+                        if ui
+                            .button(tr(if fav {
+                                "Remove from favourites"
+                            } else {
+                                "Add to favourites"
+                            }))
+                            .clicked()
+                        {
+                            act = Some((i, 6));
+                            ui.close();
+                        }
+                        if ui.button(tr("Page history…")).clicked() {
+                            act = Some((i, 7));
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui
+                            .button(RichText::new(tr("Delete page")).color(danger_color(ui)))
+                            .clicked()
+                        {
+                            self.st.nav.pending_delete = Some(p.id);
+                            ui.close();
+                        }
+                    });
+                }
+            });
         let pages = &mut self.store.notebooks[nb].sections[sec].pages;
         match act {
-            Some((i, 1)) => { pages[i].level = if pages[i].level == 0 { 1 } else { 0 }; self.st.dirty = true; }
-            Some((i, 2)) => { pages.swap(i, i - 1); if self.pg == i { self.pg -= 1 } else if self.pg == i - 1 { self.pg += 1 } self.st.dirty = true; }
-            Some((i, 3)) => { pages.swap(i, i + 1); if self.pg == i { self.pg += 1 } else if self.pg == i + 1 { self.pg -= 1 } self.st.dirty = true; }
-            Some((i, 4)) => self.duplicate_page(nb, sec, i),
-            Some((i, 5)) => { let md = pages[i].plain_text(); ui.ctx().copy_text(md); self.st.say("Copied as Markdown."); }
-            Some((i, 6)) => {
-                let id = pages[i].id;
-                if self.st.p.favorites.contains(&id) { self.st.p.favorites.retain(|f| *f != id); } else { self.st.p.favorites.push(id); }
+            Some((i, 1)) => {
+                pages[i].level = if pages[i].level == 0 { 1 } else { 0 };
                 self.st.dirty = true;
             }
-            Some((i, 7)) => { self.go_to(nb, sec, i); self.show_history(); }
+            Some((i, 2)) => {
+                pages.swap(i, i - 1);
+                if self.pg == i {
+                    self.pg -= 1
+                } else if self.pg == i - 1 {
+                    self.pg += 1
+                }
+                self.st.dirty = true;
+            }
+            Some((i, 3)) => {
+                pages.swap(i, i + 1);
+                if self.pg == i {
+                    self.pg += 1
+                } else if self.pg == i + 1 {
+                    self.pg -= 1
+                }
+                self.st.dirty = true;
+            }
+            Some((i, 4)) => self.duplicate_page(nb, sec, i),
+            Some((i, 5)) => {
+                let md = pages[i].plain_text();
+                ui.ctx().copy_text(md);
+                self.st.say("Copied as Markdown.");
+            }
+            Some((i, 6)) => {
+                let id = pages[i].id;
+                if self.st.p.favorites.contains(&id) {
+                    self.st.p.favorites.retain(|f| *f != id);
+                } else {
+                    self.st.p.favorites.push(id);
+                }
+                self.st.dirty = true;
+            }
+            Some((i, 7)) => {
+                self.go_to(nb, sec, i);
+                self.show_history();
+            }
             _ => {}
         }
-        if let Some((from, to)) = drop_to.filter(|(f, _)| *f < self.store.notebooks[nb].sections[sec].pages.len()) {
+        if let Some((from, to)) =
+            drop_to.filter(|(f, _)| *f < self.store.notebooks[nb].sections[sec].pages.len())
+        {
             let pages = &mut self.store.notebooks[nb].sections[sec].pages;
             let open = pages.get(self.pg).map(|p| p.id);
             crate::model::move_pages(pages, from, to);
             if let Some(id) = open {
-                if let Some(k) = pages.iter().position(|p| p.id == id) { self.pg = k; }
+                if let Some(k) = pages.iter().position(|p| p.id == id) {
+                    self.pg = k;
+                }
             }
             self.st.dirty = true;
         }
@@ -477,10 +825,19 @@ impl NotesApp {
             let p = self.store.notebooks[nb].sections[sec].pages.remove(i);
             let title = p.title.clone();
             let pid = p.id;
-            if let Some(s) = self.store.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()).find(|s| s.id == to) {
+            if let Some(s) = self
+                .store
+                .notebooks
+                .iter_mut()
+                .flat_map(|n| n.sections.iter_mut())
+                .find(|s| s.id == to)
+            {
                 if s.lock.is_some() {
-                    let _ = std::fs::remove_file(data_dir().join("history").join(format!("{pid}.jsonl")));
-                    let _ = std::fs::remove_file(data_dir().join("pages").join(format!("{pid}.json")));
+                    let _ = std::fs::remove_file(
+                        data_dir().join("history").join(format!("{pid}.jsonl")),
+                    );
+                    let _ =
+                        std::fs::remove_file(data_dir().join("pages").join(format!("{pid}.json")));
                     self.st.index.forget(&[pid], self.st.persist);
                 }
                 s.pages.push(p);
@@ -490,6 +847,8 @@ impl NotesApp {
             self.st.say(tf!("Moved “{title}”.", title = title));
             self.clamp();
         }
-        if let Some(i) = clicked { self.go_to(nb, sec, i); }
+        if let Some(i) = clicked {
+            self.go_to(nb, sec, i);
+        }
     }
 }

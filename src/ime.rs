@@ -29,7 +29,9 @@ pub struct Msg {
 /// Parse what `ImeView.take()` returned: a JSON array of messages. Anything unreadable is dropped.
 pub fn parse(json: &str) -> Vec<Msg> {
     let json = json.trim();
-    if json.is_empty() { return Vec::new(); }
+    if json.is_empty() {
+        return Vec::new();
+    }
     serde_json::from_str(json).unwrap_or_default()
 }
 
@@ -45,7 +47,9 @@ pub struct Bridge {
 impl Bridge {
     /// A composition is open: the keyboard has sent text it may still replace.
     #[cfg(test)]
-    pub fn composing(&self) -> bool { !self.preedit.is_empty() }
+    pub fn composing(&self) -> bool {
+        !self.preedit.is_empty()
+    }
 
     /// egui events for these messages, in order.
     pub fn events(&mut self, msgs: Vec<Msg>) -> Vec<Event> {
@@ -54,7 +58,10 @@ impl Bridge {
             match m.k.as_str() {
                 "preedit" => {
                     self.preedit.clone_from(&m.t);
-                    out.push(Event::Ime(ImeEvent::Preedit { text: m.t, active_range_chars: None }));
+                    out.push(Event::Ime(ImeEvent::Preedit {
+                        text: m.t,
+                        active_range_chars: None,
+                    }));
                 }
                 // a lone line break is the Enter key: egui's text fields ignore it as text
                 "commit" if m.t == "\n" || m.t == "\r" => {
@@ -65,13 +72,22 @@ impl Bridge {
                     self.preedit.clear();
                     out.push(Event::Ime(ImeEvent::Commit(m.t)));
                 }
-                "delete" => out.push(Event::Ime(ImeEvent::DeleteSurrounding { before_chars: m.b, after_chars: m.a })),
+                "delete" => out.push(Event::Ime(ImeEvent::DeleteSurrounding {
+                    before_chars: m.b,
+                    after_chars: m.a,
+                })),
                 // the keyboard takes the last `b` characters (the word `t`) up again to correct them:
                 // take them out and start the same word as a composition
                 "recompose" if m.b > 0 && !m.t.is_empty() => {
                     self.preedit.clone_from(&m.t);
-                    out.push(Event::Ime(ImeEvent::DeleteSurrounding { before_chars: m.b, after_chars: 0 }));
-                    out.push(Event::Ime(ImeEvent::Preedit { text: m.t, active_range_chars: None }));
+                    out.push(Event::Ime(ImeEvent::DeleteSurrounding {
+                        before_chars: m.b,
+                        after_chars: 0,
+                    }));
+                    out.push(Event::Ime(ImeEvent::Preedit {
+                        text: m.t,
+                        active_range_chars: None,
+                    }));
                 }
                 // the cursor was moved `b` characters left, or `a` right
                 "move" => {
@@ -99,13 +115,23 @@ impl Bridge {
     }
 
     /// The text field lost focus to another one: the old composition can't be continued.
-    pub fn forget(&mut self) { self.preedit.clear(); }
+    pub fn forget(&mut self) {
+        self.preedit.clear();
+    }
 }
 
-fn enter() -> [Event; 2] { press(Key::Enter) }
+fn enter() -> [Event; 2] {
+    press(Key::Enter)
+}
 
 fn press(key: Key) -> [Event; 2] {
-    let ev = |pressed| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: Modifiers::NONE };
+    let ev = |pressed| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
     [ev(true), ev(false)]
 }
 
@@ -118,11 +144,20 @@ fn arrows(key: Key, n: usize) -> impl Iterator<Item = Event> {
 mod tests {
     use super::*;
 
-    fn msg(k: &str, t: &str) -> Msg { Msg { k: k.into(), t: t.into(), b: 0, a: 0 } }
+    fn msg(k: &str, t: &str) -> Msg {
+        Msg {
+            k: k.into(),
+            t: t.into(),
+            b: 0,
+            a: 0,
+        }
+    }
 
     #[test]
     fn parses_what_the_java_side_writes() {
-        let m = parse(r#"[{"k":"preedit","t":"wörd"},{"k":"delete","b":2,"a":0},{"k":"commit","t":"a\nb \"q\" \u00e4"}]"#);
+        let m = parse(
+            r#"[{"k":"preedit","t":"wörd"},{"k":"delete","b":2,"a":0},{"k":"commit","t":"a\nb \"q\" \u00e4"}]"#,
+        );
         assert_eq!(m.len(), 3);
         assert_eq!(m[0], msg("preedit", "wörd"));
         assert_eq!((m[1].b, m[1].a), (2, 0));
@@ -142,10 +177,19 @@ mod tests {
         let mut b = Bridge::default();
         let ev = b.events(vec![msg("preedit", "he"), msg("preedit", "hel")]);
         assert!(b.composing());
-        assert_eq!(ev, vec![
-            Event::Ime(ImeEvent::Preedit { text: "he".into(), active_range_chars: None }),
-            Event::Ime(ImeEvent::Preedit { text: "hel".into(), active_range_chars: None }),
-        ]);
+        assert_eq!(
+            ev,
+            vec![
+                Event::Ime(ImeEvent::Preedit {
+                    text: "he".into(),
+                    active_range_chars: None
+                }),
+                Event::Ime(ImeEvent::Preedit {
+                    text: "hel".into(),
+                    active_range_chars: None
+                }),
+            ]
+        );
         let ev = b.events(vec![msg("commit", "hello ")]);
         assert!(!b.composing());
         assert_eq!(ev, vec![Event::Ime(ImeEvent::Commit("hello ".into()))]);
@@ -163,33 +207,92 @@ mod tests {
     #[test]
     fn delete_surrounding_keeps_its_counts() {
         let mut b = Bridge::default();
-        let ev = b.events(vec![Msg { k: "delete".into(), t: String::new(), b: 3, a: 1 }]);
-        assert_eq!(ev, vec![Event::Ime(ImeEvent::DeleteSurrounding { before_chars: 3, after_chars: 1 })]);
+        let ev = b.events(vec![Msg {
+            k: "delete".into(),
+            t: String::new(),
+            b: 3,
+            a: 1,
+        }]);
+        assert_eq!(
+            ev,
+            vec![Event::Ime(ImeEvent::DeleteSurrounding {
+                before_chars: 3,
+                after_chars: 1
+            })]
+        );
     }
 
     #[test]
     fn re_composing_a_word_replaces_it_instead_of_adding_it_again() {
         let mut b = Bridge::default();
-        let ev = b.events(vec![Msg { k: "recompose".into(), t: "Welt".into(), b: 4, a: 0 }]);
-        assert_eq!(ev, vec![
-            Event::Ime(ImeEvent::DeleteSurrounding { before_chars: 4, after_chars: 0 }),
-            Event::Ime(ImeEvent::Preedit { text: "Welt".into(), active_range_chars: None }),
-        ]);
+        let ev = b.events(vec![Msg {
+            k: "recompose".into(),
+            t: "Welt".into(),
+            b: 4,
+            a: 0,
+        }]);
+        assert_eq!(
+            ev,
+            vec![
+                Event::Ime(ImeEvent::DeleteSurrounding {
+                    before_chars: 4,
+                    after_chars: 0
+                }),
+                Event::Ime(ImeEvent::Preedit {
+                    text: "Welt".into(),
+                    active_range_chars: None
+                }),
+            ]
+        );
         assert!(b.composing());
         // nothing to take up: nothing happens
-        assert!(b.events(vec![Msg { k: "recompose".into(), t: String::new(), b: 0, a: 0 }]).is_empty());
+        assert!(b
+            .events(vec![Msg {
+                k: "recompose".into(),
+                t: String::new(),
+                b: 0,
+                a: 0
+            }])
+            .is_empty());
     }
 
     #[test]
     fn a_cursor_swipe_is_arrow_presses() {
         let mut b = Bridge::default();
-        let ev = b.events(vec![Msg { k: "move".into(), t: String::new(), b: 2, a: 0 }]);
+        let ev = b.events(vec![Msg {
+            k: "move".into(),
+            t: String::new(),
+            b: 2,
+            a: 0,
+        }]);
         assert_eq!(ev.len(), 4);
-        assert!(ev.iter().all(|e| matches!(e, Event::Key { key: Key::ArrowLeft, .. })));
-        let ev = b.events(vec![Msg { k: "move".into(), t: String::new(), b: 0, a: 3 }]);
+        assert!(ev.iter().all(|e| matches!(
+            e,
+            Event::Key {
+                key: Key::ArrowLeft,
+                ..
+            }
+        )));
+        let ev = b.events(vec![Msg {
+            k: "move".into(),
+            t: String::new(),
+            b: 0,
+            a: 3,
+        }]);
         assert_eq!(ev.len(), 6);
-        assert!(ev.iter().all(|e| matches!(e, Event::Key { key: Key::ArrowRight, .. })));
-        let ev = b.events(vec![Msg { k: "move".into(), t: String::new(), b: 100_000, a: 0 }]);
+        assert!(ev.iter().all(|e| matches!(
+            e,
+            Event::Key {
+                key: Key::ArrowRight,
+                ..
+            }
+        )));
+        let ev = b.events(vec![Msg {
+            k: "move".into(),
+            t: String::new(),
+            b: 100_000,
+            a: 0,
+        }]);
         assert_eq!(ev.len(), 1024); // capped
     }
 
@@ -198,29 +301,51 @@ mod tests {
         let mut b = Bridge::default();
         let ev = b.events(vec![msg("commit", "\n")]);
         assert_eq!(ev.len(), 2);
-        assert!(matches!(ev[0], Event::Key { key: Key::Enter, pressed: true, .. }));
-        assert!(matches!(ev[1], Event::Key { key: Key::Enter, pressed: false, .. }));
+        assert!(matches!(
+            ev[0],
+            Event::Key {
+                key: Key::Enter,
+                pressed: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ev[1],
+            Event::Key {
+                key: Key::Enter,
+                pressed: false,
+                ..
+            }
+        ));
         assert_eq!(b.events(vec![msg("enter", "")]).len(), 2);
     }
 
     #[test]
     fn text_with_a_line_break_inside_is_still_text() {
         let mut b = Bridge::default();
-        assert_eq!(b.events(vec![msg("commit", "a\nb")]), vec![Event::Ime(ImeEvent::Commit("a\nb".into()))]);
+        assert_eq!(
+            b.events(vec![msg("commit", "a\nb")]),
+            vec![Event::Ime(ImeEvent::Commit("a\nb".into()))]
+        );
     }
 
     #[test]
     fn paste_is_a_paste_event_and_an_empty_one_is_nothing() {
         let mut b = Bridge::default();
         b.events(vec![msg("preedit", "x")]);
-        assert_eq!(b.events(vec![msg("paste", "sk-abc")]), vec![Event::Paste("sk-abc".into())]);
+        assert_eq!(
+            b.events(vec![msg("paste", "sk-abc")]),
+            vec![Event::Paste("sk-abc".into())]
+        );
         assert!(!b.composing());
         assert!(b.events(vec![msg("paste", "")]).is_empty());
     }
 
     #[test]
     fn unknown_messages_are_ignored() {
-        assert!(Bridge::default().events(vec![msg("frobnicate", "x")]).is_empty());
+        assert!(Bridge::default()
+            .events(vec![msg("frobnicate", "x")])
+            .is_empty());
     }
 
     #[test]
@@ -228,22 +353,41 @@ mod tests {
         let mut b = Bridge::default();
         assert_eq!(b.finish_composition(), None); // nothing open: egui's text field mustn't get a stray commit
         b.events(vec![msg("preedit", "wor")]);
-        assert_eq!(b.finish_composition(), Some(Event::Ime(ImeEvent::Commit("wor".into()))));
+        assert_eq!(
+            b.finish_composition(),
+            Some(Event::Ime(ImeEvent::Commit("wor".into())))
+        );
         assert_eq!(b.finish_composition(), None);
         // the latest preedit wins, a recomposed word counts too, an emptied one is nothing
         b.events(vec![msg("preedit", "w"), msg("preedit", "wo")]);
-        assert_eq!(b.finish_composition(), Some(Event::Ime(ImeEvent::Commit("wo".into()))));
-        b.events(vec![Msg { k: "recompose".into(), t: "Welt".into(), b: 4, a: 0 }]);
-        assert_eq!(b.finish_composition(), Some(Event::Ime(ImeEvent::Commit("Welt".into()))));
+        assert_eq!(
+            b.finish_composition(),
+            Some(Event::Ime(ImeEvent::Commit("wo".into())))
+        );
+        b.events(vec![Msg {
+            k: "recompose".into(),
+            t: "Welt".into(),
+            b: 4,
+            a: 0,
+        }]);
+        assert_eq!(
+            b.finish_composition(),
+            Some(Event::Ime(ImeEvent::Commit("Welt".into())))
+        );
         b.events(vec![msg("preedit", "x"), msg("preedit", "")]);
         assert_eq!(b.finish_composition(), None);
     }
 
     /// Run one headless egui frame with a focused single-line `TextEdit` holding `text`.
     fn frame(ctx: &egui::Context, text: &mut String, events: Vec<Event>) {
-        let input = egui::RawInput { events, ..Default::default() };
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
         let mut out = ctx.run_ui(input, |ui| {
-            let out = egui::TextEdit::singleline(text).id(egui::Id::unique("t")).show(ui);
+            let out = egui::TextEdit::singleline(text)
+                .id(egui::Id::unique("t"))
+                .show(ui);
             out.response.request_focus();
         });
         out.textures_delta.clear(); // nobody paints here: egui panics on dropping unapplied texture uploads
@@ -252,7 +396,8 @@ mod tests {
     /// The real egui text field, driven the way `raw_input_hook` drives it: a word is composing, then a tap.
     #[test]
     fn a_tap_while_composing_keeps_the_word_in_a_real_text_field() {
-        for tap_pos in [egui::pos2(5.0, 5.0), egui::pos2(700.0, 500.0)] { // inside the field, and far outside it
+        for tap_pos in [egui::pos2(5.0, 5.0), egui::pos2(700.0, 500.0)] {
+            // inside the field, and far outside it
             let ctx = egui::Context::default();
             let mut b = Bridge::default();
             let mut text = String::from("Hello ");
@@ -263,12 +408,25 @@ mod tests {
             assert_eq!(text, "Hello wor", "the composing word is shown");
             let mut ev = vec![
                 Event::PointerMoved(tap_pos),
-                Event::PointerButton { pos: tap_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
-                Event::PointerButton { pos: tap_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+                Event::PointerButton {
+                    pos: tap_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+                Event::PointerButton {
+                    pos: tap_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
             ];
             ev.extend(b.finish_composition());
             frame(&ctx, &mut text, ev);
-            assert!(text.contains("wor"), "tap at {tap_pos:?} lost the word: {text:?}");
+            assert!(
+                text.contains("wor"),
+                "tap at {tap_pos:?} lost the word: {text:?}"
+            );
             // and the next word starts a fresh composition after it
             let ev = b.events(vec![msg("preedit", "d")]);
             frame(&ctx, &mut text, ev);
@@ -283,9 +441,20 @@ mod tests {
         let mut text = String::from("Hello ");
         frame(&ctx, &mut text, vec![]);
         frame(&ctx, &mut text, vec![]);
-        frame(&ctx, &mut text, vec![Event::Ime(ImeEvent::Preedit { text: "wor".into(), active_range_chars: None })]);
+        frame(
+            &ctx,
+            &mut text,
+            vec![Event::Ime(ImeEvent::Preedit {
+                text: "wor".into(),
+                active_range_chars: None,
+            })],
+        );
         assert_eq!(text, "Hello wor");
-        frame(&ctx, &mut text, vec![Event::Ime(ImeEvent::Commit(String::new()))]);
+        frame(
+            &ctx,
+            &mut text,
+            vec![Event::Ime(ImeEvent::Commit(String::new()))],
+        );
         assert_eq!(text, "Hello ");
     }
 

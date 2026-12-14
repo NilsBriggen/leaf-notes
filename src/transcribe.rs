@@ -13,11 +13,14 @@ impl NotesApp {
             return;
         }
         if !self.st.ai.ready() {
-            self.st.say("Add your AI key first — it stays on this device.");
+            self.st
+                .say("Add your AI key first — it stays on this device.");
             return;
         }
         let page = self.page();
-        let Some(rec) = page.recordings.iter().find(|r| r.id == rec_id).cloned() else { return };
+        let Some(rec) = page.recordings.iter().find(|r| r.id == rec_id).cloned() else {
+            return;
+        };
         let (pid, path, ai) = (page.id, files_path(&rec.file), self.st.ai.clone());
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = cancel.clone();
@@ -37,7 +40,9 @@ impl NotesApp {
     }
 
     pub(crate) fn poll_transcribe(&mut self) {
-        let Some((_, _, _, rx)) = &self.st.jobs.transcribe else { return };
+        let Some((_, _, _, rx)) = &self.st.jobs.transcribe else {
+            return;
+        };
         let mut finished = None;
         loop {
             match rx.try_recv() {
@@ -57,7 +62,9 @@ impl NotesApp {
         }
         let Some(r) = finished else { return };
         self.st.jobs.transcribe_progress = None;
-        let Some((pid, start, _, _)) = self.st.jobs.transcribe.take() else { return };
+        let Some((pid, start, _, _)) = self.st.jobs.transcribe.take() else {
+            return;
+        };
         let segs = match r {
             Ok(s) => s,
             Err(e) => {
@@ -73,7 +80,8 @@ impl NotesApp {
         let width = self.st.p.note_width;
         let Some(page) = self.find_page(pid) else {
             self.st.canvas.heights = heights;
-            self.st.say("The transcript finished, but its page was removed.");
+            self.st
+                .say("The transcript finished, but its page was removed.");
             return;
         };
         let snap = page.clone();
@@ -91,7 +99,10 @@ impl NotesApp {
         };
         add(
             Kind::Text {
-                text: tf!("Transcript · {when}", when = chrome::format_date(start as u64, true)),
+                text: tf!(
+                    "Transcript · {when}",
+                    when = chrome::format_date(start as u64, true)
+                ),
                 heading: 2,
             },
             start,
@@ -106,6 +117,9 @@ impl NotesApp {
         self.st.canvas.heights = heights;
         self.st.snap(&snap);
         self.st.dirty = true;
-        self.st.say(tf!("Added a transcript in {n} paragraphs — tap one to hear that moment.", n = n));
+        self.st.say(tf!(
+            "Added a transcript in {n} paragraphs — tap one to hear that moment.",
+            n = n
+        ));
     }
 }

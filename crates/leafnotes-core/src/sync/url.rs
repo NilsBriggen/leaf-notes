@@ -20,7 +20,9 @@ fn parse_host(rest: &str) -> Option<String> {
 /// True only for loopback addresses (`localhost`, `127.0.0.1`, `::1`, or `127.x.x.x`).
 /// Auto-allowed over `http://` because traffic never leaves the local machine.
 pub fn is_loopback_host(rest: &str) -> bool {
-    let Some(host) = parse_host(rest) else { return false };
+    let Some(host) = parse_host(rest) else {
+        return false;
+    };
     match host.parse::<std::net::IpAddr>() {
         Ok(ip) => ip.is_loopback(),
         Err(_) => host == "localhost",
@@ -30,7 +32,9 @@ pub fn is_loopback_host(rest: &str) -> bool {
 /// True for non-loopback private LAN / link-local / `.local` hosts where `http://` requires
 /// an explicit opt-in (`allow_lan_http`) and warning.
 pub fn is_private_lan_host(rest: &str) -> bool {
-    let Some(host) = parse_host(rest) else { return false };
+    let Some(host) = parse_host(rest) else {
+        return false;
+    };
     if is_loopback_host(rest) {
         return false;
     }
@@ -73,7 +77,13 @@ pub fn validate_http_url(url: &str, allow_lan_http: bool) -> Result<(), String> 
 
 pub(super) fn enc(s: &str) -> String {
     s.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect()
 }
 
@@ -83,14 +93,16 @@ pub(super) fn dec(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'%' if i + 2 < b.len() => match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
-                Ok(x) => {
-                    out.push(x);
-                    i += 3;
-                    continue;
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
+                    Ok(x) => {
+                        out.push(x);
+                        i += 3;
+                        continue;
+                    }
+                    Err(_) => out.push(b'%'),
                 }
-                Err(_) => out.push(b'%'),
-            },
+            }
             b'+' => out.push(b' '),
             c => out.push(c),
         }

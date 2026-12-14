@@ -1,6 +1,8 @@
 //! Ribbon toolbar with soft edge fades, clickable overflow chevrons, and all 6 tabs.
 
-use super::{group, labelled_slider, pen_icon, rbtn, remember_color, sbtn, segmented, swatch, PEN_COLORS};
+use super::{
+    group, labelled_slider, pen_icon, rbtn, remember_color, sbtn, segmented, swatch, PEN_COLORS,
+};
 use crate::state::ActiveModal;
 use crate::*;
 use eframe::egui::{Align2, FontId, Rect, RichText, Sense};
@@ -17,7 +19,12 @@ impl NotesApp {
         let touch = self.st.nav.touch_ui;
         egui::Panel::top("ribbon")
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(desk).inner_margin(egui::Margin { left: 14, right: 14, top: 0, bottom: if touch { 6 } else { 12 } }))
+            .frame(egui::Frame::new().fill(desk).inner_margin(egui::Margin {
+                left: 14,
+                right: 14,
+                top: 0,
+                bottom: if touch { 6 } else { 12 },
+            }))
             .show(ui, |ui| self.ribbon_row(ui));
     }
 
@@ -26,7 +33,12 @@ impl NotesApp {
         let compact = self.st.nav.compact;
         let touch = self.st.nav.touch_ui;
         card(ui)
-            .inner_margin(egui::Margin { left: 10, right: 10, top: if touch { 3 } else { 6 }, bottom: if touch { 1 } else { 4 } })
+            .inner_margin(egui::Margin {
+                left: 10,
+                right: 10,
+                top: if touch { 3 } else { 6 },
+                bottom: if touch { 1 } else { 4 },
+            })
             .show(ui, |ui| {
                 // Touch screens: uniform button padding across every tab so the toolbar height never
                 // jumps between tabs or tools (the rows keep the 44 dp finger height).
@@ -37,30 +49,66 @@ impl NotesApp {
                 ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                 ui.spacing_mut().scroll.bar_width = 4.0;
                 ui.horizontal_top(|ui| {
-                    let (row, gap, bar) = (ui.spacing().interact_size.y, ui.spacing().item_spacing.y, ui.spacing().scroll);
-                    let groups = (row * 2.0 + 6.0).max(52.0) + if row < 30.0 { 13.0 + gap } else { 0.0 };
+                    let (row, gap, bar) = (
+                        ui.spacing().interact_size.y,
+                        ui.spacing().item_spacing.y,
+                        ui.spacing().scroll,
+                    );
+                    let groups =
+                        (row * 2.0 + 6.0).max(52.0) + if row < 30.0 { 13.0 + gap } else { 0.0 };
                     // no scroll bar in compact chrome: the faded edge says "more this way" and a finger just drags
-                    let bar_h = if compact { 0.0 } else { bar.bar_width + bar.bar_inner_margin + bar.bar_outer_margin };
+                    let bar_h = if compact {
+                        0.0
+                    } else {
+                        bar.bar_width + bar.bar_inner_margin + bar.bar_outer_margin
+                    };
                     ui.set_min_height(groups + bar_h);
-                    let fold = 16.0 + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+                    let fold =
+                        16.0 + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
                     let tab_key = self.st.tab as u8;
                     let nudge_id = egui::Id::unique(("ribbon-nudge", tab_key));
                     let edge_id = egui::Id::unique(("ribbon-edges", tab_key));
                     let pending_offset: Option<f32> = ui.data_mut(|d| d.remove_temp(nudge_id));
-                    let (had_left, had_right, last_off, last_max) = ui.data(|d| d.get_temp::<(bool, bool, f32, f32)>(edge_id)).unwrap_or((false, false, 0.0, 0.0));
-                    let (chevron_left, chevron_right) = (had_left && !compact, had_right && !compact);
+                    let (had_left, had_right, last_off, last_max) = ui
+                        .data(|d| d.get_temp::<(bool, bool, f32, f32)>(edge_id))
+                        .unwrap_or((false, false, 0.0, 0.0));
+                    let (chevron_left, chevron_right) =
+                        (had_left && !compact, had_right && !compact);
                     let chevron_slot = 24.0;
-                    let reserved = (if chevron_left { chevron_slot } else { 0.0 }) + (if chevron_right { chevron_slot } else { 0.0 });
+                    let reserved = (if chevron_left { chevron_slot } else { 0.0 })
+                        + (if chevron_right { chevron_slot } else { 0.0 });
                     let w = (ui.available_width() - fold - reserved).max(80.0);
                     let step = (w * 0.55).max(140.0);
                     let mut nudge_to: Option<f32> = None;
                     // Allocate dedicated scroll chevron buttons OUTSIDE the ScrollArea so they never obscure tools or swatches.
                     if chevron_left {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
-                        let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
-                        let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
-                        ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
-                        ui.painter().text(pill.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(17.0), ui.visuals().strong_text_color());
+                        let (r, resp) = ui.allocate_exact_size(
+                            Vec2::new(crate::touch::tap(22.0), groups),
+                            Sense::click(),
+                        );
+                        let pill = Rect::from_center_size(
+                            r.center(),
+                            Vec2::new(crate::touch::tap(22.0), 28.0),
+                        );
+                        let fill = if resp.hovered() {
+                            ui.visuals().widgets.hovered.weak_bg_fill
+                        } else {
+                            ui.visuals().faint_bg_color
+                        };
+                        ui.painter().rect(
+                            pill,
+                            8.0,
+                            fill,
+                            ui.visuals().widgets.noninteractive.bg_stroke,
+                            egui::StrokeKind::Inside,
+                        );
+                        ui.painter().text(
+                            pill.center(),
+                            Align2::CENTER_CENTER,
+                            "‹",
+                            FontId::proportional(17.0),
+                            ui.visuals().strong_text_color(),
+                        );
                         if resp.clicked() {
                             nudge_to = Some((last_off - step).max(0.0));
                         }
@@ -69,7 +117,11 @@ impl NotesApp {
                         .id_salt(("ribbon-scroll", tab_key))
                         .max_width(w)
                         .auto_shrink([false, true]);
-                    if compact { sa = sa.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden); }
+                    if compact {
+                        sa = sa.scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                        );
+                    }
                     if let Some(off) = pending_offset {
                         sa = sa.horizontal_scroll_offset(off);
                     }
@@ -87,15 +139,41 @@ impl NotesApp {
                     if max_x > 4.0 {
                         let bg = ui.visuals().extreme_bg_color;
                         let painter = ui.painter();
-                        if can_left { paint_edge_fade(painter, out.inner_rect, true, bg); }
-                        if can_right { paint_edge_fade(painter, out.inner_rect, false, bg); }
+                        if can_left {
+                            paint_edge_fade(painter, out.inner_rect, true, bg);
+                        }
+                        if can_right {
+                            paint_edge_fade(painter, out.inner_rect, false, bg);
+                        }
                     }
                     if chevron_right {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(crate::touch::tap(22.0), groups), Sense::click());
-                        let pill = Rect::from_center_size(r.center(), Vec2::new(crate::touch::tap(22.0), 28.0));
-                        let fill = if resp.hovered() { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color };
-                        ui.painter().rect(pill, 8.0, fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
-                        ui.painter().text(pill.center(), Align2::CENTER_CENTER, "›", FontId::proportional(17.0), ui.visuals().strong_text_color());
+                        let (r, resp) = ui.allocate_exact_size(
+                            Vec2::new(crate::touch::tap(22.0), groups),
+                            Sense::click(),
+                        );
+                        let pill = Rect::from_center_size(
+                            r.center(),
+                            Vec2::new(crate::touch::tap(22.0), 28.0),
+                        );
+                        let fill = if resp.hovered() {
+                            ui.visuals().widgets.hovered.weak_bg_fill
+                        } else {
+                            ui.visuals().faint_bg_color
+                        };
+                        ui.painter().rect(
+                            pill,
+                            8.0,
+                            fill,
+                            ui.visuals().widgets.noninteractive.bg_stroke,
+                            egui::StrokeKind::Inside,
+                        );
+                        ui.painter().text(
+                            pill.center(),
+                            Align2::CENTER_CENTER,
+                            "›",
+                            FontId::proportional(17.0),
+                            ui.visuals().strong_text_color(),
+                        );
                         if resp.clicked() {
                             nudge_to = Some((off + step).min(max_x.max(last_max)));
                         }
@@ -108,7 +186,18 @@ impl NotesApp {
                     if (can_left, can_right) != (had_left, had_right) {
                         ui.ctx().request_repaint();
                     }
-                    if ui.add(crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false)).tip("Hide the toolbar (click a tab to show it again)").clicked() {
+                    if ui
+                        .add(
+                            crate::touch::button(
+                                RichText::new("⌃")
+                                    .size(16.0)
+                                    .color(ui.visuals().weak_text_color()),
+                            )
+                            .frame_when_inactive(false),
+                        )
+                        .tip("Hide the toolbar (click a tab to show it again)")
+                        .clicked()
+                    {
                         self.st.p.ribbon_open = false;
                         self.st.dirty = true;
                     }
@@ -148,34 +237,93 @@ impl NotesApp {
     fn ribbon_home(&mut self, ui: &mut egui::Ui) {
         let lecture = |me: &mut Self, ui: &mut egui::Ui| {
             group(ui, "Lecture", true, |ui| {
-                if rbtn(ui, "🎓", "New lecture", false).tip("A new page titled with today's date").clicked() { me.start_lecture(false); }
-                if rbtn(ui, "●", "Record lecture", false).tip("New lecture page, recording from the start").clicked() { me.start_lecture(true); }
+                if rbtn(ui, "🎓", "New lecture", false)
+                    .tip("A new page titled with today's date")
+                    .clicked()
+                {
+                    me.start_lecture(false);
+                }
+                if rbtn(ui, "●", "Record lecture", false)
+                    .tip("New lecture page, recording from the start")
+                    .clicked()
+                {
+                    me.start_lecture(true);
+                }
             });
         };
-        if !self.st.nav.narrow { lecture(self, ui); }
-        group(ui, "Tools", true, |ui| self.tool_buttons(ui, &[(Tool::Type, "Aa", "Type"), (Tool::Pen, "✏", "Pen"), (Tool::Lasso, "➰", "Select ink")]));
-        if self.st.nav.narrow { lecture(self, ui); }
+        if !self.st.nav.narrow {
+            lecture(self, ui);
+        }
+        group(ui, "Tools", true, |ui| {
+            self.tool_buttons(
+                ui,
+                &[
+                    (Tool::Type, "Aa", "Type"),
+                    (Tool::Pen, "✏", "Pen"),
+                    (Tool::Lasso, "➰", "Select ink"),
+                ],
+            )
+        });
+        if self.st.nav.narrow {
+            lecture(self, ui);
+        }
         let target = self.st.canvas.editing.or(self.st.canvas.last_text);
-        let is_text = target.is_some_and(|id| self.page().blocks.iter().any(|b| b.id == id && matches!(b.kind, Kind::Text { .. })));
+        let is_text = target.is_some_and(|id| {
+            self.page()
+                .blocks
+                .iter()
+                .any(|b| b.id == id && matches!(b.kind, Kind::Text { .. }))
+        });
         let heading = target
             .and_then(|id| self.page().blocks.iter().find(|b| b.id == id))
-            .and_then(|b| if let Kind::Text { heading, .. } = b.kind { Some(heading) } else { None })
+            .and_then(|b| {
+                if let Kind::Text { heading, .. } = b.kind {
+                    Some(heading)
+                } else {
+                    None
+                }
+            })
             .unwrap_or(0);
         group(ui, "Text", true, |ui| {
             ui.add_enabled_ui(is_text, |ui| {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(crate::touch::gap(2.0), crate::touch::gap(3.0));
+                    ui.spacing_mut().item_spacing =
+                        Vec2::new(crate::touch::gap(2.0), crate::touch::gap(3.0));
                     ui.horizontal(|ui| {
                         let hl = Color32::from_rgb(255, 236, 140);
                         for (t, tip, f) in [
-                            (RichText::new("B").strong(), "Bold (Ctrl+B)", Fmt::Wrap("**")),
-                            (RichText::new("I").italics(), "Italic (Ctrl+I)", Fmt::Wrap("*")),
-                            (RichText::new("S").strikethrough(), "Strikethrough", Fmt::Wrap("~~")),
-                            (RichText::new("H").background_color(hl).color(Color32::BLACK), "Highlight (Ctrl+Shift+H)", Fmt::Wrap("==")),
-                            (RichText::new("</>").monospace(), "Code (Ctrl+`)", Fmt::Wrap("`")),
+                            (
+                                RichText::new("B").strong(),
+                                "Bold (Ctrl+B)",
+                                Fmt::Wrap("**"),
+                            ),
+                            (
+                                RichText::new("I").italics(),
+                                "Italic (Ctrl+I)",
+                                Fmt::Wrap("*"),
+                            ),
+                            (
+                                RichText::new("S").strikethrough(),
+                                "Strikethrough",
+                                Fmt::Wrap("~~"),
+                            ),
+                            (
+                                RichText::new("H")
+                                    .background_color(hl)
+                                    .color(Color32::BLACK),
+                                "Highlight (Ctrl+Shift+H)",
+                                Fmt::Wrap("=="),
+                            ),
+                            (
+                                RichText::new("</>").monospace(),
+                                "Code (Ctrl+`)",
+                                Fmt::Wrap("`"),
+                            ),
                             (RichText::new("$x$"), "Inline math (Ctrl+M)", Fmt::Wrap("$")),
                         ] {
-                            if sbtn(ui, t, tip, false).clicked() { self.st.canvas.fmt = Some(f); }
+                            if sbtn(ui, t, tip, false).clicked() {
+                                self.st.canvas.fmt = Some(f);
+                            }
                         }
                     });
                     ui.horizontal(|ui| {
@@ -185,20 +333,34 @@ impl NotesApp {
                             ("☐", "Checkbox list", Fmt::Prefix("[ ] ")),
                             ("❝", "Quote", Fmt::Prefix("> ")),
                         ] {
-                            if sbtn(ui, RichText::new(t), tip, false).clicked() { self.st.canvas.fmt = Some(f); }
+                            if sbtn(ui, RichText::new(t), tip, false).clicked() {
+                                self.st.canvas.fmt = Some(f);
+                            }
                         }
                         ui.add_space(4.0);
-                        for (h, t, tip) in [(0u8, "¶", "Normal text"), (1, "H1", "Heading 1"), (2, "H2", "Heading 2")] {
-                            if sbtn(ui, RichText::new(t), tip, is_text && heading == h).clicked() { self.st.canvas.fmt = Some(Fmt::Heading(h)); }
+                        for (h, t, tip) in [
+                            (0u8, "¶", "Normal text"),
+                            (1, "H1", "Heading 1"),
+                            (2, "H2", "Heading 2"),
+                        ] {
+                            if sbtn(ui, RichText::new(t), tip, is_text && heading == h).clicked() {
+                                self.st.canvas.fmt = Some(Fmt::Heading(h));
+                            }
                         }
                     });
                 });
             });
         });
-        let tag = target.and_then(|id| self.page().blocks.iter().find(|b| b.id == id)).map(|b| b.tag);
+        let tag = target
+            .and_then(|id| self.page().blocks.iter().find(|b| b.id == id))
+            .map(|b| b.tag);
         group(ui, "Tags", false, |ui| {
             ui.add_enabled_ui(tag.is_some(), |ui| {
-                for (t, icon, label) in [(Tag::Todo, "☐", "To Do"), (Tag::Important, "★", "Important"), (Tag::Question, "?", "Question")] {
+                for (t, icon, label) in [
+                    (Tag::Todo, "☐", "To Do"),
+                    (Tag::Important, "★", "Important"),
+                    (Tag::Question, "?", "Question"),
+                ] {
                     let on = tag == Some(t) || (t == Tag::Todo && tag == Some(Tag::Done));
                     if rbtn(ui, icon, label, on).clicked() {
                         let page = self.page();
@@ -210,12 +372,22 @@ impl NotesApp {
                     }
                 }
             });
-            if rbtn(ui, "☑", "All tasks", self.st.nav.tasks).tip("Every open to-do from every notebook, in one list").clicked() {
+            if rbtn(ui, "☑", "All tasks", self.st.nav.tasks)
+                .tip("Every open to-do from every notebook, in one list")
+                .clicked()
+            {
                 self.st.nav.tasks ^= true;
                 self.st.p.show_nav = true;
             }
-            if rbtn(ui, "🔎", "Find tags", self.st.nav.tag_filter.is_some()).tip("See every tagged note in all notebooks").clicked() {
-                self.st.nav.tag_filter = if self.st.nav.tag_filter.is_some() { None } else { Some(Tag::None) };
+            if rbtn(ui, "🔎", "Find tags", self.st.nav.tag_filter.is_some())
+                .tip("See every tagged note in all notebooks")
+                .clicked()
+            {
+                self.st.nav.tag_filter = if self.st.nav.tag_filter.is_some() {
+                    None
+                } else {
+                    Some(Tag::None)
+                };
                 self.st.p.show_nav = true;
             }
         });
@@ -223,40 +395,104 @@ impl NotesApp {
 
     fn ribbon_insert(&mut self, ui: &mut egui::Ui) {
         group(ui, "Notes", true, |ui| {
-            if rbtn(ui, "¶", "Text", false).clicked() { self.insert(Kind::Text { text: String::new(), heading: 0 }); }
-            if rbtn(ui, "☑", "Checklist", false).clicked() { self.insert(Kind::Checklist { items: vec![(false, String::new())] }); }
-            if rbtn(ui, "▦", "Table", false).clicked() { self.insert(Kind::Table { rows: vec![vec![String::new(); 3]; 3] }); }
-            if rbtn(ui, "{ }", "Code", false).clicked() { self.insert(Kind::Code { lang: "text".into(), code: String::new() }); }
+            if rbtn(ui, "¶", "Text", false).clicked() {
+                self.insert(Kind::Text {
+                    text: String::new(),
+                    heading: 0,
+                });
+            }
+            if rbtn(ui, "☑", "Checklist", false).clicked() {
+                self.insert(Kind::Checklist {
+                    items: vec![(false, String::new())],
+                });
+            }
+            if rbtn(ui, "▦", "Table", false).clicked() {
+                self.insert(Kind::Table {
+                    rows: vec![vec![String::new(); 3]; 3],
+                });
+            }
+            if rbtn(ui, "{ }", "Code", false).clicked() {
+                self.insert(Kind::Code {
+                    lang: "text".into(),
+                    code: String::new(),
+                });
+            }
         });
         group(ui, "Math", true, |ui| {
-            if rbtn(ui, "∑", "Equation", false).clicked() { self.insert(Kind::Math { src: String::new() }); }
-            if rbtn(ui, "[⋮]", "Matrix", false).clicked() { self.insert(Kind::Math { src: r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}".into() }); }
-            if rbtn(ui, "{≡", "Cases", false).clicked() { self.insert(Kind::Math { src: r"f(x) = \begin{cases} 1 & x \ge 0 \\ 0 & x < 0 \end{cases}".into() }); }
+            if rbtn(ui, "∑", "Equation", false).clicked() {
+                self.insert(Kind::Math { src: String::new() });
+            }
+            if rbtn(ui, "[⋮]", "Matrix", false).clicked() {
+                self.insert(Kind::Math {
+                    src: r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}".into(),
+                });
+            }
+            if rbtn(ui, "{≡", "Cases", false).clicked() {
+                self.insert(Kind::Math {
+                    src: r"f(x) = \begin{cases} 1 & x \ge 0 \\ 0 & x < 0 \end{cases}".into(),
+                });
+            }
         });
         group(ui, "Media", true, |ui| {
-            if rbtn(ui, "🖼", "Picture", false).clicked() { self.pick_file(Ins::Picture); }
+            if rbtn(ui, "🖼", "Picture", false).clicked() {
+                self.pick_file(Ins::Picture);
+            }
             #[cfg(target_os = "android")]
-            if rbtn(ui, "📷", "Photo", false).tip("Take a photo with the camera and put it on the page").clicked() {
+            if rbtn(ui, "📷", "Photo", false)
+                .tip("Take a photo with the camera and put it on the page")
+                .clicked()
+            {
                 self.st.picking_since = now_f();
-                if let Err(e) = crate::droid::take_photo() { self.st.say(tf!("⚠ {e}", e = e)); }
+                if let Err(e) = crate::droid::take_photo() {
+                    self.st.say(tf!("⚠ {e}", e = e));
+                }
             }
             if rbtn(ui, "📄", "Printout", false).tip("Put a PDF's pages (or a picture, Markdown or text file) onto the page so you can write on it").clicked() { self.pick_file(Ins::Printout); }
-            if rbtn(ui, "📎", "Attach file", false).tip("Attach any file as an icon you can open later").clicked() { self.pick_file(Ins::Attach); }
-            if rbtn(ui, "🔗", "Link", false).clicked() { self.insert(Kind::Link { url: "https://".into(), title: String::new() }); }
+            if rbtn(ui, "📎", "Attach file", false)
+                .tip("Attach any file as an icon you can open later")
+                .clicked()
+            {
+                self.pick_file(Ins::Attach);
+            }
+            if rbtn(ui, "🔗", "Link", false).clicked() {
+                self.insert(Kind::Link {
+                    url: "https://".into(),
+                    title: String::new(),
+                });
+            }
         });
         group(ui, "Stamp", true, |ui| {
-            if rbtn(ui, "🕓", "Date & time", false).clicked() { self.insert(Kind::Text { text: super::format_date(now_secs(), true), heading: 0 }); }
+            if rbtn(ui, "🕓", "Date & time", false).clicked() {
+                self.insert(Kind::Text {
+                    text: super::format_date(now_secs(), true),
+                    heading: 0,
+                });
+            }
         });
         group(ui, "Page", false, |ui| {
-            if rbtn(ui, "+", "Blank page", false).tip("New page (Ctrl+N)").clicked() { self.new_page(None); }
+            if rbtn(ui, "+", "Blank page", false)
+                .tip("New page (Ctrl+N)")
+                .clicked()
+            {
+                self.new_page(None);
+            }
             let r = rbtn(ui, "▦", "Paper ▾", false).tip("A new page on the background you pick");
             egui::Popup::menu(&r).show(|ui| {
                 for (p, icon, name) in PAPERS {
-                    if ui.button(tf!("{icon}  {name}", icon = icon, name = tr(name))).clicked() { self.new_page(Some(p)); ui.close(); }
+                    if ui
+                        .button(tf!("{icon}  {name}", icon = icon, name = tr(name)))
+                        .clicked()
+                    {
+                        self.new_page(Some(p));
+                        ui.close();
+                    }
                 }
                 ui.separator();
                 for (i, (name, ..)) in crate::TEMPLATES.iter().enumerate() {
-                    if ui.button(format!("▦  {}", tr(name))).clicked() { self.new_page_template(i); ui.close(); }
+                    if ui.button(format!("▦  {}", tr(name))).clicked() {
+                        self.new_page_template(i);
+                        ui.close();
+                    }
                 }
             });
         });
@@ -264,8 +500,17 @@ impl NotesApp {
 
     fn ribbon_draw(&mut self, ui: &mut egui::Ui) {
         group(ui, "Tools", true, |ui| {
-            self.tool_buttons(ui, &[(Tool::Type, "Aa", "Type"), (Tool::Lasso, "➰", "Select ink")]);
-            if rbtn(ui, "⌫", "Eraser", self.st.canvas.tool == Tool::Eraser).tip("Eraser (E)").clicked() {
+            self.tool_buttons(
+                ui,
+                &[
+                    (Tool::Type, "Aa", "Type"),
+                    (Tool::Lasso, "➰", "Select ink"),
+                ],
+            );
+            if rbtn(ui, "⌫", "Eraser", self.st.canvas.tool == Tool::Eraser)
+                .tip("Eraser (E)")
+                .clicked()
+            {
                 self.st.canvas.tool = Tool::Eraser;
             }
         });
@@ -275,23 +520,36 @@ impl NotesApp {
             for i in 0..n {
                 let pen = self.st.p.pens[i];
                 let sel = self.st.canvas.tool == Tool::Pen && self.st.p.pen == i;
-                let r = pen_icon(ui, c4(pen.color), sel, Some(pen.kind))
-                    .tip(tf!("{name} · size {width}\nChange it under Pen settings. Right-click to remove", name = tr(pen.kind.name()), width = format!("{:.1}", pen.width)));
+                let r = pen_icon(ui, c4(pen.color), sel, Some(pen.kind)).tip(tf!(
+                    "{name} · size {width}\nChange it under Pen settings. Right-click to remove",
+                    name = tr(pen.kind.name()),
+                    width = format!("{:.1}", pen.width)
+                ));
                 if r.clicked() {
                     self.st.canvas.tool = Tool::Pen;
                     self.st.p.pen = i;
                     self.st.dirty = true;
                 }
                 r.context_menu(|ui| {
-                    if n > 1 && ui.button(tr("Remove this pen")).clicked() { remove = Some(i); ui.close(); }
+                    if n > 1 && ui.button(tr("Remove this pen")).clicked() {
+                        remove = Some(i);
+                        ui.close();
+                    }
                 });
             }
             if let Some(i) = remove {
                 self.st.p.pens.remove(i);
-                if self.st.p.pen >= i && self.st.p.pen > 0 { self.st.p.pen -= 1; }
+                if self.st.p.pen >= i && self.st.p.pen > 0 {
+                    self.st.p.pen -= 1;
+                }
                 self.st.dirty = true;
             }
-            if ui.add(crate::touch::button(RichText::new("+").size(18.0)).min_tap(Vec2::new(26.0, 50.0)).frame_when_inactive(false))
+            if ui
+                .add(
+                    crate::touch::button(RichText::new("+").size(18.0))
+                        .min_tap(Vec2::new(26.0, 50.0))
+                        .frame_when_inactive(false),
+                )
                 .tip("Add a pen (starts as a copy of the chosen one)")
                 .clicked()
             {
@@ -303,30 +561,63 @@ impl NotesApp {
             }
         });
         group(ui, "Highlighter", true, |ui| {
-            for c in [[253, 224, 71, 120], [134, 239, 172, 120], [249, 168, 212, 120], [125, 211, 252, 120]] {
+            for c in [
+                [253, 224, 71, 120],
+                [134, 239, 172, 120],
+                [249, 168, 212, 120],
+                [125, 211, 252, 120],
+            ] {
                 let sel = self.st.canvas.tool == Tool::Highlighter && self.st.p.hl_color == c;
-                if pen_icon(ui, c4([c[0], c[1], c[2], 255]), sel, None).tip("Highlighter (H): see-through colour over your notes").clicked() {
+                if pen_icon(ui, c4([c[0], c[1], c[2], 255]), sel, None)
+                    .tip("Highlighter (H): see-through colour over your notes")
+                    .clicked()
+                {
                     self.st.canvas.tool = Tool::Highlighter;
                     self.st.p.hl_color = c;
                     self.st.dirty = true;
                 }
             }
         });
-        let before = (self.st.p.erase_partial, self.st.p.eraser_size, self.st.p.hl_width, self.st.p.hl_color);
+        let before = (
+            self.st.p.erase_partial,
+            self.st.p.eraser_size,
+            self.st.p.hl_width,
+            self.st.p.hl_color,
+        );
         if self.st.canvas.tool == Tool::Eraser {
             group(ui, "Eraser settings", true, |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = crate::touch::gap(4.0);
                     let start = ui.cursor().left();
-                    let opts = [("Part of a stroke", "Erases only where you rub, like a real eraser"), ("Whole stroke", "Erases every stroke it touches, in one go")];
-                    if let Some(i) = segmented(ui, &opts, usize::from(!self.st.p.erase_partial)) { self.st.p.erase_partial = i == 0; }
+                    let opts = [
+                        (
+                            "Part of a stroke",
+                            "Erases only where you rub, like a real eraser",
+                        ),
+                        ("Whole stroke", "Erases every stroke it touches, in one go"),
+                    ];
+                    if let Some(i) = segmented(ui, &opts, usize::from(!self.st.p.erase_partial)) {
+                        self.st.p.erase_partial = i == 0;
+                    }
                     let w = ui.min_rect().right() - start;
-                    labelled_slider(ui, "Size", w, &mut self.st.p.eraser_size, 3.0..=40.0, "How big the eraser is");
+                    labelled_slider(
+                        ui,
+                        "Size",
+                        w,
+                        &mut self.st.p.eraser_size,
+                        3.0..=40.0,
+                        "How big the eraser is",
+                    );
                 });
                 ui.add_space(4.0);
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-                ui.painter().rect_filled(r, 8.0, ui.visuals().faint_bg_color);
-                ui.painter().circle_stroke(r.center(), self.st.p.eraser_size.min(24.0), EStroke::new(1.2, ui.visuals().text_color()));
+                ui.painter()
+                    .rect_filled(r, 8.0, ui.visuals().faint_bg_color);
+                ui.painter().circle_stroke(
+                    r.center(),
+                    self.st.p.eraser_size.min(24.0),
+                    EStroke::new(1.2, ui.visuals().text_color()),
+                );
             });
         } else if self.st.canvas.tool == Tool::Highlighter {
             group(ui, "Highlighter settings", true, |ui| {
@@ -334,22 +625,47 @@ impl NotesApp {
                     ui.spacing_mut().item_spacing.y = crate::touch::gap(4.0);
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr("Colour")).size(11.5).weak());
-                        ui.spacing_mut().interact_size = crate::touch::tap_size(Vec2::new(32.0, 24.0));
+                        ui.spacing_mut().interact_size =
+                            crate::touch::tap_size(Vec2::new(32.0, 24.0));
                         let mut c = self.st.p.hl_color;
-                        if ui.color_edit_button_srgba_unmultiplied(&mut c).tip("Any colour for the highlighter").changed() {
+                        if ui
+                            .color_edit_button_srgba_unmultiplied(&mut c)
+                            .tip("Any colour for the highlighter")
+                            .changed()
+                        {
                             self.st.p.hl_color = [c[0], c[1], c[2], c[3].min(160)];
                         }
-                        for c in [[253, 224, 71, 120], [134, 239, 172, 120], [249, 168, 212, 120], [125, 211, 252, 120], [253, 186, 116, 120], [196, 181, 253, 120]] {
+                        for c in [
+                            [253, 224, 71, 120],
+                            [134, 239, 172, 120],
+                            [249, 168, 212, 120],
+                            [125, 211, 252, 120],
+                            [253, 186, 116, 120],
+                            [196, 181, 253, 120],
+                        ] {
                             let cur = self.st.p.hl_color;
-                            if swatch(ui, c, cur == c).clicked() { self.st.p.hl_color = c; }
+                            if swatch(ui, c, cur == c).clicked() {
+                                self.st.p.hl_color = c;
+                            }
                         }
                     });
-                    labelled_slider(ui, "Size", 150.0, &mut self.st.p.hl_width, 6.0..=40.0, "How thick the highlighter is");
+                    labelled_slider(
+                        ui,
+                        "Size",
+                        150.0,
+                        &mut self.st.p.hl_width,
+                        6.0..=40.0,
+                        "How thick the highlighter is",
+                    );
                 });
                 let (r, _) = ui.allocate_exact_size(Vec2::new(70.0, 52.0), Sense::hover());
-                ui.painter().rect_filled(r, 8.0, ui.visuals().faint_bg_color);
+                ui.painter()
+                    .rect_filled(r, 8.0, ui.visuals().faint_bg_color);
                 ui.painter().line_segment(
-                    [r.left_center() + Vec2::new(10.0, 0.0), r.right_center() - Vec2::new(10.0, 0.0)],
+                    [
+                        r.left_center() + Vec2::new(10.0, 0.0),
+                        r.right_center() - Vec2::new(10.0, 0.0),
+                    ],
                     EStroke::new(self.st.p.hl_width.min(40.0), c4(self.st.p.hl_color)),
                 );
             });
@@ -410,9 +726,16 @@ impl NotesApp {
                 let mut pts: Vec<[f32; 3]> = vec![];
                 for i in 0..60 {
                     let t = i as f32 / 59.0;
-                    let (x, y) = (t * 54.0, 18.0 - 9.0 * (t * 6.3).sin() + 1.8 * (i as f32 * 2.7).sin() + 1.2 * (i as f32 * 5.3).cos());
+                    let (x, y) = (
+                        t * 54.0,
+                        18.0 - 9.0 * (t * 6.3).sin()
+                            + 1.8 * (i as f32 * 2.7).sin()
+                            + 1.2 * (i as f32 * 5.3).cos(),
+                    );
                     let pr = 0.35 + 0.65 * (t * 3.1).sin().abs();
-                    let (x, y) = pts.last().map_or((x, y), |l| crate::canvas::trail(*l, x, y, stab));
+                    let (x, y) = pts
+                        .last()
+                        .map_or((x, y), |l| crate::canvas::trail(*l, x, y, stab));
                     pts.push([x, y, pr]);
                 }
                 crate::canvas::smooth_passes(&mut pts, stab);
@@ -427,32 +750,72 @@ impl NotesApp {
                 } else {
                     pen.color
                 };
-                let sample = Stroke { id: 0, points: pts, color: preview_col, width: pen.width.min(6.0), highlighter: false, pen: pen.kind, t: 0.0 };
+                let sample = Stroke {
+                    id: 0,
+                    points: pts,
+                    color: preview_col,
+                    width: pen.width.min(6.0),
+                    highlighter: false,
+                    pen: pen.kind,
+                    t: 0.0,
+                };
                 let (r, _) = ui.allocate_exact_size(Vec2::new(64.0, 40.0), Sense::hover());
                 ui.painter().rect(
                     r,
                     8.0,
-                    if dark { ui.visuals().extreme_bg_color } else { ui.visuals().faint_bg_color },
+                    if dark {
+                        ui.visuals().extreme_bg_color
+                    } else {
+                        ui.visuals().faint_bg_color
+                    },
                     ui.visuals().widgets.noninteractive.bg_stroke,
                     egui::StrokeKind::Inside,
                 );
-                crate::canvas::paint_stroke(&ui.painter_at(r), &sample, r.min + Vec2::new(6.0, 2.0));
-                if *self.st.pen() != before { self.st.canvas.tool = Tool::Pen; self.st.dirty = true; }
+                crate::canvas::paint_stroke(
+                    &ui.painter_at(r),
+                    &sample,
+                    r.min + Vec2::new(6.0, 2.0),
+                );
+                if *self.st.pen() != before {
+                    self.st.canvas.tool = Tool::Pen;
+                    self.st.dirty = true;
+                }
             });
         }
-        if (self.st.p.erase_partial, self.st.p.eraser_size, self.st.p.hl_width, self.st.p.hl_color) != before { self.st.dirty = true; }
+        if (
+            self.st.p.erase_partial,
+            self.st.p.eraser_size,
+            self.st.p.hl_width,
+            self.st.p.hl_color,
+        ) != before
+        {
+            self.st.dirty = true;
+        }
         group(ui, "Shapes", true, |ui| {
-            for (s, icon, label) in [(Shape::Line, "╱", "Line"), (Shape::Arrow, "↗", "Arrow"), (Shape::Rect, "▭", "Box"), (Shape::Ellipse, "◯", "Circle")] {
-                if rbtn(ui, icon, label, self.st.canvas.tool == Tool::Shape(s)).clicked() { self.st.canvas.tool = Tool::Shape(s); }
+            for (s, icon, label) in [
+                (Shape::Line, "╱", "Line"),
+                (Shape::Arrow, "↗", "Arrow"),
+                (Shape::Rect, "▭", "Box"),
+                (Shape::Ellipse, "◯", "Circle"),
+            ] {
+                if rbtn(ui, icon, label, self.st.canvas.tool == Tool::Shape(s)).clicked() {
+                    self.st.canvas.tool = Tool::Shape(s);
+                }
             }
         });
         let any = !self.st.canvas.selected.is_empty();
-        let show_paste = !self.st.canvas.ink_clip.is_empty() && !any && self.st.canvas.tool == Tool::Lasso;
+        let show_paste =
+            !self.st.canvas.ink_clip.is_empty() && !any && self.st.canvas.tool == Tool::Lasso;
         let has_sel_group = any || show_paste;
         // Keep Convert in a predictable place; Selection appears cleanly at the end when active.
         group(ui, "Convert", has_sel_group, |ui| {
             if rbtn(ui, "✎→A", "Ink to text", false).tip("Turn handwriting (selected, or all on the page) into typed text — works offline").clicked() { self.ink_convert(false); }
-            if rbtn(ui, "✎→∑", "Ink to math", false).tip("Turn handwritten math into a LaTeX equation — works offline").clicked() { self.ink_convert(true); }
+            if rbtn(ui, "✎→∑", "Ink to math", false)
+                .tip("Turn handwritten math into a LaTeX equation — works offline")
+                .clicked()
+            {
+                self.ink_convert(true);
+            }
         });
         if any {
             group(ui, "Selection", false, |ui| {
@@ -496,18 +859,41 @@ impl NotesApp {
             });
         } else if show_paste {
             group(ui, "Selection", false, |ui| {
-                if rbtn(ui, "⎗", "Paste", false).tip("Paste the copied ink (Ctrl+V)").clicked() { self.paste_ink(); }
+                if rbtn(ui, "⎗", "Paste", false)
+                    .tip("Paste the copied ink (Ctrl+V)")
+                    .clicked()
+                {
+                    self.paste_ink();
+                }
             });
         }
     }
 
     fn ribbon_ai(&mut self, ui: &mut egui::Ui) {
         group(ui, "This page", true, |ui| {
-            if rbtn(ui, "✦", "Summarize", false).clicked() { self.chat(tr("Summarize this page in a few bullet points.").into()); }
-            if rbtn(ui, "▤", "Flashcards", false).tip("Write flashcards from this page into it").clicked() { self.ai_cards(); }
-            if rbtn(ui, "☑", "Action items", false).clicked() { self.chat(tr("List the action items from this page as a checklist.").into()); }
-            if rbtn(ui, "?", "Quiz me", false).clicked() { self.chat(tr("Write 3 short quiz questions about this page. Put the answers at the end.").into()); }
-            if rbtn(ui, "💡", "Explain", false).clicked() { self.chat(tr("Explain the main idea of this page simply, with one example.").into()); }
+            if rbtn(ui, "✦", "Summarize", false).clicked() {
+                self.chat(tr("Summarize this page in a few bullet points.").into());
+            }
+            if rbtn(ui, "▤", "Flashcards", false)
+                .tip("Write flashcards from this page into it")
+                .clicked()
+            {
+                self.ai_cards();
+            }
+            if rbtn(ui, "☑", "Action items", false).clicked() {
+                self.chat(tr("List the action items from this page as a checklist.").into());
+            }
+            if rbtn(ui, "?", "Quiz me", false).clicked() {
+                self.chat(
+                    tr("Write 3 short quiz questions about this page. Put the answers at the end.")
+                        .into(),
+                );
+            }
+            if rbtn(ui, "💡", "Explain", false).clicked() {
+                self.chat(
+                    tr("Explain the main idea of this page simply, with one example.").into(),
+                );
+            }
         });
         let has_text = self.st.canvas.last_text.is_some();
         group(ui, "Writing", true, |ui| {
@@ -520,21 +906,45 @@ impl NotesApp {
         group(ui, "Equation from words", true, |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = crate::touch::gap(4.0);
-                let r = ui.add(egui::TextEdit::singleline(&mut self.st.jobs.eq_prompt).hint_text(tr("e.g. area of a circle")).desired_width(170.0));
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.st.jobs.eq_prompt)
+                        .hint_text(tr("e.g. area of a circle"))
+                        .desired_width(170.0),
+                );
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if ui.button(tr("∑ Insert equation")).clicked() || enter { self.equation_from_words(); }
+                if ui.button(tr("∑ Insert equation")).clicked() || enter {
+                    self.equation_from_words();
+                }
             });
         });
         group(ui, "Handwriting", true, |ui| {
-            if rbtn(ui, "✎→A", "Ink to text", false).clicked() { self.ink_convert(false); }
-            if rbtn(ui, "✎→∑", "Ink to math", false).clicked() { self.ink_convert(true); }
+            if rbtn(ui, "✎→A", "Ink to text", false).clicked() {
+                self.ink_convert(false);
+            }
+            if rbtn(ui, "✎→∑", "Ink to math", false).clicked() {
+                self.ink_convert(true);
+            }
         });
         group(ui, "Your AI", false, |ui| {
-            if rbtn(ui, "⚙", "Settings", self.st.modals.has_settings()).clicked() { self.st.modals.toggle_settings(3); }
+            if rbtn(ui, "⚙", "Settings", self.st.modals.has_settings()).clicked() {
+                self.st.modals.toggle_settings(3);
+            }
             ui.vertical(|ui| {
                 ui.add_space(8.0);
                 let ready = self.st.ai.ready();
-                ui.label(RichText::new(tr(if ready { "● Connected with your key" } else { "○ No key yet" })).size(11.5).color(if ready { accent(ui) } else { ui.visuals().weak_text_color() }));
+                ui.label(
+                    RichText::new(tr(if ready {
+                        "● Connected with your key"
+                    } else {
+                        "○ No key yet"
+                    }))
+                    .size(11.5)
+                    .color(if ready {
+                        accent(ui)
+                    } else {
+                        ui.visuals().weak_text_color()
+                    }),
+                );
                 ui.label(RichText::new(&self.st.ai.model).size(10.5).weak());
             });
         });
@@ -545,14 +955,41 @@ impl NotesApp {
         let (is_deck, n_cards) = (page.kind == PageKind::Deck, page.deck().len());
         let due_all = self.st.cache.due_now;
         group(ui, "Today", true, |ui| {
-            if ui.add_enabled_ui(due_all > 0, |ui| rbtn(ui, "⏰", &tf!("Review due ({due_all})", due_all = due_all), due_all > 0)).inner.tip("Cards from all your decks that are due for review").clicked() {
+            if ui
+                .add_enabled_ui(due_all > 0, |ui| {
+                    rbtn(
+                        ui,
+                        "⏰",
+                        &tf!("Review due ({due_all})", due_all = due_all),
+                        due_all > 0,
+                    )
+                })
+                .inner
+                .tip("Cards from all your decks that are due for review")
+                .clicked()
+            {
                 self.start_review();
             }
         });
         group(ui, "Decks", true, |ui| {
-            if rbtn(ui, "+", "New deck", false).tip("A new page of flashcards in this section").clicked() { self.new_deck("New deck", vec![]); }
+            if rbtn(ui, "+", "New deck", false)
+                .tip("A new page of flashcards in this section")
+                .clicked()
+            {
+                self.new_deck("New deck", vec![]);
+            }
             ui.add_enabled_ui(is_deck && n_cards > 0, |ui| {
-                if rbtn(ui, "▶", &tf!("Study deck ({n_cards})", n_cards = n_cards), false).tip("Go through this deck's cards").clicked() { self.start_deck(); }
+                if rbtn(
+                    ui,
+                    "▶",
+                    &tf!("Study deck ({n_cards})", n_cards = n_cards),
+                    false,
+                )
+                .tip("Go through this deck's cards")
+                .clicked()
+                {
+                    self.start_deck();
+                }
             });
         });
         group(ui, "Make a deck from these notes", false, |ui| {
@@ -568,7 +1005,9 @@ impl NotesApp {
         let mut set = None;
         group(ui, "Paper", true, |ui| {
             for (p, icon, label) in PAPERS {
-                if rbtn(ui, icon, label, paper == p).clicked() { set = Some(p); }
+                if rbtn(ui, icon, label, paper == p).clicked() {
+                    set = Some(p);
+                }
             }
         });
         if let Some(p) = set {
@@ -577,10 +1016,28 @@ impl NotesApp {
             self.st.snap(&snap);
         }
         group(ui, "Page zoom", true, |ui| {
-            if rbtn(ui, "−", "Zoom out", false).tip("Or pinch / Ctrl+scroll on the page").clicked() { self.st.canvas.zoom_req = Some(ZoomReq::By(1.0 / 1.25)); }
-            if rbtn(ui, &format!("{:.0}%", self.st.canvas.zoom_now * 100.0), "Actual size", false).clicked() { self.st.canvas.zoom_req = Some(ZoomReq::To(1.0)); }
-            if rbtn(ui, "+", "Zoom in", false).clicked() { self.st.canvas.zoom_req = Some(ZoomReq::By(1.25)); }
-            if rbtn(ui, "⇔", "Fit width", false).clicked() { self.st.canvas.zoom_req = Some(ZoomReq::FitWidth); }
+            if rbtn(ui, "−", "Zoom out", false)
+                .tip("Or pinch / Ctrl+scroll on the page")
+                .clicked()
+            {
+                self.st.canvas.zoom_req = Some(ZoomReq::By(1.0 / 1.25));
+            }
+            if rbtn(
+                ui,
+                &format!("{:.0}%", self.st.canvas.zoom_now * 100.0),
+                "Actual size",
+                false,
+            )
+            .clicked()
+            {
+                self.st.canvas.zoom_req = Some(ZoomReq::To(1.0));
+            }
+            if rbtn(ui, "+", "Zoom in", false).clicked() {
+                self.st.canvas.zoom_req = Some(ZoomReq::By(1.25));
+            }
+            if rbtn(ui, "⇔", "Fit width", false).clicked() {
+                self.st.canvas.zoom_req = Some(ZoomReq::FitWidth);
+            }
         });
         let ctx = ui.ctx().clone();
         group(ui, "Interface", true, |ui| {
@@ -591,13 +1048,26 @@ impl NotesApp {
                 self.st.p.zoom = z.clamp(0.6, 2.5);
                 self.st.dirty = true;
             };
-            if rbtn(ui, "−", "Smaller", false).clicked() { set(z - 0.1); }
-            if rbtn(ui, &format!("{:.0}%", z * 100.0), "Reset", false).clicked() { set(1.0); }
-            if rbtn(ui, "+", "Larger", false).clicked() { set(z + 0.1); }
+            if rbtn(ui, "−", "Smaller", false).clicked() {
+                set(z - 0.1);
+            }
+            if rbtn(ui, &format!("{:.0}%", z * 100.0), "Reset", false).clicked() {
+                set(1.0);
+            }
+            if rbtn(ui, "+", "Larger", false).clicked() {
+                set(z + 0.1);
+            }
         });
         group(ui, "Look", true, |ui| {
             let dark = self.st.p.dark;
-            if rbtn(ui, if dark { "☀" } else { "☾" }, if dark { "Light mode" } else { "Dark mode" }, false).clicked() {
+            if rbtn(
+                ui,
+                if dark { "☀" } else { "☾" },
+                if dark { "Light mode" } else { "Dark mode" },
+                false,
+            )
+            .clicked()
+            {
                 self.st.p.dark ^= true;
                 self.st.p.follow_system = false;
                 apply_theme(ui.ctx(), self.st.p.dark);
@@ -610,18 +1080,31 @@ impl NotesApp {
             let full_w = ui.ctx().content_rect().width();
             if rbtn(ui, "☰", "Notebooks", self.st.p.show_nav).clicked() {
                 self.st.p.show_nav ^= true;
-                if self.st.p.show_nav && full_w < 760.0 { self.st.p.show_ai = false; }
+                if self.st.p.show_nav && full_w < 760.0 {
+                    self.st.p.show_ai = false;
+                }
                 self.st.dirty = true;
             }
             if rbtn(ui, "✦", "Assistant", self.st.p.show_ai).clicked() {
                 self.st.p.show_ai ^= true;
-                if self.st.p.show_ai && full_w < 760.0 { self.st.p.show_nav = false; }
+                if self.st.p.show_ai && full_w < 760.0 {
+                    self.st.p.show_nav = false;
+                }
                 self.st.dirty = true;
             }
         });
         group(ui, "Help", false, |ui| {
-            if rbtn(ui, "⌨", "Shortcuts", self.st.modals.has_shortcuts()).clicked() { self.st.modals.toggle(ActiveModal::Shortcuts); }
-            if rbtn(ui, "🗑", &tf!("Deleted ({trash_n})", trash_n = self.store.trash.len()), self.st.modals.has_trash()).clicked() {
+            if rbtn(ui, "⌨", "Shortcuts", self.st.modals.has_shortcuts()).clicked() {
+                self.st.modals.toggle(ActiveModal::Shortcuts);
+            }
+            if rbtn(
+                ui,
+                "🗑",
+                &tf!("Deleted ({trash_n})", trash_n = self.store.trash.len()),
+                self.st.modals.has_trash(),
+            )
+            .clicked()
+            {
                 self.st.modals.toggle(ActiveModal::Trash);
             }
         });

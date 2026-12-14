@@ -33,42 +33,99 @@ pub(crate) fn recording_shown(st: &St) -> bool {
 
 /// What a tap on the recording pill asked for.
 #[derive(Default)]
-pub(crate) struct RecPill { pub stop: bool, pub mark: bool }
+pub(crate) struct RecPill {
+    pub stop: bool,
+    pub mark: bool,
+}
 
 /// The recording pill of writing mode: a red pill in the bottom-left corner of the page with the running time, ⚑ (mark
 /// this moment) and ■ (stop). It is the only trace of the chrome while writing: the title bar's red timer is hidden.
 pub(crate) fn recording_pill(ctx: &egui::Context, area: Rect, st: &mut St) -> RecPill {
     let mut out = RecPill::default();
-    if !recording_shown(st) || !area.is_positive() { return out; }
-    let secs = st.audio.recorder.as_ref().map_or(0, |r| (now_f() - r.3).max(0.0) as u64);
+    if !recording_shown(st) || !area.is_positive() {
+        return out;
+    }
+    let secs = st
+        .audio
+        .recorder
+        .as_ref()
+        .map_or(0, |r| (now_f() - r.3).max(0.0) as u64);
     let red = Color32::from_rgb(200, 40, 38);
     let pulse = (ctx.input(|i| i.time) * 2.0).sin() > 0.0;
     let shown = egui::Area::new(egui::Id::unique("recording-pill"))
         .order(egui::Order::Foreground)
-        .fixed_pos(Pos2::new(area.left() + MARGIN, area.bottom() - MARGIN + REACH - HIT))
+        .fixed_pos(Pos2::new(
+            area.left() + MARGIN,
+            area.bottom() - MARGIN + REACH - HIT,
+        ))
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let back = ui.painter().add(Shape::Noop);
-            let row = ui.horizontal(|ui| {
-                let (rect, label) = ui.allocate_exact_size(Vec2::new(REC_W - 2.0 * HIT, HIT), Sense::hover());
-                let time = format!("{}  {:02}:{:02}", if pulse { "●" } else { "○" }, secs / 60, secs % 60);
-                label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Timer, true, tf!("Recording {t}", t = format!("{:02}:{:02}", secs / 60, secs % 60))));
-                ui.painter().text(rect.center() + Vec2::new(4.0, 0.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), Color32::WHITE);
-                let mark = zone(ui, HIT, "Mark this moment").tip("Mark this moment (a note linked to it)");
-                ui.painter().text(mark.rect.center(), Align2::CENTER_CENTER, "⚑", FontId::proportional(17.0), Color32::WHITE);
-                let stop = zone(ui, HIT, "Stop recording").tip("Stop recording");
-                ui.painter().rect_filled(Rect::from_center_size(stop.rect.center(), Vec2::splat(11.0)), 2.0, Color32::WHITE);
-                out.mark = mark.clicked();
-                out.stop = stop.clicked();
-            }).response.rect;
+            let row = ui
+                .horizontal(|ui| {
+                    let (rect, label) =
+                        ui.allocate_exact_size(Vec2::new(REC_W - 2.0 * HIT, HIT), Sense::hover());
+                    let time = format!(
+                        "{}  {:02}:{:02}",
+                        if pulse { "●" } else { "○" },
+                        secs / 60,
+                        secs % 60
+                    );
+                    label.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Timer,
+                            true,
+                            tf!(
+                                "Recording {t}",
+                                t = format!("{:02}:{:02}", secs / 60, secs % 60)
+                            ),
+                        )
+                    });
+                    ui.painter().text(
+                        rect.center() + Vec2::new(4.0, 0.0),
+                        Align2::CENTER_CENTER,
+                        time,
+                        FontId::monospace(14.0),
+                        Color32::WHITE,
+                    );
+                    let mark = zone(ui, HIT, "Mark this moment")
+                        .tip("Mark this moment (a note linked to it)");
+                    ui.painter().text(
+                        mark.rect.center(),
+                        Align2::CENTER_CENTER,
+                        "⚑",
+                        FontId::proportional(17.0),
+                        Color32::WHITE,
+                    );
+                    let stop = zone(ui, HIT, "Stop recording").tip("Stop recording");
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(stop.rect.center(), Vec2::splat(11.0)),
+                        2.0,
+                        Color32::WHITE,
+                    );
+                    out.mark = mark.clicked();
+                    out.stop = stop.clicked();
+                })
+                .response
+                .rect;
             let mut vis = row;
             vis.min.y += REACH;
             vis.max.y -= REACH;
             let shadow = Color32::from_black_alpha(if ui.visuals().dark_mode { 90 } else { 40 });
-            ui.painter().set(back, Shape::Vec(vec![
-                egui::Shadow { offset: [0, 2], blur: 14, spread: 0, color: shadow }.as_shape(vis, PILL_H / 2.0).into(),
-                RectShape::filled(vis, PILL_H / 2.0, red).into(),
-            ]));
+            ui.painter().set(
+                back,
+                Shape::Vec(vec![
+                    egui::Shadow {
+                        offset: [0, 2],
+                        blur: 14,
+                        spread: 0,
+                        color: shadow,
+                    }
+                    .as_shape(vis, PILL_H / 2.0)
+                    .into(),
+                    RectShape::filled(vis, PILL_H / 2.0, red).into(),
+                ]),
+            );
             vis.height()
         });
     st.audio.pill_lift = st.audio.pill_lift.max((MARGIN - 12.0) + shown.inner + 8.0);
@@ -77,7 +134,14 @@ pub(crate) fn recording_pill(ctx: &egui::Context, area: Rect, st: &mut St) -> Re
 }
 
 #[derive(Clone, Copy)]
-enum Glyph { Play, Pause, Up, Down, Close, Dots }
+enum Glyph {
+    Play,
+    Pause,
+    Up,
+    Down,
+    Close,
+    Dots,
+}
 
 /// Icons are drawn, not typed: they look the same on every device and need no font.
 fn glyph(ui: &egui::Ui, rect: Rect, g: Glyph, col: Color32) {
@@ -85,17 +149,43 @@ fn glyph(ui: &egui::Ui, rect: Rect, g: Glyph, col: Color32) {
     let at = |x: f32, y: f32| c + Vec2::new(x, y);
     let line = EStroke::new(2.0, col);
     match g {
-        Glyph::Play => { p.add(Shape::convex_polygon(vec![at(-4.0, -6.5), at(-4.0, 6.5), at(6.5, 0.0)], col, EStroke::NONE)); }
-        Glyph::Pause => {
-            for x in [-4.5f32, 1.0] { p.rect_filled(Rect::from_min_size(at(x, -6.0), Vec2::new(3.5, 12.0)), 1.0, col); }
+        Glyph::Play => {
+            p.add(Shape::convex_polygon(
+                vec![at(-4.0, -6.5), at(-4.0, 6.5), at(6.5, 0.0)],
+                col,
+                EStroke::NONE,
+            ));
         }
-        Glyph::Up => { p.add(Shape::line(vec![at(-5.5, 2.5), at(0.0, -3.0), at(5.5, 2.5)], line)); }
-        Glyph::Down => { p.add(Shape::line(vec![at(-5.5, -2.5), at(0.0, 3.0), at(5.5, -2.5)], line)); }
+        Glyph::Pause => {
+            for x in [-4.5f32, 1.0] {
+                p.rect_filled(
+                    Rect::from_min_size(at(x, -6.0), Vec2::new(3.5, 12.0)),
+                    1.0,
+                    col,
+                );
+            }
+        }
+        Glyph::Up => {
+            p.add(Shape::line(
+                vec![at(-5.5, 2.5), at(0.0, -3.0), at(5.5, 2.5)],
+                line,
+            ));
+        }
+        Glyph::Down => {
+            p.add(Shape::line(
+                vec![at(-5.5, -2.5), at(0.0, 3.0), at(5.5, -2.5)],
+                line,
+            ));
+        }
         Glyph::Close => {
             p.add(Shape::line_segment([at(-4.5, -4.5), at(4.5, 4.5)], line));
             p.add(Shape::line_segment([at(-4.5, 4.5), at(4.5, -4.5)], line));
         }
-        Glyph::Dots => { for x in [-6.0f32, 0.0, 6.0] { p.circle_filled(at(x, 0.0), 1.9, col); } }
+        Glyph::Dots => {
+            for x in [-6.0f32, 0.0, 6.0] {
+                p.circle_filled(at(x, 0.0), 1.9, col);
+            }
+        }
     }
 }
 
@@ -104,7 +194,11 @@ fn zone(ui: &mut egui::Ui, w: f32, name: &str) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(Vec2::new(w, HIT), Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     if r.is_pointer_button_down_on() || r.hovered() {
-        ui.painter().rect_filled(rect.shrink2(Vec2::new(2.0, REACH)), PILL_H / 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(
+            rect.shrink2(Vec2::new(2.0, REACH)),
+            PILL_H / 2.0,
+            ui.visuals().widgets.hovered.weak_bg_fill,
+        );
     }
     r
 }
@@ -118,32 +212,66 @@ fn icon(ui: &mut egui::Ui, g: Glyph, name: &str, col: Color32) -> egui::Response
 /// A short text button (a skip, the speed) in the pill.
 fn word(ui: &mut egui::Ui, text: &str, name: &str, w: f32, col: Color32) -> egui::Response {
     let r = zone(ui, w, name);
-    ui.painter().text(r.rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.5), col);
+    ui.painter().text(
+        r.rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional(13.5),
+        col,
+    );
     r
 }
 
 /// The pill: the recording of this page, or (as a mini-player) the audio that is still playing from another page.
 /// Returns the page to open when the title of that mini-player is tapped. `area` is the free part of the window
 /// (what the page occupies); the pill floats over its bottom-left corner.
-pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &mut St) -> Option<u64> {
+pub(crate) fn audio_pill(
+    ctx: &egui::Context,
+    area: Rect,
+    page: &mut Page,
+    st: &mut St,
+) -> Option<u64> {
     st.audio.pill_lift = 0.0;
     // a PDF export photographs the screen: it must not get the pill
-    if st.canvas.capture.is_some() || !area.is_positive() { return None; }
+    if st.canvas.capture.is_some() || !area.is_positive() {
+        return None;
+    }
 
-    let own = !matches!(page.kind, PageKind::Deck | PageKind::Locked) && !page.recordings.is_empty();
-    let other = st.audio.player_page.clone().filter(|(pid, _)| *pid != page.id && st.audio.player.is_some());
+    let own =
+        !matches!(page.kind, PageKind::Deck | PageKind::Locked) && !page.recordings.is_empty();
+    let other = st
+        .audio
+        .player_page
+        .clone()
+        .filter(|(pid, _)| *pid != page.id && st.audio.player.is_some());
     let other_playing = st.audio.player.as_ref().is_some_and(|p| p.playing());
     // audio from another page keeps the pill while it plays (or when this page has nothing of its own)
     let mini = other.filter(|_| !own || other_playing);
-    let mut rec = if mini.is_none() && own { current_recording(page, st) } else { None };
-    if mini.is_none() && rec.is_none() { return None; }
+    let mut rec = if mini.is_none() && own {
+        current_recording(page, st)
+    } else {
+        None
+    };
+    if mini.is_none() && rec.is_none() {
+        return None;
+    }
 
     let (playing, now, dur) = match (&mini, rec) {
-        (Some(_), _) => st.audio.player.as_ref().map_or((false, 0.0, 0.1), |p| (p.playing() && p.time() < p.len - 0.1, p.time(), p.len.max(0.1))),
+        (Some(_), _) => st.audio.player.as_ref().map_or((false, 0.0, 0.1), |p| {
+            (
+                p.playing() && p.time() < p.len - 0.1,
+                p.time(),
+                p.len.max(0.1),
+            )
+        }),
         (None, Some(i)) => {
             let r = &page.recordings[i];
             let pl = st.audio.player.as_ref().filter(|p| p.id == r.id);
-            (pl.is_some_and(|p| p.playing() && p.time() < r.secs - 0.1), pl.map_or(0.0, |p| p.time()), r.secs.max(0.1))
+            (
+                pl.is_some_and(|p| p.playing() && p.time() < r.secs - 0.1),
+                pl.map_or(0.0, |p| p.time()),
+                r.secs.max(0.1),
+            )
         }
         _ => return None,
     };
@@ -158,7 +286,15 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
     let mut open_page = None;
     let (mut toggle, mut seek, mut close, mut flip) = (false, None::<f32>, false, false);
     let v = ctx.global_style().visuals.clone();
-    let (acc, text, weak) = (if v.dark_mode { mix(accent_base(), Color32::WHITE, 0.45) } else { accent_base() }, v.text_color(), v.weak_text_color());
+    let (acc, text, weak) = (
+        if v.dark_mode {
+            mix(accent_base(), Color32::WHITE, 0.45)
+        } else {
+            accent_base()
+        },
+        v.text_color(),
+        v.weak_text_color(),
+    );
 
     let out = egui::Area::new(egui::Id::unique("audio-pill"))
         .order(egui::Order::Foreground)
@@ -251,16 +387,24 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
         });
     st.audio.pill_lift = (MARGIN - 12.0) + out.inner + 8.0 + stack;
 
-    if flip { st.audio.pill_open ^= true; }
+    if flip {
+        st.audio.pill_open ^= true;
+    }
     if close {
         st.audio.player = None;
         st.audio.player_page = None;
         st.audio.pill_open = false;
     } else if toggle {
         match (&mini, rec) {
-            (Some(_), _) => { if let Some(p) = &st.audio.player { p.set_playing(!playing); } }
+            (Some(_), _) => {
+                if let Some(p) = &st.audio.player {
+                    p.set_playing(!playing);
+                }
+            }
             (None, Some(i)) if i < page.recordings.len() && ensure_player(page, st, i) => {
-                if let Some(p) = &st.audio.player { p.set_playing(!playing); }
+                if let Some(p) = &st.audio.player {
+                    p.set_playing(!playing);
+                }
             }
             _ => {}
         }
@@ -270,8 +414,12 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
             (None, Some(i)) if i < page.recordings.len() => ensure_player(page, st, i),
             _ => true,
         };
-        if let Some(p) = st.audio.player.as_ref().filter(|_| ok) { p.seek(t); }
+        if let Some(p) = st.audio.player.as_ref().filter(|_| ok) {
+            p.seek(t);
+        }
     }
-    if playing { ctx.request_repaint_after(std::time::Duration::from_millis(250)); }
+    if playing {
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    }
     open_page
 }

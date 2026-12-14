@@ -11,8 +11,15 @@ impl eframe::App for NotesApp {
         #[cfg(target_os = "android")]
         {
             droid::ime_attach(ctx);
-            if insets::current().is_none() { droid::insets_pull(); } // before the first push, ask once
-            if self.kb.shown() && raw_input.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
+            if insets::current().is_none() {
+                droid::insets_pull();
+            } // before the first push, ask once
+            if self.kb.shown()
+                && raw_input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }))
+            {
                 // a tap moves the cursor: the word the keyboard was composing stays as it is, the next one starts afresh
                 raw_input.events.extend(self.ime.finish_composition());
                 droid::ime_moved();
@@ -29,24 +36,41 @@ impl eframe::App for NotesApp {
         self.st.canvas.frame_force = None;
         self.st.canvas.typing_at_start = self.st.nav.touch_ui && ctx.egui_wants_keyboard_input();
         if std::mem::take(&mut self.st.canvas.restore_tool) {
-            if let Some(t) = self.st.canvas.tool_before_erase.take() { self.st.canvas.tool = t; }
+            if let Some(t) = self.st.canvas.tool_before_erase.take() {
+                self.st.canvas.tool = t;
+            }
         }
         let mut tap = 0;
         // palm rejection: the winit patch reads these on every touch (Android only; the undo tap below also checks)
         #[cfg(target_os = "android")]
-        winit::platform::android::set_palm_guard(self.st.p.palm_grace_ms, self.st.canvas.tool != Tool::Type || self.st.p.pen_detect);
+        winit::platform::android::set_palm_guard(
+            self.st.p.palm_grace_ms,
+            self.st.canvas.tool != Tool::Type || self.st.p.pen_detect,
+        );
         let grace = self.st.p.palm_grace_ms as f64 / 1000.0;
         // A finger tap undoes only when it lands on the page itself: nothing open on top, no field being typed in.
         let page_rect = self.st.canvas.rect.take();
-        let tap_blocked = !self.st.modals.is_empty() || self.st.canvas.editing.is_some() || ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(&ctx);
+        let tap_blocked = !self.st.modals.is_empty()
+            || self.st.canvas.editing.is_some()
+            || ctx.egui_wants_keyboard_input()
+            || egui::Popup::is_any_open(&ctx);
         let tap_on = self.st.p.tap_undo;
         // the toolbar floats over the page: a tap on it is not a tap on the page
         let toolbar = self.toolbar_rect(&ctx);
         ctx.input(|i| {
-            let touched = i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. }));
+            let touched = i
+                .events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Touch { .. }));
             for e in &i.events {
                 match e {
-                    egui::Event::Touch { force: None, phase, id, pos, .. } => {
+                    egui::Event::Touch {
+                        force: None,
+                        phase,
+                        id,
+                        pos,
+                        ..
+                    } => {
                         let (cs, now) = (&mut self.st.canvas, i.time);
                         match phase {
                             egui::TouchPhase::Start => {
@@ -55,19 +79,46 @@ impl eframe::App for NotesApp {
                                     cs.gesture_pts.clear();
                                     cs.gesture_ok = true;
                                 }
-                                cs.gesture_ok &= tap_on && !tap_blocked && page_rect.is_some_and(|r| r.contains(*pos)) && !toolbar.is_some_and(|r| r.contains(*pos)) && now - cs.last_pen_at > grace;
+                                cs.gesture_ok &= tap_on
+                                    && !tap_blocked
+                                    && page_rect.is_some_and(|r| r.contains(*pos))
+                                    && !toolbar.is_some_and(|r| r.contains(*pos))
+                                    && now - cs.last_pen_at > grace;
                                 cs.gesture_pts.push(*pos);
                                 cs.gesture_last_down = now;
                                 cs.fingers.insert(id.0, *pos);
                                 cs.gesture.1 = cs.gesture.1.max(cs.fingers.len());
                             }
-                            egui::TouchPhase::Move => if cs.fingers.get(&id.0).is_some_and(|p| p.distance(*pos) > 10.0) { cs.gesture.2 = true; },
+                            egui::TouchPhase::Move => {
+                                if cs
+                                    .fingers
+                                    .get(&id.0)
+                                    .is_some_and(|p| p.distance(*pos) > 10.0)
+                                {
+                                    cs.gesture.2 = true;
+                                }
+                            }
                             egui::TouchPhase::End | egui::TouchPhase::Cancel => {
-                                if *phase == egui::TouchPhase::Cancel { cs.gesture.2 = true; }
+                                if *phase == egui::TouchPhase::Cancel {
+                                    cs.gesture.2 = true;
+                                }
                                 cs.gesture.3 = cs.gesture.3.min(now);
                                 // a tap that follows the pen closely is the hand resting, not an undo
-                                if cs.fingers.remove(&id.0).is_some() && cs.fingers.is_empty() && !cs.gesture.2 && now - cs.gesture.0 < 0.35 && now - cs.gesture.3 < 0.08 && now - cs.last_pen_at > grace
-                                    && cs.gesture_ok && !tap_blocked && tap_on && tap_gesture_ok(cs.gesture.0, cs.gesture_last_down, &cs.gesture_pts) {
+                                if cs.fingers.remove(&id.0).is_some()
+                                    && cs.fingers.is_empty()
+                                    && !cs.gesture.2
+                                    && now - cs.gesture.0 < 0.35
+                                    && now - cs.gesture.3 < 0.08
+                                    && now - cs.last_pen_at > grace
+                                    && cs.gesture_ok
+                                    && !tap_blocked
+                                    && tap_on
+                                    && tap_gesture_ok(
+                                        cs.gesture.0,
+                                        cs.gesture_last_down,
+                                        &cs.gesture_pts,
+                                    )
+                                {
                                     tap = cs.gesture.1;
                                 }
                             }
@@ -78,25 +129,39 @@ impl eframe::App for NotesApp {
                         }
                     }
                     egui::Event::Touch { force, phase, .. } => {
-                        let (pressure, erase) = match *force { Some(f) if f < 0.0 => (Some(-f), true), Some(f) if f > 1.0 => (Some(f - 1.0), true), f => (f, false) };
+                        let (pressure, erase) = match *force {
+                            Some(f) if f < 0.0 => (Some(-f), true),
+                            Some(f) if f > 1.0 => (Some(f - 1.0), true),
+                            f => (f, false),
+                        };
                         if let Some(f) = pressure {
                             self.st.canvas.force = Some(f);
                             self.st.canvas.frame_force = Some(f);
                             self.st.canvas.last_pen_at = i.time;
                         }
-                        if *phase == egui::TouchPhase::Start && erase && self.st.canvas.tool_before_erase.is_none() {
+                        if *phase == egui::TouchPhase::Start
+                            && erase
+                            && self.st.canvas.tool_before_erase.is_none()
+                        {
                             self.st.canvas.tool_before_erase = Some(self.st.canvas.tool);
                             self.st.canvas.tool = Tool::Eraser;
                         }
-                        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) && self.st.canvas.tool_before_erase.is_some() {
+                        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel)
+                            && self.st.canvas.tool_before_erase.is_some()
+                        {
                             self.st.canvas.restore_tool = true;
                         }
                         if *phase == egui::TouchPhase::Start {
                             self.st.canvas.input = Input::Pen;
-                            if !self.st.p.pen_detect { self.st.p.pen_detect = true; self.st.dirty = true; }
+                            if !self.st.p.pen_detect {
+                                self.st.p.pen_detect = true;
+                                self.st.dirty = true;
+                            }
                         }
                     }
-                    egui::Event::PointerButton { pressed: true, .. } if !touched && i.time - self.st.canvas.last_pen_at > 0.25 => {
+                    egui::Event::PointerButton { pressed: true, .. }
+                        if !touched && i.time - self.st.canvas.last_pen_at > 0.25 =>
+                    {
                         self.st.canvas.input = Input::Mouse;
                     }
                     egui::Event::WindowFocused(false) => self.st.canvas.fingers.clear(),
@@ -107,36 +172,76 @@ impl eframe::App for NotesApp {
         if tap >= 2 {
             self.st.canvas.current = None;
             if self.undo(tap >= 3) {
-                self.st.say(if tap >= 3 { "Redone (three-finger tap)." } else { "Undone (two-finger tap)." });
+                self.st.say(if tap >= 3 {
+                    "Redone (three-finger tap)."
+                } else {
+                    "Undone (two-finger tap)."
+                });
                 self.st.canvas.tap_undone = Some((now_f(), tap >= 3));
             }
         }
         if self.st.p.follow_system {
             if let Some(t) = ctx.system_theme() {
                 let dark = t == egui::Theme::Dark;
-                if dark != self.st.p.dark { self.st.p.dark = dark; apply_prefs(&ctx, &self.st.p); }
+                if dark != self.st.p.dark {
+                    self.st.p.dark = dark;
+                    apply_prefs(&ctx, &self.st.p);
+                }
             }
         }
-        for img in ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::PasteImage(img) = e { Some(img.clone()) } else { None }).collect::<Vec<_>>()) {
+        for img in ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| {
+                    if let egui::Event::PasteImage(img) = e {
+                        Some(img.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        }) {
             let file = format!("{}.png", new_id());
             let dir = data_dir().join("files");
-            let pic = image::RgbaImage::from_raw(img.size[0] as u32, img.size[1] as u32, img.as_raw().to_vec()).map(image::DynamicImage::ImageRgba8)
-                .map(|p| if p.width().max(p.height()) > 2400 { p.resize(2400, 2400, image::imageops::FilterType::Triangle) } else { p });
-            let r = std::fs::create_dir_all(&dir).map_err(|e| e.to_string())
-                .and_then(|_| pic.ok_or_else(|| "not a picture".to_string())?.save(dir.join(format!(".{file}"))).map_err(|e| e.to_string()))
+            let pic = image::RgbaImage::from_raw(
+                img.size[0] as u32,
+                img.size[1] as u32,
+                img.as_raw().to_vec(),
+            )
+            .map(image::DynamicImage::ImageRgba8)
+            .map(|p| {
+                if p.width().max(p.height()) > 2400 {
+                    p.resize(2400, 2400, image::imageops::FilterType::Triangle)
+                } else {
+                    p
+                }
+            });
+            let r = std::fs::create_dir_all(&dir)
+                .map_err(|e| e.to_string())
+                .and_then(|_| {
+                    pic.ok_or_else(|| "not a picture".to_string())?
+                        .save(dir.join(format!(".{file}")))
+                        .map_err(|e| e.to_string())
+                })
                 .and_then(|_| {
                     let part = dir.join(format!(".{file}"));
                     storage::set_private_perms(&part);
                     std::fs::rename(part, dir.join(&file)).map_err(|e| e.to_string())
                 });
             match r {
-                Ok(()) => { self.insert(Kind::Image { file }); self.st.canvas.editing = None; self.st.say("Pasted the picture onto the page."); }
+                Ok(()) => {
+                    self.insert(Kind::Image { file });
+                    self.st.canvas.editing = None;
+                    self.st.say("Pasted the picture onto the page.");
+                }
                 Err(e) => self.st.say(tf!("⚠ Couldn't paste the picture: {e}", e = e)),
             }
         }
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             let p = f.path().to_path_buf();
-            if p.as_os_str().is_empty() { continue; }
+            if p.as_os_str().is_empty() {
+                continue;
+            }
             if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
                 self.st.modals.push(ActiveModal::DropPdf { path: p });
             } else {
@@ -145,23 +250,36 @@ impl eframe::App for NotesApp {
         }
         // Unattended idle auto-relock: pauses while recording; schedules wakeup even when unattended.
         let after = self.st.p.lock_after_min as f64 * 60.0;
-        let user_active = ctx.input(|i| !i.events.is_empty() || i.pointer.is_moving()) || self.st.audio.recorder.is_some();
+        let user_active = ctx.input(|i| !i.events.is_empty() || i.pointer.is_moving())
+            || self.st.audio.recorder.is_some();
         if !self.st.locks.keys.is_empty() && after > 0.0 {
             let idle = now_f() - self.st.locks.last_input;
             if idle > after && self.st.audio.recorder.is_none() {
-                for id in self.st.locks.keys.keys().copied().collect::<Vec<_>>() { self.relock(id); }
-                self.st.say("Locked sections were closed again after a while without use.");
+                for id in self.st.locks.keys.keys().copied().collect::<Vec<_>>() {
+                    self.relock(id);
+                }
+                self.st
+                    .say("Locked sections were closed again after a while without use.");
             } else {
                 let left = (after - idle).max(1.0);
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.min(30.0)));
             }
         }
-        if user_active { self.st.locks.last_input = now_f(); }
-        if std::mem::take(&mut self.st.theme_dirty) { apply_theme(&ctx, self.st.p.dark); }
+        if user_active {
+            self.st.locks.last_input = now_f();
+        }
+        if std::mem::take(&mut self.st.theme_dirty) {
+            apply_theme(&ctx, self.st.p.dark);
+        }
         if !self.st.opened_args {
             self.st.opened_args = true;
             for f in OPEN_AT_START.get().cloned().unwrap_or_default() {
-                match f.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref() {
+                match f
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_lowercase())
+                    .as_deref()
+                {
                     Some("md" | "markdown" | "txt") => self.import_markdown(vec![f]),
                     Some("pdf") => self.st.modals.push(ActiveModal::DropPdf { path: f }),
                     _ => self.insert_file(&f, Ins::Printout),
@@ -191,45 +309,99 @@ impl eframe::App for NotesApp {
             (self.st.bars, self.st.kb) = (l.bars, l.kb);
             // the bars are drawn by us now: dark icons on a light page, light ones on a dark page
             let light = !ui.visuals().dark_mode;
-            if self.bars_light != Some(light) { self.bars_light = Some(light); droid::bars_light(light); }
+            if self.bars_light != Some(light) {
+                self.bars_light = Some(light);
+                droid::bars_light(light);
+            }
             // writing mode: the system bars go too (a swipe from the edge shows them for a moment)
-            if self.immersive != Some(self.st.p.writing_mode) { self.immersive = Some(self.st.p.writing_mode); droid::immersive(self.st.p.writing_mode); }
+            if self.immersive != Some(self.st.p.writing_mode) {
+                self.immersive = Some(self.st.p.writing_mode);
+                droid::immersive(self.st.p.writing_mode);
+            }
         }
         let [top, bottom, left, right] = self.st.bars;
         let blank = egui::Frame::new().fill(ui.visuals().panel_fill);
-        if top > 0.0 { egui::Panel::top("bar-top").exact_size(top).resizable(false).show_separator_line(false).frame(blank).show(ui, |_| {}); }
-        if bottom > 0.0 { egui::Panel::bottom("bar-bottom").exact_size(bottom).resizable(false).show_separator_line(false).frame(blank).show(ui, |_| {}); }
-        if left > 0.0 { egui::Panel::left("bar-left").exact_size(left).resizable(false).show_separator_line(false).frame(blank).show(ui, |_| {}); }
-        if right > 0.0 { egui::Panel::right("bar-right").exact_size(right).resizable(false).show_separator_line(false).frame(blank).show(ui, |_| {}); }
+        if top > 0.0 {
+            egui::Panel::top("bar-top")
+                .exact_size(top)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(blank)
+                .show(ui, |_| {});
+        }
+        if bottom > 0.0 {
+            egui::Panel::bottom("bar-bottom")
+                .exact_size(bottom)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(blank)
+                .show(ui, |_| {});
+        }
+        if left > 0.0 {
+            egui::Panel::left("bar-left")
+                .exact_size(left)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(blank)
+                .show(ui, |_| {});
+        }
+        if right > 0.0 {
+            egui::Panel::right("bar-right")
+                .exact_size(right)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(blank)
+                .show(ui, |_| {});
+        }
 
         let narrow = ctx.content_rect().width() < 1000.0;
         if narrow != self.st.nav.narrow {
             self.st.nav.narrow = narrow;
             if self.st.p.writing_mode {
                 // the panels stay hidden; what comes back when writing mode ends follows the new width
-                if self.st.nav.wm_saved.is_some() { self.st.nav.wm_saved = Some((!narrow, false)); }
+                if self.st.nav.wm_saved.is_some() {
+                    self.st.nav.wm_saved = Some((!narrow, false));
+                }
             } else {
                 self.st.p.show_nav = !narrow;
-                if narrow { self.st.p.show_ai = false; }
+                if narrow {
+                    self.st.p.show_ai = false;
+                }
             }
         }
         let short = ctx.content_rect().height() < 520.0;
         if short != self.st.nav.short {
             self.st.nav.short = short;
             // compact chrome keeps the toolbar folded by itself; a keyboard opening and closing must not toggle it
-            if !self.st.nav.compact { self.st.p.ribbon_open = !short; }
+            if !self.st.nav.compact {
+                self.st.p.ribbon_open = !short;
+            }
         }
-        let touch = cfg!(target_os = "android") || matches!(self.st.canvas.input, Input::Finger | Input::Pen);
+        let touch = cfg!(target_os = "android")
+            || matches!(self.st.canvas.input, Input::Finger | Input::Pen);
         // Defer touch_ui layout spacing shift while an active stroke is in flight so coordinates don't jump mid-stroke.
         if touch != self.st.nav.touch_ui && self.st.canvas.current.is_none() {
             self.st.nav.touch_ui = touch;
             ctx.all_styles_mut(|s| {
-                s.spacing.interact_size = if touch { Vec2::splat(TOUCH_MIN) } else { Vec2::new(40.0, 26.0) };
-                s.spacing.button_padding = if touch { Vec2::new(14.0, 8.0) } else { Vec2::new(10.0, 5.0) };
-                s.spacing.item_spacing = if touch { Vec2::new(10.0, 8.0) } else { Vec2::new(8.0, 6.0) };
+                s.spacing.interact_size = if touch {
+                    Vec2::splat(TOUCH_MIN)
+                } else {
+                    Vec2::new(40.0, 26.0)
+                };
+                s.spacing.button_padding = if touch {
+                    Vec2::new(14.0, 8.0)
+                } else {
+                    Vec2::new(10.0, 5.0)
+                };
+                s.spacing.item_spacing = if touch {
+                    Vec2::new(10.0, 8.0)
+                } else {
+                    Vec2::new(8.0, 6.0)
+                };
                 // a panel edge is a 6 dp line: a finger needs a wider grab zone around it
                 s.interaction.resize_grab_radius_side = if touch { TOUCH_MIN / 2.0 } else { 3.0 };
-                s.interaction.resize_grab_radius_corner = if touch { TOUCH_MIN / 2.0 } else { 10.0 };
+                s.interaction.resize_grab_radius_corner =
+                    if touch { TOUCH_MIN / 2.0 } else { 10.0 };
             });
         }
         crate::touch::set(self.st.nav.touch_ui);
@@ -247,11 +419,18 @@ impl eframe::App for NotesApp {
                 self.st.p.ribbon_open = self.st.nav.desktop_ribbon;
             }
         }
-        self.st.index.tick(&self.store, data_dir().join("files"), self.st.persist, now_f());
+        self.st.index.tick(
+            &self.store,
+            data_dir().join("files"),
+            self.st.persist,
+            now_f(),
+        );
         #[cfg(target_os = "android")]
         self.take_incoming();
         #[cfg(target_os = "android")]
-        { self.st.canvas.typing_kb = self.st.canvas.editing.is_some() && self.st.kb > 0.0; }
+        {
+            self.st.canvas.typing_kb = self.st.canvas.editing.is_some() && self.st.kb > 0.0;
+        }
         self.writing_step();
         self.writing_auto(&ctx);
         if self.st.p.writing_mode {
@@ -260,40 +439,78 @@ impl eframe::App for NotesApp {
         } else {
             self.title_bar(ui);
             // a touch layout's toolbar floats over the page (below), so folding it never moves the page
-            if !self.st.nav.compact { self.ribbon(ui); }
+            if !self.st.nav.compact {
+                self.ribbon(ui);
+            }
             self.status_bar(ui);
         }
-        if self.st.p.show_nav && !self.st.p.writing_mode { self.nav(ui); }
-        if self.st.p.show_ai && !self.st.p.writing_mode { self.ai_pane(ui); }
+        if self.st.p.show_nav && !self.st.p.writing_mode {
+            self.nav(ui);
+        }
+        if self.st.p.show_ai && !self.st.p.writing_mode {
+            self.ai_pane(ui);
+        }
         self.clamp();
         let (nb, sec, pg) = (self.nb, self.sec, self.pg);
-        let crumb = format!("{}  ·  {}", self.store.notebooks[nb].name, self.store.notebooks[nb].sections[sec].name);
+        let crumb = format!(
+            "{}  ·  {}",
+            self.store.notebooks[nb].name, self.store.notebooks[nb].sections[sec].name
+        );
         let mut page_action = None;
 
         // Recompute derived library stats only when dirty, on page change, or once a minute (for newly due cards).
         let here_id = self.store.notebooks[nb].sections[sec].pages[pg].id;
-        if self.st.cache.derived_dirty || self.st.cache.backlinks_for != here_id || now_f() - self.st.cache.derived_at > 60.0 {
+        if self.st.cache.derived_dirty
+            || self.st.cache.backlinks_for != here_id
+            || now_f() - self.st.cache.derived_at > 60.0
+        {
             self.st.cache.derived_dirty = false;
             self.st.cache.derived_at = now_f();
             self.st.cache.backlinks_for = here_id;
             self.st.cache.due_now = self.due_cards().len();
             self.st.cache.open_tasks_n = self.open_tasks().len();
             self.st.cache.conflict_pair = self.conflict_pair();
-            let here = self.store.notebooks[nb].sections[sec].pages[pg].title.trim().to_lowercase();
-            let all = || self.store.notebooks.iter().flat_map(|n| n.sections.iter()).flat_map(|s| s.pages.iter());
-            rich::set_known_titles(all().map(|p| p.title.trim().to_lowercase()).filter(|t| !t.is_empty()).collect());
-            self.st.cache.page_titles = all().filter(|p| p.id != here_id).map(|p| p.title.clone()).filter(|t| !t.trim().is_empty()).collect();
+            let here = self.store.notebooks[nb].sections[sec].pages[pg]
+                .title
+                .trim()
+                .to_lowercase();
+            let all = || {
+                self.store
+                    .notebooks
+                    .iter()
+                    .flat_map(|n| n.sections.iter())
+                    .flat_map(|s| s.pages.iter())
+            };
+            rich::set_known_titles(
+                all()
+                    .map(|p| p.title.trim().to_lowercase())
+                    .filter(|t| !t.is_empty())
+                    .collect(),
+            );
+            self.st.cache.page_titles = all()
+                .filter(|p| p.id != here_id)
+                .map(|p| p.title.clone())
+                .filter(|t| !t.trim().is_empty())
+                .collect();
             let needle = format!("[[{here}]]");
             let mut backlinks = vec![];
             if !here.is_empty() {
                 for (a, n) in self.store.notebooks.iter().enumerate() {
                     for (b, s) in n.sections.iter().enumerate() {
                         for (c, p) in s.pages.iter().enumerate() {
-                            if (a, b, c) != (nb, sec, pg) && p.blocks.iter().any(|bl| match &bl.kind {
-                                Kind::Text { text, .. } => text.to_lowercase().contains(&needle),
-                                Kind::Checklist { items } => items.iter().any(|(_, t)| t.to_lowercase().contains(&needle)),
-                                _ => false,
-                            }) { backlinks.push((p.title.clone(), (a, b, c))); }
+                            if (a, b, c) != (nb, sec, pg)
+                                && p.blocks.iter().any(|bl| match &bl.kind {
+                                    Kind::Text { text, .. } => {
+                                        text.to_lowercase().contains(&needle)
+                                    }
+                                    Kind::Checklist { items } => items
+                                        .iter()
+                                        .any(|(_, t)| t.to_lowercase().contains(&needle)),
+                                    _ => false,
+                                })
+                            {
+                                backlinks.push((p.title.clone(), (a, b, c)));
+                            }
                         }
                     }
                 }
@@ -308,30 +525,65 @@ impl eframe::App for NotesApp {
             self.st.p.show_ai = false;
         }
         // On phones / narrow drawers, when a full-width drawer (Nav or AI) is open, skip CentralPanel so no sliver renders.
-        let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W && (self.st.p.show_nav || self.st.p.show_ai);
+        let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W
+            && (self.st.p.show_nav || self.st.p.show_ai);
         let page_area = ui.available_rect_before_wrap();
-        let handle_gap = if phone_covered { 0.0 } else { self.ribbon_handle_gap() };
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-            if phone_covered { return; }
-            ui.add_space(handle_gap);
-            if !self.st.persist && self.screenshot.is_none() {
-                let dark = ui.visuals().dark_mode;
-                let bg = if dark { Color32::from_rgb(72, 34, 28) } else { Color32::from_rgb(254, 226, 226) };
-                let fg = if dark { Color32::from_rgb(254, 202, 202) } else { Color32::from_rgb(153, 27, 27) };
-                egui::Frame::new().fill(bg).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 7)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new(tr("⚠ Read-only mode — changes won't be saved.")).color(fg).strong());
-                });
-                ui.add_space(4.0);
-            }
-            if let Some((orig, copy)) = conflict {
-                if NotesApp::conflict_banner(ui) {
-                    self.st.modals.push(ActiveModal::Compare { orig, copy });
+        let handle_gap = if phone_covered {
+            0.0
+        } else {
+            self.ribbon_handle_gap()
+        };
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                if phone_covered {
+                    return;
                 }
-            }
-            let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
-            page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
-        });
+                ui.add_space(handle_gap);
+                if !self.st.persist && self.screenshot.is_none() {
+                    let dark = ui.visuals().dark_mode;
+                    let bg = if dark {
+                        Color32::from_rgb(72, 34, 28)
+                    } else {
+                        Color32::from_rgb(254, 226, 226)
+                    };
+                    let fg = if dark {
+                        Color32::from_rgb(254, 202, 202)
+                    } else {
+                        Color32::from_rgb(153, 27, 27)
+                    };
+                    egui::Frame::new()
+                        .fill(bg)
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::symmetric(14, 7))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                egui::RichText::new(tr(
+                                    "⚠ Read-only mode — changes won't be saved.",
+                                ))
+                                .color(fg)
+                                .strong(),
+                            );
+                        });
+                    ui.add_space(4.0);
+                }
+                if let Some((orig, copy)) = conflict {
+                    if NotesApp::conflict_banner(ui) {
+                        self.st.modals.push(ActiveModal::Compare { orig, copy });
+                    }
+                }
+                let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
+                page_action = canvas::page_view(
+                    ui,
+                    page,
+                    &mut self.st,
+                    &crumb,
+                    &backlinks,
+                    fav,
+                    &self.store.study,
+                );
+            });
         if phone_covered {
             self.st.nav.ribbon_sheet = false;
         } else {
@@ -343,56 +595,127 @@ impl eframe::App for NotesApp {
         if pills {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             if let Some(id) = canvas::audio_pill(&ctx, page_area, page, &mut self.st) {
-                if let Some((a, b, c)) = self.locate(id) { self.go_to(a, b, c); }
+                if let Some((a, b, c)) = self.locate(id) {
+                    self.go_to(a, b, c);
+                }
             }
             // writing mode hides the title bar's recording timer, so a running recording is a red pill instead
             let rec = canvas::recording_pill(&ctx, page_area, &mut self.st);
-            if rec.mark { self.mark_moment(); }
-            if rec.stop { self.st.audio.rec_toggle = true; }
+            if rec.mark {
+                self.mark_moment();
+            }
+            if rec.stop {
+                self.st.audio.rec_toggle = true;
+            }
         } else {
             self.st.audio.pill_lift = 0.0;
         }
         self.writing_handle(&ctx, page_area);
-        if let Some(t) = self.st.canvas.open_link.take() { self.open_title(&t); }
+        if let Some(t) = self.st.canvas.open_link.take() {
+            self.open_title(&t);
+        }
         self.ribbon_autohide(&ctx);
-        if let Some((f, b)) = self.st.canvas.make_card.take() { self.add_card(f, b); }
-        if let Some(id) = self.st.jobs.transcribe_req.take() { self.start_transcribe(id); }
-        if self.st.canvas.capture.as_ref().is_some_and(|c| c.page != self.store.notebooks[nb].sections[sec].pages[pg].id) {
+        if let Some((f, b)) = self.st.canvas.make_card.take() {
+            self.add_card(f, b);
+        }
+        if let Some(id) = self.st.jobs.transcribe_req.take() {
+            self.start_transcribe(id);
+        }
+        if self
+            .st
+            .canvas
+            .capture
+            .as_ref()
+            .is_some_and(|c| c.page != self.store.notebooks[nb].sections[sec].pages[pg].id)
+        {
             self.cancel_capture("PDF export cancelled because the page changed.");
         }
-        if std::mem::take(&mut self.st.audio.rec_toggle) { self.toggle_record(); }
-        if let Some(e) = self.st.audio.recorder.as_ref().and_then(|(r, ..)| r.error.lock().ok().and_then(|mut g| g.take())) {
-            self.st.say(tf!("⚠ The microphone reported a problem ({e}). The recording may have gaps.", e = e));
+        if std::mem::take(&mut self.st.audio.rec_toggle) {
+            self.toggle_record();
+        }
+        if let Some(e) = self
+            .st
+            .audio
+            .recorder
+            .as_ref()
+            .and_then(|(r, ..)| r.error.lock().ok().and_then(|mut g| g.take()))
+        {
+            self.st.say(tf!(
+                "⚠ The microphone reported a problem ({e}). The recording may have gaps.",
+                e = e
+            ));
         }
         if let Some(since) = self.st.audio.mic_wait {
-            if audio::mic_granted() { self.st.audio.mic_wait = None; self.toggle_record(); }
-            else if now_f() - since > 60.0 { self.st.audio.mic_wait = None; self.st.say("⚠ The microphone wasn't allowed. You can allow it for Leaf Notes in your phone's settings."); }
-            else { ctx.request_repaint_after(std::time::Duration::from_millis(300)); }
+            if audio::mic_granted() {
+                self.st.audio.mic_wait = None;
+                self.toggle_record();
+            } else if now_f() - since > 60.0 {
+                self.st.audio.mic_wait = None;
+                self.st.say("⚠ The microphone wasn't allowed. You can allow it for Leaf Notes in your phone's settings.");
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+            }
         }
-        if self.st.audio.recorder.is_some() || self.st.audio.player.as_ref().is_some_and(|p| p.playing()) {
+        if self.st.audio.recorder.is_some()
+            || self.st.audio.player.as_ref().is_some_and(|p| p.playing())
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
         if self.st.canvas.capture.as_ref().is_some_and(|c| c.done()) {
-            let c = self.st.canvas.capture.take().unwrap_or_else(|| unreachable!("checked above"));
+            let c = self
+                .st
+                .canvas
+                .capture
+                .take()
+                .unwrap_or_else(|| unreachable!("checked above"));
             (self.st.p.show_nav, self.st.p.show_ai, self.st.p.ribbon_open) = c.keep;
-            if let Some(v) = c.view { self.st.canvas.views.insert(c.page, v); }
-            match c.scale { Some(s) => { self.st.canvas.scales.insert(c.page, s); } None => { self.st.canvas.scales.remove(&c.page); } }
+            if let Some(v) = c.view {
+                self.st.canvas.views.insert(c.page, v);
+            }
+            match c.scale {
+                Some(s) => {
+                    self.st.canvas.scales.insert(c.page, s);
+                }
+                None => {
+                    self.st.canvas.scales.remove(&c.page);
+                }
+            }
             let (tx, rx) = channel();
             std::thread::spawn(move || {
                 let r = export::write_image_pdf_tiles(&c.title, &c.tiles, &c.path).map(|n| {
                     shared(&c.path);
-                    tf!("Exported {n} PDF page(s) to {out}", n = n, out = where_saved(&c.path))
+                    tf!(
+                        "Exported {n} PDF page(s) to {out}",
+                        n = n,
+                        out = where_saved(&c.path)
+                    )
                 });
                 let _ = tx.send(r);
             });
-            self.st.jobs.bg_jobs.push(BgJob { kind: BgJobKind::Note, rx });
+            self.st.jobs.bg_jobs.push(BgJob {
+                kind: BgJobKind::Note,
+                rx,
+            });
         }
         let page_action = page_action.or_else(|| self.st.nav.page_action.take());
         match page_action {
             Some(canvas::PageAction::Export) => self.export_page(),
-            Some(canvas::PageAction::Retitled(old)) => { let (id, new) = (self.page().id, std::mem::replace(&mut self.page().title, old)); self.rename(id, new); }
-            Some(canvas::PageAction::Copy) => { let md = self.page().plain_text(); ctx.copy_text(md); self.st.say("Page copied as Markdown."); }
-            Some(canvas::PageAction::Delete) => { let id = self.page().id; self.delete(id); }
+            Some(canvas::PageAction::Retitled(old)) => {
+                let (id, new) = (
+                    self.page().id,
+                    std::mem::replace(&mut self.page().title, old),
+                );
+                self.rename(id, new);
+            }
+            Some(canvas::PageAction::Copy) => {
+                let md = self.page().plain_text();
+                ctx.copy_text(md);
+                self.st.say("Page copied as Markdown.");
+            }
+            Some(canvas::PageAction::Delete) => {
+                let id = self.page().id;
+                self.delete(id);
+            }
             Some(canvas::PageAction::Duplicate) => self.duplicate_page(nb, sec, pg),
             Some(canvas::PageAction::History) => self.show_history(),
             Some(canvas::PageAction::Unlock(pw)) => {
@@ -405,7 +728,11 @@ impl eframe::App for NotesApp {
             Some(canvas::PageAction::Pdf(whole)) => self.export_pdf(whole),
             Some(canvas::PageAction::ToggleFav) => {
                 let id = self.page().id;
-                if fav { self.st.p.favorites.retain(|f| *f != id); } else { self.st.p.favorites.push(id); }
+                if fav {
+                    self.st.p.favorites.retain(|f| *f != id);
+                } else {
+                    self.st.p.favorites.push(id);
+                }
                 self.st.dirty = true;
             }
             None => {}
@@ -415,7 +742,10 @@ impl eframe::App for NotesApp {
         if self.st.nav.commit_rename {
             self.st.nav.commit_rename = false;
             if let Some((_, id, name)) = self.st.nav.rename.take() {
-                if !name.trim().is_empty() { self.rename(id, name.trim().to_string()); self.st.dirty = true; }
+                if !name.trim().is_empty() {
+                    self.rename(id, name.trim().to_string());
+                    self.st.dirty = true;
+                }
             }
         }
 
@@ -424,16 +754,27 @@ impl eframe::App for NotesApp {
         self.st.prev_t = now_t;
         self.st.since_save += dt;
         self.st.status_age += dt;
-        if self.st.dirty && self.st.since_save > 1.5 { self.save_now(); }
-        if self.st.dirty { ctx.request_repaint_after(std::time::Duration::from_millis(600)); }
+        if self.st.dirty && self.st.since_save > 1.5 {
+            self.save_now();
+        }
+        if self.st.dirty {
+            ctx.request_repaint_after(std::time::Duration::from_millis(600));
+        }
         if self.st.persist && self.st.sync_st.settings.on() {
             let since = now_f() - self.st.sync_st.at;
-            if (self.st.sync_st.now || since > 180.0 || (self.st.sync_st.pending && since > 20.0)) && !self.st.modals.has_sync_ask() && !self.st.dirty {
+            if (self.st.sync_st.now || since > 180.0 || (self.st.sync_st.pending && since > 20.0))
+                && !self.st.modals.has_sync_ask()
+                && !self.st.dirty
+            {
                 self.start_sync(None);
             }
-            ctx.request_repaint_after(std::time::Duration::from_secs(if self.st.sync_st.rx.is_some() { 1 } else { 20 }));
+            ctx.request_repaint_after(std::time::Duration::from_secs(
+                if self.st.sync_st.rx.is_some() { 1 } else { 20 },
+            ));
         }
-        if !self.st.modals.has_settings() && self.st.sync_st.at.is_infinite() { self.st.sync_st.at = now_f(); }
+        if !self.st.modals.has_settings() && self.st.sync_st.at.is_infinite() {
+            self.st.sync_st.at = now_f();
+        }
         self.poll_sync();
         self.poll_transcribe();
         let t = ctx.input(|i| i.time);
@@ -445,28 +786,41 @@ impl eframe::App for NotesApp {
                     Ok(Some(u)) => self.st.jobs.update = Some(u),
                     Ok(None) => {
                         self.st.jobs.update = None;
-                        if manual { self.st.say("Leaf Notes is up to date."); }
+                        if manual {
+                            self.st.say("Leaf Notes is up to date.");
+                        }
                     }
                     Err(e) => {
-                        if manual { self.st.say(format!("⚠ {e}")); }
+                        if manual {
+                            self.st.say(format!("⚠ {e}"));
+                        }
                     }
                 }
                 self.st.jobs.update_rx = None;
             }
         }
-        if self.st.jobs.transcribe.is_some() { ctx.request_repaint_after(std::time::Duration::from_millis(500)); }
+        if self.st.jobs.transcribe.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
         if let Some((_, rx, _)) = &self.st.sync_st.google_rx {
             match rx.try_recv() {
-                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(500)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(500))
+                }
                 r => {
                     self.st.sync_st.google_rx = None;
                     match r {
                         Ok(Ok((token, email))) => {
-                            (self.st.sync_st.settings.via, self.st.sync_st.settings.google_token, self.st.sync_st.settings.google_email) = (sync::Via::Google, token, email);
+                            (
+                                self.st.sync_st.settings.via,
+                                self.st.sync_st.settings.google_token,
+                                self.st.sync_st.settings.google_email,
+                            ) = (sync::Via::Google, token, email);
                             self.st.sync_st.err.clear();
                             self.st.sync_st.now = true;
                             self.st.dirty = true;
-                            self.st.say("Signed in to Google Drive — syncing your notes.");
+                            self.st
+                                .say("Signed in to Google Drive — syncing your notes.");
                         }
                         Ok(Err(e)) => self.st.sync_st.err = e,
                         Err(_) => {}
@@ -487,32 +841,72 @@ impl eframe::App for NotesApp {
                 focus,
                 // what the keyboard edits: an API key or password, or not. egui only reports that while the field is on screen.
                 // A key or password box that is showing its text (the Show button) is still a secret to the keyboard.
-                purpose: if focus.is_some_and(|f| fields::is_secret(&ctx, f)) { Some(true) } else { ctx.output(|o| o.ime.as_ref().map(|i| i.purpose == egui::IMEPurpose::Password)) },
+                purpose: if focus.is_some_and(|f| fields::is_secret(&ctx, f)) {
+                    Some(true)
+                } else {
+                    ctx.output(|o| {
+                        o.ime
+                            .as_ref()
+                            .map(|i| i.purpose == egui::IMEPurpose::Password)
+                    })
+                },
                 tapped: softkb::tap_on_field(&ctx, focus),
                 visible: insets::current().is_some_and(|i| i.ime_visible),
             });
-            if out.forget { self.ime.forget(); }
-            if let Some((secret, restart)) = out.show { droid::ime_show(secret, restart); }
-            if out.hide { droid::ime_hide(); }
-            match out.repaint { Some(s) if s <= 0.0 => ctx.request_repaint(), Some(s) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(s)), None => {} }
-            let busy = self.st.dirty || self.st.audio.recorder.is_some() || self.st.audio.player.is_some() || self.st.canvas.capture.is_some()
-                || self.st.jobs.ai_busy() || self.st.jobs.bg_busy() || self.st.sync_st.rx.is_some() || self.st.sync_st.google_rx.is_some() || self.st.focus.is_some()
-                || self.st.audio.mic_wait.is_some() || self.st.index.busy() || self.st.jobs.transcribe.is_some() || now_f() - self.st.picking_since < 120.0;
+            if out.forget {
+                self.ime.forget();
+            }
+            if let Some((secret, restart)) = out.show {
+                droid::ime_show(secret, restart);
+            }
+            if out.hide {
+                droid::ime_hide();
+            }
+            match out.repaint {
+                Some(s) if s <= 0.0 => ctx.request_repaint(),
+                Some(s) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(s)),
+                None => {}
+            }
+            let busy = self.st.dirty
+                || self.st.audio.recorder.is_some()
+                || self.st.audio.player.is_some()
+                || self.st.canvas.capture.is_some()
+                || self.st.jobs.ai_busy()
+                || self.st.jobs.bg_busy()
+                || self.st.sync_st.rx.is_some()
+                || self.st.sync_st.google_rx.is_some()
+                || self.st.focus.is_some()
+                || self.st.audio.mic_wait.is_some()
+                || self.st.index.busy()
+                || self.st.jobs.transcribe.is_some()
+                || now_f() - self.st.picking_since < 120.0;
             WAKE_FAST.store(busy, std::sync::atomic::Ordering::Relaxed);
             static TICKER: std::sync::Once = std::sync::Once::new();
             static WAKE_CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
-            if let Ok(mut c) = WAKE_CTX.lock() { if c.as_ref() != Some(&ctx) { *c = Some(ctx.clone()); } }
+            if let Ok(mut c) = WAKE_CTX.lock() {
+                if c.as_ref() != Some(&ctx) {
+                    *c = Some(ctx.clone());
+                }
+            }
             TICKER.call_once(|| {
                 std::thread::spawn(move || {
                     let mut idle = 0u32;
                     while ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
                         let fast = WAKE_FAST.load(std::sync::atomic::Ordering::Relaxed);
-                        std::thread::sleep(std::time::Duration::from_millis(if fast { 400 } else { 2000 }));
-                        if !ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) { break; }
+                        std::thread::sleep(std::time::Duration::from_millis(if fast {
+                            400
+                        } else {
+                            2000
+                        }));
+                        if !ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
+                            break;
+                        }
                         idle += 1;
                         if fast || idle >= 15 || droid::has_incoming() {
                             idle = 0;
-                            if let Some(c) = WAKE_CTX.lock().ok().and_then(|c| c.clone()) { c.request_repaint(); }
+                            if let Some(c) = WAKE_CTX.lock().ok().and_then(|c| c.clone()) {
+                                c.request_repaint();
+                            }
                         }
                     }
                 });
@@ -528,40 +922,83 @@ impl eframe::App for NotesApp {
                 self.shot_requested = true;
                 let done = self.shot_done.clone();
                 ctx.request_screenshot(move |img| {
-                    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
-                    if let Err(e) = image::save_buffer(&path, img.as_raw(), img.size[0] as u32, img.size[1] as u32, image::ColorType::Rgba8) { eprintln!("screenshot failed: {e}"); }
+                    if let Some(dir) = path.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    if let Err(e) = image::save_buffer(
+                        &path,
+                        img.as_raw(),
+                        img.size[0] as u32,
+                        img.size[1] as u32,
+                        image::ColorType::Rgba8,
+                    ) {
+                        eprintln!("screenshot failed: {e}");
+                    }
                     done.store(true, std::sync::atomic::Ordering::SeqCst);
                 });
             }
-            if self.shot_done.load(std::sync::atomic::Ordering::SeqCst) || self.frames > 600 || t > 30.0 { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+            if self.shot_done.load(std::sync::atomic::Ordering::SeqCst)
+                || self.frames > 600
+                || t > 30.0
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if self.st.audio.recorder.is_some() { self.toggle_record(); }
-        if self.st.canvas.capture.is_some() { self.cancel_capture(""); }
+        if self.st.audio.recorder.is_some() {
+            self.toggle_record();
+        }
+        if self.st.canvas.capture.is_some() {
+            self.cancel_capture("");
+        }
         // If a background sync is already in flight, give it a brief window to finish cleanly so its merge & base aren't lost.
         if self.st.sync_st.rx.is_some() {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
             while self.st.sync_st.rx.is_some() && std::time::Instant::now() < until {
                 self.poll_sync();
-                if self.st.sync_st.rx.is_some() { std::thread::sleep(std::time::Duration::from_millis(40)); }
+                if self.st.sync_st.rx.is_some() {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
             }
         }
         let unsynced = self.st.sync_st.pending || self.st.dirty;
         self.st.full_save = true;
         self.save_now();
-        if let Some(w) = &self.st.save_worker { w.flush(); }
+        if let Some(w) = &self.st.save_worker {
+            w.flush();
+        }
         self.st.index.flush_with(Some(&self.store), self.st.persist);
-        if self.st.persist && self.st.sync_st.settings.on() && self.st.sync_st.rx.is_none() && !self.st.modals.has_sync_ask() && unsynced {
+        if self.st.persist
+            && self.st.sync_st.settings.on()
+            && self.st.sync_st.rx.is_none()
+            && !self.st.modals.has_sync_ask()
+            && unsynced
+        {
             let sealed = self.sealed();
-            if let Ok(sync::Outcome::Synced { store, base, .. }) = sync::run(&self.st.sync_st.settings, &data_dir(), sealed.as_ref().unwrap_or(&self.store), None, true) {
+            if let Ok(sync::Outcome::Synced { store, base, .. }) = sync::run(
+                &self.st.sync_st.settings,
+                &data_dir(),
+                sealed.as_ref().unwrap_or(&self.store),
+                None,
+                true,
+            ) {
                 self.store = self.reopen(store);
                 self.st.full_save = true;
                 self.save_now();
-                if let Some(w) = &self.st.save_worker { w.flush(); }
-                let had_err = self.st.save_worker.as_ref().and_then(|w| w.poll_error()).is_some();
-                if !self.st.dirty && !had_err { let _ = base.commit(&data_dir()); }
+                if let Some(w) = &self.st.save_worker {
+                    w.flush();
+                }
+                let had_err = self
+                    .st
+                    .save_worker
+                    .as_ref()
+                    .and_then(|w| w.poll_error())
+                    .is_some();
+                if !self.st.dirty && !had_err {
+                    let _ = base.commit(&data_dir());
+                }
             }
         }
         #[cfg(target_os = "android")]
@@ -571,7 +1008,9 @@ impl eframe::App for NotesApp {
         }
     }
 
-    fn clear_color(&self, v: &egui::Visuals) -> [f32; 4] { v.panel_fill.to_normalized_gamma_f32() }
+    fn clear_color(&self, v: &egui::Visuals) -> [f32; 4] {
+        v.panel_fill.to_normalized_gamma_f32()
+    }
 }
 
 /// Fingers of one hand tapping together land within `TAP_LANDING_SECS` of each other and no two are
@@ -581,5 +1020,8 @@ pub(crate) const TAP_LANDING_SECS: f64 = 0.06;
 pub(crate) const TAP_SPREAD: f32 = 300.0;
 
 pub(crate) fn tap_gesture_ok(first_down: f64, last_down: f64, pts: &[Pos2]) -> bool {
-    last_down - first_down <= TAP_LANDING_SECS && pts.iter().all(|a| pts.iter().all(|b| a.distance(*b) <= TAP_SPREAD))
+    last_down - first_down <= TAP_LANDING_SECS
+        && pts
+            .iter()
+            .all(|a| pts.iter().all(|b| a.distance(*b) <= TAP_SPREAD))
 }

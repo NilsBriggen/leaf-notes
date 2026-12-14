@@ -2,7 +2,15 @@
 //! and daily backups so the UI frame loop never stalls. The disk format itself lives in
 //! `leafnotes_core::storage`; this file only ties it to the app's settings and the keyring.
 // A failed save must report an error, never abort the writer thread: no panicking calls outside tests.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
 use crate::model::{now_secs, Store};
 use leafnotes_core::storage::{write_atomic, Saver};
 use std::path::PathBuf;
@@ -40,7 +48,9 @@ impl SaveWorker {
             let mut saver = Saver::default();
             while let Ok(msg) = rx.recv() {
                 match msg {
-                    WorkerMsg::Flush(ack) => { let _ = ack.send(()); }
+                    WorkerMsg::Flush(ack) => {
+                        let _ = ack.send(());
+                    }
                     WorkerMsg::Save(mut job) => {
                         // Coalesce any queued Save jobs if multiple arrived while busy; keep Flush barriers in order.
                         let mut flushes = vec![];
@@ -51,7 +61,9 @@ impl SaveWorker {
                                     let full = job.front.is_none() || newer.front.is_none();
                                     let bk = newer.backup_name.take().or(job.backup_name.take());
                                     job = newer;
-                                    if full { job.front = None; }
+                                    if full {
+                                        job.front = None;
+                                    }
                                     job.backup_name = bk;
                                 }
                                 WorkerMsg::Flush(ack) => flushes.push(ack),
@@ -68,27 +80,47 @@ impl SaveWorker {
                             .and_then(|_| leafnotes_core::model::save("prefs.json", &job.prefs))
                             .and_then(|_| leafnotes_core::model::save(crate::sync::SYNC_FILE, &sy));
                         match r {
-                            Err(e) => { let _ = err_tx.send(e.to_string()); }
+                            Err(e) => {
+                                let _ = err_tx.send(e.to_string());
+                            }
                             Ok(()) => {
                                 if let Some(name) = job.backup_name {
                                     let bdir = job.dir.join("backups");
                                     if let Ok(b) = serde_json::to_vec(&job.store) {
-                                        if write_atomic(&bdir.join(format!("{name}.json")), &b).is_ok() {
+                                        if write_atomic(&bdir.join(format!("{name}.json")), &b)
+                                            .is_ok()
+                                        {
                                             let _ = bk_tx.send(now_secs());
-                                            let mut old: Vec<_> = std::fs::read_dir(&bdir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+                                            let mut old: Vec<_> = std::fs::read_dir(&bdir)
+                                                .into_iter()
+                                                .flatten()
+                                                .flatten()
+                                                .map(|e| e.path())
+                                                .filter(|p| {
+                                                    p.extension().is_some_and(|x| x == "json")
+                                                })
+                                                .collect();
                                             old.sort();
-                                            for p in old.iter().rev().skip(7) { let _ = std::fs::remove_file(p); }
+                                            for p in old.iter().rev().skip(7) {
+                                                let _ = std::fs::remove_file(p);
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                        for ack in flushes { let _ = ack.send(()); }
+                        for ack in flushes {
+                            let _ = ack.send(());
+                        }
                     }
                 }
             }
         });
-        Self { tx, err_rx, backup_ok_rx }
+        Self {
+            tx,
+            err_rx,
+            backup_ok_rx,
+        }
     }
 
     pub(crate) fn submit(&self, job: SaveJob) {
@@ -97,13 +129,17 @@ impl SaveWorker {
 
     pub(crate) fn poll_error(&self) -> Option<String> {
         let mut last = None;
-        while let Ok(e) = self.err_rx.try_recv() { last = Some(e); }
+        while let Ok(e) = self.err_rx.try_recv() {
+            last = Some(e);
+        }
         last
     }
 
     pub(crate) fn poll_backup_done(&self) -> Option<u64> {
         let mut last = None;
-        while let Ok(t) = self.backup_ok_rx.try_recv() { last = Some(t); }
+        while let Ok(t) = self.backup_ok_rx.try_recv() {
+            last = Some(t);
+        }
         last
     }
 
@@ -115,4 +151,3 @@ impl SaveWorker {
         }
     }
 }
-

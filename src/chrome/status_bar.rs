@@ -8,39 +8,84 @@ impl NotesApp {
     /// Compact global mini-player shown when audio continues playing after leaving its source page.
     pub(crate) fn mini_player_bar(&mut self, ui: &mut egui::Ui) {
         let cur_id = self.store.notebooks[self.nb].sections[self.sec].pages[self.pg].id;
-        let Some((pid, ref title)) = self.st.audio.player_page else { return };
-        if pid == cur_id || self.st.audio.player.is_none() { return; }
+        let Some((pid, ref title)) = self.st.audio.player_page else {
+            return;
+        };
+        if pid == cur_id || self.st.audio.player.is_none() {
+            return;
+        }
         let title = title.clone();
         let mut jump_back = false;
         let mut stop_close = false;
         egui::Panel::bottom("mini-player")
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(ui.visuals().faint_bg_color).stroke(ui.visuals().widgets.noninteractive.bg_stroke).inner_margin(egui::Margin::symmetric(14, 4)))
+            .frame(
+                egui::Frame::new()
+                    .fill(ui.visuals().faint_bg_color)
+                    .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                    .inner_margin(egui::Margin::symmetric(14, 4)),
+            )
             .show(ui, |ui| {
                 ui.spacing_mut().interact_size.y = crate::touch::tap(24.0);
                 ui.horizontal(|ui| {
-                    let Some(pl) = &self.st.audio.player else { return };
+                    let Some(pl) = &self.st.audio.player else {
+                        return;
+                    };
                     let playing = pl.playing();
-                    if ui.add(crate::touch::button(if playing { "⏸" } else { "▶" }).frame_when_inactive(false)).tip(if playing { "Pause" } else { "Play" }).clicked() {
+                    if ui
+                        .add(
+                            crate::touch::button(if playing { "⏸" } else { "▶" })
+                                .frame_when_inactive(false),
+                        )
+                        .tip(if playing { "Pause" } else { "Play" })
+                        .clicked()
+                    {
                         pl.set_playing(!playing);
                     }
                     let mut t = pl.time();
                     let dur = pl.len.max(0.1);
                     let fmt = |s: f32| format!("{:02}:{:02}", s as u64 / 60, s as u64 % 60);
-                    ui.label(RichText::new(format!("{} / {}", fmt(t), fmt(dur))).size(11.5).monospace());
+                    ui.label(
+                        RichText::new(format!("{} / {}", fmt(t), fmt(dur)))
+                            .size(11.5)
+                            .monospace(),
+                    );
                     let sw = (ui.available_width() - 180.0).clamp(60.0, 220.0);
                     if ui.available_width() > 210.0 {
                         ui.spacing_mut().slider_width = sw;
-                        if ui.add(egui::Slider::new(&mut t, 0.0..=dur).show_value(false)).changed() {
+                        if ui
+                            .add(egui::Slider::new(&mut t, 0.0..=dur).show_value(false))
+                            .changed()
+                        {
                             pl.seek(t);
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Close").clicked() {
+                        if ui
+                            .add(crate::touch::button("✕").frame_when_inactive(false))
+                            .tip("Close")
+                            .clicked()
+                        {
                             stop_close = true;
                         }
-                        let label = if title.trim().is_empty() { tr("Untitled page").to_string() } else { title.clone() };
-                        if ui.add(crate::touch::button(RichText::new(format!("🔊  {label}")).size(12.0).color(accent(ui))).truncate().frame_when_inactive(false)).tip("Open this page").clicked() {
+                        let label = if title.trim().is_empty() {
+                            tr("Untitled page").to_string()
+                        } else {
+                            title.clone()
+                        };
+                        if ui
+                            .add(
+                                crate::touch::button(
+                                    RichText::new(format!("🔊  {label}"))
+                                        .size(12.0)
+                                        .color(accent(ui)),
+                                )
+                                .truncate()
+                                .frame_when_inactive(false),
+                            )
+                            .tip("Open this page")
+                            .clicked()
+                        {
                             jump_back = true;
                         }
                     });
@@ -57,7 +102,9 @@ impl NotesApp {
     }
 
     pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
-        if !self.st.nav.compact { self.mini_player_bar(ui); }
+        if !self.st.nav.compact {
+            self.mini_player_bar(ui);
+        }
         if self.st.nav.compact {
             self.toasts(ui);
             return;
@@ -176,29 +223,57 @@ impl NotesApp {
     pub(crate) fn undo_chips(&mut self, ui: &mut egui::Ui) {
         if let Some((at, redone)) = self.st.canvas.tap_undone {
             if now_f() - at < 10.0 {
-                if ui.add(crate::touch::button(RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" })).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+                if ui
+                    .add(
+                        crate::touch::button(
+                            RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" }))
+                                .size(11.5)
+                                .color(accent(ui)),
+                        )
+                        .frame_when_inactive(false),
+                    )
+                    .clicked()
+                {
                     self.st.canvas.tap_undone = None;
                     self.undo(!redone);
                 }
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(500));
             } else {
                 self.st.canvas.tap_undone = None;
             }
         }
-        if self.st.nav.undo_delete.is_some_and(|t| now_f() - t < 10.0) && !self.store.trash.is_empty() {
-            if ui.add(crate::touch::button(RichText::new(tr("↶ Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+        if self.st.nav.undo_delete.is_some_and(|t| now_f() - t < 10.0)
+            && !self.store.trash.is_empty()
+        {
+            if ui
+                .add(
+                    crate::touch::button(
+                        RichText::new(tr("↶ Undo delete"))
+                            .size(11.5)
+                            .color(accent(ui)),
+                    )
+                    .frame_when_inactive(false),
+                )
+                .clicked()
+            {
                 self.st.nav.undo_delete = None;
                 let i = self.store.trash.len() - 1;
                 self.restore(i);
             }
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(500));
         }
     }
 
     /// What is working in the background: the assistant, a transcript, anything else.
     pub(crate) fn busy_chips(&mut self, ui: &mut egui::Ui) {
         if self.st.jobs.ai_busy() {
-            ui.label(RichText::new(tr("AI working…")).size(11.5).color(accent(ui)));
+            ui.label(
+                RichText::new(tr("AI working…"))
+                    .size(11.5)
+                    .color(accent(ui)),
+            );
             ui.spinner();
         } else if let Some((_, _, cancel, _)) = &self.st.jobs.transcribe {
             let cancel = cancel.clone();
@@ -206,7 +281,11 @@ impl NotesApp {
                 cancel.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let label = match self.st.jobs.transcribe_progress {
-                Some((done, total)) if total > 1 => tf!("Transcribing {done}/{total}…", done = done.min(total), total = total),
+                Some((done, total)) if total > 1 => tf!(
+                    "Transcribing {done}/{total}…",
+                    done = done.min(total),
+                    total = total
+                ),
                 _ => tr("Making a transcript…").to_string(),
             };
             ui.label(RichText::new(label).size(11.5).color(accent(ui)));
@@ -223,7 +302,8 @@ impl NotesApp {
             if now >= end {
                 if brk {
                     self.st.focus = None;
-                    self.st.say("Break's over — start another focus round when you're ready.");
+                    self.st
+                        .say("Break's over — start another focus round when you're ready.");
                 } else {
                     self.st.focus = Some((now + 5.0 * 60.0, true));
                     self.st.say("Nice work! Take a 5-minute break.");
@@ -231,12 +311,32 @@ impl NotesApp {
                 return;
             }
             let left = (end - now) as u64;
-            let label = format!("{}  {:02}:{:02}  ■", tr(if brk { "☕ Break" } else { "⏱ Focus" }), left / 60, left % 60);
-            if ui.add(crate::touch::button(RichText::new(label).size(11.5).color(accent(ui))).frame_when_inactive(false)).tip("Stop the timer").clicked() {
+            let label = format!(
+                "{}  {:02}:{:02}  ■",
+                tr(if brk { "☕ Break" } else { "⏱ Focus" }),
+                left / 60,
+                left % 60
+            );
+            if ui
+                .add(
+                    crate::touch::button(RichText::new(label).size(11.5).color(accent(ui)))
+                        .frame_when_inactive(false),
+                )
+                .tip("Stop the timer")
+                .clicked()
+            {
                 self.st.focus = None;
             }
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-        } else if ui.add(crate::touch::button(RichText::new(tr("⏱ 25 min")).size(11.5)).frame_when_inactive(false)).tip("25 minutes of focused study, then a 5-minute break").clicked() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(500));
+        } else if ui
+            .add(
+                crate::touch::button(RichText::new(tr("⏱ 25 min")).size(11.5))
+                    .frame_when_inactive(false),
+            )
+            .tip("25 minutes of focused study, then a 5-minute break")
+            .clicked()
+        {
             self.st.focus = Some((now + 25.0 * 60.0, false));
             self.st.say("Focus time: 25 minutes. You've got this.");
         }
