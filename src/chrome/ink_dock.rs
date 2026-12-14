@@ -45,9 +45,10 @@ const GAP: f32 = 4.0;
 const PAD: f32 = 8.0;
 const SEP: f32 = 9.0;
 const MARGIN: f32 = 12.0;
-/// Buttons in the pill (type, three pens, highlighter, eraser, lasso, options) and dividers between groups.
-const BUTTONS: usize = 8;
-const DIVIDERS: usize = 3;
+/// Buttons in the pill (type, three pens, highlighter, eraser, lasso, ruler, page background, options) and
+/// dividers between groups.
+const BUTTONS: usize = 10;
+const DIVIDERS: usize = 4;
 /// How long the pill takes to slide away or back (seconds).
 const SLIDE: f32 = 0.16;
 /// How far the pen must have been quiet for a tool change to count as the person's own choice (seconds).
@@ -187,6 +188,12 @@ pub(crate) struct Tick {
 pub(crate) struct DockState {
     pub open: bool,
     pub flyout: bool,
+    /// The page background picker is open.
+    pub paper_open: bool,
+    /// The background of the page in front (the app sets it each frame, for the picker to mark).
+    pub paper_now: Paper,
+    /// A background was chosen in the picker: the app puts it on the page (it holds the page).
+    pub paper_pick: Option<Paper>,
     pub rect: Option<Rect>,
     /// The flyout's Delete button was pressed: the app removes the selected ink (it holds the page).
     pub delete: bool,
@@ -198,6 +205,9 @@ impl Default for DockState {
         Self {
             open: true,
             flyout: false,
+            paper_open: false,
+            paper_now: Paper::Plain,
+            paper_pick: None,
             rect: None,
             delete: false,
             last_tool: Tool::Type,
@@ -213,12 +223,14 @@ impl DockState {
         } else if f.autohide && f.writing {
             self.open = false;
             self.flyout = false;
+            self.paper_open = false;
         } else if f.tool != self.last_tool && f.pen_quiet && is_ink_tool(f.tool) {
             self.open = true;
         }
         self.last_tool = f.tool;
         if !is_ink_tool(f.tool) {
             self.flyout = false;
+            self.paper_open = false;
         }
     }
 
@@ -432,8 +444,15 @@ pub(crate) fn show(ctx: &egui::Context, st: &mut St, canvas: Rect) {
         });
     let pill = area.inner;
     st.canvas.dock.rect = Some(pill);
+    if st.canvas.dock.flyout && st.canvas.dock.paper_open {
+        // one sheet at a time: the one opened last stays
+        st.canvas.dock.paper_open = false;
+    }
     if st.canvas.dock.flyout && t > 0.9 {
         flyout(ctx, st, pill, plan, canvas);
+    }
+    if st.canvas.dock.paper_open && t > 0.9 {
+        super::paper_picker::show(ctx, st, pill, plan, canvas);
     }
 }
 
@@ -518,6 +537,25 @@ fn buttons(ui: &mut egui::Ui, st: &mut St, btn: f32, plan: Plan) {
         st.canvas.tool = Tool::Lasso;
     }
     divider(ui, plan.vertical);
+    let ruler = st.canvas.ruler.on;
+    if tool_btn(
+        ui,
+        btn,
+        icons::RULER,
+        "Ruler: draw along its edge; drag to move, knob to turn",
+        ruler,
+        None,
+    )
+    .clicked()
+    {
+        st.canvas.ruler.on = !ruler;
+    }
+    let paper = st.canvas.dock.paper_open;
+    if tool_btn(ui, btn, icons::SQUARES_FOUR, "Page background", paper, None).clicked() {
+        st.canvas.dock.paper_open = !paper;
+        st.canvas.dock.flyout = false;
+    }
+    divider(ui, plan.vertical);
     let open = st.canvas.dock.flyout;
     if tool_btn(
         ui,
@@ -533,9 +571,9 @@ fn buttons(ui: &mut egui::Ui, st: &mut St, btn: f32, plan: Plan) {
     }
 }
 
-/// Colour, width and feel of the tool in hand, and where the toolbar lives.
-fn flyout(ctx: &egui::Context, st: &mut St, pill: Rect, plan: Plan, canvas: Rect) {
-    let (pos, pivot) = match plan.edge {
+/// Where a sheet that opens from the pill sits: against the pill, on the side facing into the page.
+pub(super) fn sheet_anchor(plan: Plan, pill: Rect) -> (Pos2, Align2) {
+    match plan.edge {
         Edge::Bottom => (
             Pos2::new(pill.center().x, pill.top() - 8.0),
             Align2::CENTER_BOTTOM,
@@ -552,7 +590,20 @@ fn flyout(ctx: &egui::Context, st: &mut St, pill: Rect, plan: Plan, canvas: Rect
             Pos2::new(pill.left() - 8.0, pill.center().y),
             Align2::RIGHT_CENTER,
         ),
-    };
+    }
+}
+
+/// The glass of a sheet you read on: more solid than the pill, so ink behind it does not show through.
+pub(super) fn sheet_glass(ui: &egui::Ui) -> egui::Frame {
+    let mut frame = dock_glass(ui).corner_radius(18).inner_margin(14);
+    let [r, g, b, _] = frame.fill.to_srgba_unmultiplied();
+    frame.fill = Color32::from_rgba_unmultiplied(r, g, b, 252);
+    frame
+}
+
+/// Colour, width and feel of the tool in hand, and where the toolbar lives.
+fn flyout(ctx: &egui::Context, st: &mut St, pill: Rect, plan: Plan, canvas: Rect) {
+    let (pos, pivot) = sheet_anchor(plan, pill);
     let tool = st.canvas.tool;
     let width = (canvas.width() - 2.0 * MARGIN).clamp(220.0, 292.0);
     let area = Area::new(Id::unique("ink-dock-flyout"))
@@ -561,11 +612,7 @@ fn flyout(ctx: &egui::Context, st: &mut St, pill: Rect, plan: Plan, canvas: Rect
         .fixed_pos(pos)
         .constrain_to(canvas.shrink(MARGIN * 0.5))
         .show(ctx, |ui| {
-            // a sheet you read text on: more solid than the pill, so ink behind it does not show through
-            let mut frame = dock_glass(ui).corner_radius(18).inner_margin(14);
-            let [r, g, b, _] = frame.fill.to_srgba_unmultiplied();
-            frame.fill = Color32::from_rgba_unmultiplied(r, g, b, 252);
-            frame.show(ui, |ui| {
+            sheet_glass(ui).show(ui, |ui| {
                 ui.set_width(width - 28.0);
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 10.0);
                 let inner = ui.available_width();
@@ -743,6 +790,8 @@ pub(crate) fn indirect_texts() -> Vec<&'static str> {
         "Pen thickness",
         "{name}, size {width}",
         "Show the pen toolbar",
+        "Ruler: draw along its edge; drag to move, knob to turn",
+        "Page background",
         "Pressure",
         "Size",
         "Dock to",
@@ -903,7 +952,7 @@ mod tests {
 
     #[test]
     fn the_stack_fits_a_short_page_with_room_to_spare() {
-        // 8 buttons of 48 and the dividers: well under a 700 pt tall page
+        // 10 buttons of 48 and the dividers: well under a 700 pt tall page
         assert!(length(48.0) < 700.0);
         assert!(length(44.0) < length(48.0));
     }

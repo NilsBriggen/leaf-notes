@@ -284,10 +284,12 @@ pub(crate) struct CanvasState {
     pub typing_kb: bool,
     /// Where a press on a selection's buttons began (touch forgets it by the time the finger lifts).
     pub sel_press: Option<Pos2>,
-    /// Fingers on the screen now (where each started), and the current touch gesture:
-    /// (began, most fingers, any moved, when the first finger lifted).
-    pub fingers: HashMap<u64, Pos2>,
-    pub gesture: (f64, usize, bool, f64),
+    /// Fingers on the screen, watched for a two-finger tap (undo) or a three-finger tap (redo).
+    pub taps: crate::canvas::gestures::TapTracker,
+    /// The ruler laid on the page.
+    pub ruler: crate::canvas::ruler::Ruler,
+    /// Where the pen has been lately, to draw the line a little ahead of it.
+    pub trace: crate::canvas::predict::Trace,
     /// Each page's zoom.
     pub scales: HashMap<u64, f32>,
     /// Palm rejection, and the pen turning into an eraser (eraser end or side button).
@@ -357,8 +359,9 @@ impl Default for CanvasState {
             canvas_avail: Vec2::ZERO,
             typing_kb: false,
             sel_press: None,
-            fingers: HashMap::new(),
-            gesture: (0.0, 0, false, 0.0),
+            taps: Default::default(),
+            ruler: Default::default(),
+            trace: Default::default(),
             scales: HashMap::new(),
             stylus: crate::stylus::Stylus::default(),
             last_text: None,

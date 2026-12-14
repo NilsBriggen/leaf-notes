@@ -778,6 +778,16 @@ impl NotesApp {
                     self.st.canvas.tool = Tool::Shape(s);
                 }
             }
+            let on = self.st.canvas.ruler.on;
+            if rbtn(ui, icons::RULER, "Ruler", on)
+                .tip("Draw straight lines along a ruler you can move and turn")
+                .clicked()
+            {
+                self.st.canvas.ruler.on = !on;
+                if !on && self.st.canvas.tool == Tool::Type {
+                    self.st.canvas.tool = Tool::Pen;
+                }
+            }
         });
         let any = !self.st.canvas.selected.is_empty();
         let show_paste =
@@ -1001,9 +1011,7 @@ impl NotesApp {
             }
         });
         if let Some(p) = set {
-            let snap = self.page().clone();
-            self.page().paper = p;
-            self.st.snap(&snap);
+            self.set_paper(p);
         }
         group(ui, "Page zoom", true, |ui| {
             if rbtn(ui, icons::MINUS, "Zoom out", false)

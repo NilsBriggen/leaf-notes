@@ -2,6 +2,27 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.7.0 — 2026-12-15
+
+Drawing craft for the lecture hall: shapes that snap, a ruler, page backgrounds and a pen that keeps up.
+
+**Ink to shape**
+- Hold the pen still at the end of a stroke and it snaps to a crisp line, arrow, box, circle, ellipse or triangle (also pentagon and hexagon). Arrows are new: a straight shaft with a head drawn at its tip. The hold time is still in Settings › Pen & input. The recognition lives in `canvas/shapes.rs` and is covered by unit tests.
+
+**Ruler**
+- A glass ruler on the page, from the toolbar or the Draw tab. Move it with a finger or the mouse, turn it with the knob at its end (it clicks into place at every 15 degrees), put it away with the cross. A pen that starts against either long edge draws a dead-straight line along it. Centimetres on the top edge, inches on the bottom edge, the angle in the middle.
+
+**Page backgrounds**
+- A frosted-glass sheet from the pen toolbar shows a sample of each background: blank, ruled, square grid, dot grid, Cornell notes and music staff. One tap puts it on the page; Undo takes it off. The rules and dots are blended from the page surface, so they follow light, dark and high contrast. Pages saved before this keep their paper (the names in the saved file are unchanged).
+
+**Low-latency S Pen**
+- Predicted ink: the line is drawn a few milliseconds ahead of the pen, along where it is heading, and the newest points are drawn in the same frame they arrive. Only the display is ahead; the saved stroke is exactly what the pen reported. Off switch in Settings › Pen & input.
+- Hover ring: a pen held above the page shows a ring the size of its line (and the light-touch width inside it for pens that vary with pressure). On Android the vendored winit now forwards the stylus hover events.
+- Two-finger tap undoes and three-finger tap redoes (as before), now through a tested tracker; four or more fingers are a hand resting and do nothing.
+
+**Icons**
+- Two new Phosphor icons (ruler, page background); no Unicode symbols anywhere in the new interface. The icon test still scans every source file.
+
 ## 0.6.0 — 2026-12-14
 
 A floating pen toolbar that gets out of the way, ink that stays readable on dark pages, and a lasso you can trust.

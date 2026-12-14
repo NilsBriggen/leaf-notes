@@ -8,6 +8,12 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
+    ("0.7.0", &[
+        "Hold the pen still at the end of a line, arrow, box, circle or triangle and it snaps to the crisp shape. Arrows are recognised now too.",
+        "A ruler to move with a finger, turn with its knob and draw along with the pen: dead-straight lines, with centimetres on one edge and inches on the other.",
+        "Page backgrounds on a glass sheet from the pen toolbar: blank, ruled, dot grid, square grid, Cornell notes and music staff, in light and dark.",
+        "Writing feels quicker: the line is drawn a few milliseconds ahead of the pen, a ring shows the pen's size while it hovers (S Pen), and two fingers tap to undo, three to redo.",
+    ]),
     ("0.6.0", &[
         "A floating pen toolbar: three quick pens, highlighter, eraser and lasso on a glass pill. It slides away while you write and comes back with a tap on the thin bar at the page edge.",
         "Dark pages show black ink as light ink, and white ink on a light page as dark ink, without changing what was stored: notes stay readable in both themes.",

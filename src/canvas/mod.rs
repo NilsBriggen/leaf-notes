@@ -2,18 +2,25 @@
 
 mod audio_bar;
 mod blocks;
+pub(crate) mod brush;
 mod deck;
+pub(crate) mod gestures;
 mod ink;
 pub(crate) mod ink_style;
 pub(crate) mod lasso;
+pub(crate) mod paper;
 mod popup;
+pub(crate) mod predict;
+pub(crate) mod ruler;
+pub(crate) mod shapes;
 pub(crate) mod taper;
 
 pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
 pub(crate) use ink::{
-    ink_input, paint_stroke, paint_stroke_as, selection_bounds, selection_handles, trail,
+    ink_input, paint_prediction, paint_stroke, paint_stroke_as, selection_bounds,
+    selection_handles, trail,
 };
 pub(crate) use popup::Popup;
 
@@ -477,111 +484,9 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let size = extent.max(view.max.to_vec2() + Vec2::splat(200.0));
     let (rect, bg) = ui.allocate_exact_size(size, Sense::click());
     let o = rect.min;
-    let dark = ui.visuals().dark_mode;
-    let hc = crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed);
+    let pal = paper::Palette::of(ui);
     let clip = ui.clip_rect();
-    let line = if hc {
-        if dark {
-            Color32::from_gray(115)
-        } else {
-            Color32::from_gray(140)
-        }
-    } else if dark {
-        Color32::from_gray(52)
-    } else {
-        Color32::from_rgb(220, 232, 240)
-    };
-    let margin_col = if hc {
-        if dark {
-            Color32::from_rgb(220, 120, 120)
-        } else {
-            Color32::from_rgb(175, 45, 45)
-        }
-    } else if dark {
-        Color32::from_rgb(90, 50, 50)
-    } else {
-        Color32::from_rgb(248, 200, 196)
-    };
-    match page.paper {
-        Paper::Plain => {}
-        Paper::Ruled => {
-            let y0 = o.y + 36.0 + ((clip.top() - (o.y + 36.0)).max(0.0) / 28.0).floor() * 28.0;
-            let mut y = y0;
-            while y < rect.bottom().min(clip.bottom() + 28.0) {
-                ui.painter()
-                    .hline(rect.x_range(), y, EStroke::new(1.0, line));
-                y += 28.0;
-            }
-            ui.painter()
-                .vline(o.x + 14.0, rect.y_range(), EStroke::new(1.0, margin_col));
-        }
-        Paper::Grid => {
-            let mut y = o.y + ((clip.top() - o.y).max(0.0) / 24.0).floor() * 24.0;
-            while y < rect.bottom().min(clip.bottom() + 24.0) {
-                ui.painter()
-                    .hline(rect.x_range(), y, EStroke::new(1.0, line));
-                y += 24.0;
-            }
-            let mut x = o.x + ((clip.left() - o.x).max(0.0) / 24.0).floor() * 24.0;
-            while x < rect.right().min(clip.right() + 24.0) {
-                ui.painter()
-                    .vline(x, rect.y_range(), EStroke::new(1.0, line));
-                x += 24.0;
-            }
-        }
-        Paper::Cornell => {
-            let y0 = o.y + 36.0 + ((clip.top() - (o.y + 36.0)).max(0.0) / 28.0).floor() * 28.0;
-            let mut y = y0;
-            while y < rect.bottom().min(clip.bottom() + 28.0) {
-                ui.painter()
-                    .hline(rect.x_range(), y, EStroke::new(1.0, line));
-                y += 28.0;
-            }
-            ui.painter()
-                .vline(o.x + 210.0, rect.y_range(), EStroke::new(1.5, margin_col));
-        }
-        Paper::Music => {
-            let staff = if hc {
-                if dark {
-                    Color32::from_gray(145)
-                } else {
-                    Color32::from_gray(100)
-                }
-            } else if dark {
-                Color32::from_gray(78)
-            } else {
-                Color32::from_rgb(178, 196, 210)
-            };
-            let mut y = o.y + 48.0;
-            while y < rect.bottom() {
-                if y > clip.top() - 100.0 && y < clip.bottom() + 100.0 {
-                    for k in 0..5 {
-                        ui.painter().hline(
-                            rect.x_range(),
-                            y + k as f32 * 9.0,
-                            EStroke::new(1.0, staff),
-                        );
-                    }
-                }
-                y += 100.0;
-            }
-        }
-        Paper::Dots => {
-            let mut y = o.y + 12.0;
-            while y < rect.bottom() {
-                if y > clip.top() - 24.0 && y < clip.bottom() + 24.0 {
-                    let mut x =
-                        o.x + 12.0 + ((clip.left() - o.x - 36.0).max(0.0) / 24.0).floor() * 24.0;
-                    while x < rect.right().min(clip.right() + 24.0) {
-                        ui.painter()
-                            .circle_filled(Pos2::new(x, y), 1.3, line.gamma_multiply(1.6));
-                        x += 24.0;
-                    }
-                }
-                y += 24.0;
-            }
-        }
-    }
+    paper::paint(ui.painter(), &paper::marks(page.paper, rect, clip, &pal));
     let auto_pen = st.canvas.tool == Tool::Type
         && !st.p.draw_finger
         && (st.p.pen_detect || st.canvas.input == Input::Pen);
@@ -623,6 +528,7 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     if st.canvas.tool != Tool::Lasso && !st.canvas.selected.is_empty() {
         st.clear_selection();
     }
+    ruler::input(ui, o, view, st);
     let paper_click = if st.canvas.ink_pass {
         ink_input(ui, rect, page, st)
     } else {
@@ -874,6 +780,7 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     if let Some(s) = &st.canvas.current {
         paint_stroke_as(&painter, s, o, shown(s));
     }
+    ruler::paint(ui, &painter, o, st);
     if st.canvas.tool == Tool::Eraser {
         st.canvas.selected.clear();
     }
@@ -923,6 +830,19 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     }
     if st.canvas.tool != Tool::Type && !st.canvas.ink_pass {
         ink_input(ui, rect, page, st);
+        // The pen's latest points came in after the ink above was painted: draw them now, and the line a
+        // little ahead of the pen, so the ink keeps up with it instead of trailing a frame behind.
+        let now = ui.input(|i| i.time);
+        if let (Some(s), true) = (&st.canvas.current, st.p.predict_ink) {
+            let ahead = if st.canvas.ruler.along.is_none() && st.canvas.trace.fresh(now) {
+                st.canvas
+                    .trace
+                    .predict(predict::LEAD, 28.0 / st.canvas.zoom_now.max(0.1))
+            } else {
+                vec![]
+            };
+            paint_prediction(&painter, s, o, shown(s), &ahead);
+        }
     }
     if st.canvas.tool == Tool::Lasso {
         selection_handles(ui, o, page, st);

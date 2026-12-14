@@ -386,6 +386,30 @@ impl<T: 'static> EventLoop<T> {
                 let window_id = window::WindowId(WindowId);
                 let device_id = event::DeviceId(DeviceId(motion_event.device_id()));
 
+                // Leaf Notes: a stylus held above the glass moves the cursor, so the app can show where it will land
+                // (the S Pen's hover). Mice and fingers do not hover on a tablet.
+                if matches!(
+                    motion_event.action(),
+                    MotionAction::HoverEnter | MotionAction::HoverMove | MotionAction::HoverExit
+                ) {
+                    let pointer = motion_event.pointer_at_index(0);
+                    if matches!(
+                        pointer.tool_type(),
+                        android_activity::input::ToolType::Stylus
+                            | android_activity::input::ToolType::Eraser
+                    ) {
+                        let event = if motion_event.action() == MotionAction::HoverExit {
+                            event::WindowEvent::CursorLeft { device_id }
+                        } else {
+                            event::WindowEvent::CursorMoved {
+                                device_id,
+                                position: PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ },
+                            }
+                        };
+                        callback(event::Event::WindowEvent { window_id, event }, self.window_target());
+                    }
+                }
+
                 let phase = match motion_event.action() {
                     MotionAction::Down | MotionAction::PointerDown => {
                         Some(event::TouchPhase::Started)

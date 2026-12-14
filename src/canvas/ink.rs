@@ -1,6 +1,6 @@
 //! Ink drawing, smoothing, painting, erasing, lasso selection, and transform handles.
 
-use super::{ink_style, lasso, taper};
+use super::{brush, ink_style, lasso, shapes, taper};
 use crate::*;
 use eframe::egui::{Align2, FontId, Rect, Sense};
 
@@ -241,6 +241,38 @@ pub(crate) fn paint_stroke_as(painter: &egui::Painter, s: &Stroke, o: Pos2, colo
     }
 }
 
+/// The newest bit of the line, drawn again with the points that came in since the ink was painted, and
+/// carried a little ahead of the last point along `ahead` (see `predict`): what the screen would show if
+/// it were not late. Only for ink that is fully opaque, where drawing over the real line cannot be seen;
+/// the stroke itself is not changed.
+pub(crate) fn paint_prediction(
+    painter: &egui::Painter,
+    s: &Stroke,
+    o: Pos2,
+    color: [u8; 4],
+    ahead: &[Pos2],
+) {
+    let Some(last) = s.points.last() else {
+        return;
+    };
+    if s.highlighter || color[3] < 255 || s.pen == PenKind::Marker {
+        return;
+    }
+    let from = s.points.len().saturating_sub(3);
+    let mut points: Vec<[f32; 3]> = s.points[from..].to_vec();
+    points.extend(ahead.iter().map(|p| [p.x, p.y, last[2]]));
+    let tail = Stroke {
+        id: s.id,
+        points,
+        color: s.color,
+        width: s.width,
+        highlighter: false,
+        pen: s.pen,
+        t: s.t,
+    };
+    paint_stroke_as(painter, &tail, o, color);
+}
+
 fn paint_calligraphy(
     painter: &egui::Painter,
     s: &Stroke,
@@ -318,6 +350,11 @@ pub(crate) fn ink_input(
         // egui::Scene already applies multi-touch pan/zoom; do not double-pan here.
         return None;
     }
+    // A finger or the mouse is moving or turning the ruler: the pen does not draw under it.
+    if st.canvas.ruler.grabbing() {
+        st.canvas.current = None;
+        return None;
+    }
     // Never draw through an open dropdown/popup menu; clicking dismisses the popup cleanly.
     if egui::Popup::is_any_open(ui.ctx()) {
         return None;
@@ -375,6 +412,13 @@ pub(crate) fn ink_input(
                     let start = ui
                         .input(|i| i.pointer.press_origin())
                         .map_or(p, |q| from_global * q - o.to_vec2());
+                    // a pen that starts against the ruler draws along its edge
+                    st.canvas.ruler.along = st.canvas.ruler.side_at(start);
+                    let start = match st.canvas.ruler.along {
+                        Some(side) => st.canvas.ruler.project(side, start),
+                        None => start,
+                    };
+                    st.canvas.trace.clear();
                     let pen = *st.pen();
                     st.canvas.snapped = false;
                     st.canvas.still = (start, ui.input(|i| i.time));
@@ -443,16 +487,23 @@ pub(crate) fn ink_input(
                 Tool::Pen | Tool::Highlighter => {
                     if let Some(s) = &mut st.canvas.current {
                         let now = ui.input(|i| i.time);
-                        if (p - st.canvas.still.0).length() > 3.0 * from_global.scaling {
-                            st.canvas.still = (p, now);
-                        }
+                        let held_for = shapes::held(
+                            &mut st.canvas.still,
+                            p,
+                            now,
+                            shapes::HOLD_RADIUS * from_global.scaling,
+                        );
                         if st.p.snap_shapes
-                            && !st.canvas.snapped
                             && !s.highlighter
-                            && now - st.canvas.still.1 > st.p.snap_delay as f64
-                            && s.points.len() > 8
+                            && st.canvas.ruler.along.is_none()
+                            && shapes::ready_to_snap(
+                                held_for,
+                                st.p.snap_delay,
+                                s.points.len(),
+                                st.canvas.snapped,
+                            )
                         {
-                            if let Some((pts, kind)) = snap_shape(&s.points) {
+                            if let Some((pts, kind)) = shapes::snap_shape(&s.points) {
                                 s.points = pts;
                                 st.canvas.snapped = true;
                                 st.status = tf!("Snapped to a {kind}.", kind = tr(kind));
@@ -497,6 +548,14 @@ pub(crate) fn ink_input(
                                 .map(|(q, f)| (from_global * q - o.to_vec2(), f))
                                 .collect()
                         };
+                        let ruler = &st.canvas.ruler;
+                        let samples: Vec<(Pos2, Option<f32>)> = match ruler.along {
+                            Some(side) => samples
+                                .into_iter()
+                                .map(|(q, f)| (ruler.project(side, q), f))
+                                .collect(),
+                            None => samples,
+                        };
                         for (q, force) in samples {
                             let last = s.points.last().copied().unwrap_or([q.x, q.y, 0.8]);
                             let d = (last[0] - q.x).hypot(last[1] - q.y);
@@ -515,6 +574,9 @@ pub(crate) fn ink_input(
                                 let (x, y) = trail(last, q.x, q.y, st.p.stabilizer);
                                 s.points.push([x, y, pr]);
                             }
+                        }
+                        if let Some(l) = s.points.last() {
+                            st.canvas.trace.push(Pos2::new(l[0], l[1]), now);
                         }
                     }
                 }
@@ -599,6 +661,11 @@ pub(crate) fn ink_input(
         match st.canvas.tool {
             Tool::Pen | Tool::Highlighter | Tool::Shape(_) => {
                 if let Some(mut s) = st.canvas.current.take() {
+                    // along the ruler: only where it began and where it ended, a dead-straight line
+                    if st.canvas.ruler.along.is_some() && s.points.len() > 1 {
+                        let (a, b) = (s.points[0], *s.points.last().unwrap());
+                        s.points = densify(&[a, b], 6.0);
+                    }
                     if s.highlighter && st.p.straighten_hl && s.points.len() > 1 {
                         let (a, b) = (s.points[0], *s.points.last().unwrap());
                         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -619,6 +686,7 @@ pub(crate) fn ink_input(
                     let gone = if st.p.scratch_out
                         && !s.highlighter
                         && !st.canvas.snapped
+                        && st.canvas.ruler.along.is_none()
                         && st.canvas.tool == Tool::Pen
                     {
                         crate::model::scratched(&s.points, &page.strokes)
@@ -643,6 +711,8 @@ pub(crate) fn ink_input(
                     }
                     st.canvas.anchor = None;
                 }
+                st.canvas.ruler.along = None;
+                st.canvas.trace.clear();
             }
             Tool::Lasso => {
                 if st.canvas.moving {
@@ -683,8 +753,18 @@ pub(crate) fn ink_input(
             Tool::Pen => {
                 let pen = *st.pen();
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-                let col = c4(ink_style::display_color(pen.color, ui.visuals().dark_mode));
-                painter.circle_filled(h, (pen.width * 0.5).max(1.5), col);
+                // the ring shows the line the pen will lay, before it touches; once it draws, the ink says it
+                if st.canvas.current.is_none() {
+                    let col = c4(ink_style::display_color(pen.color, ui.visuals().dark_mode));
+                    brush::paint(
+                        &painter,
+                        h,
+                        brush::ring(pen.kind, pen.width, st.p.pressure),
+                        col,
+                        ui.visuals().dark_mode,
+                        st.canvas.zoom_now,
+                    );
+                }
             }
             Tool::Highlighter => {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);

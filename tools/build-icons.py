@@ -61,6 +61,7 @@ ICONS = [
     ("LIST_NUMBERS", "list-numbers", ""), ("BRACES", "brackets-curly", ""),
     ("SELECTION", "selection-plus", ""), ("INFO", "info", ""), ("MINUS", "minus", ""),
     ("CODE", "code", ""), ("BRACKETS_SQUARE", "brackets-square", ""),
+    ("RULER", "ruler", ""), ("SQUARES_FOUR", "squares-four", ""),
 ]
 FILL_SHIFT = 0x1000
 BASE = 0xF0000  # code points of the icons: plane 15, private use

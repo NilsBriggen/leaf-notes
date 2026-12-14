@@ -217,6 +217,8 @@ pub(crate) struct Prefs {
     pub draw_mouse: bool,
     pub draw_finger: bool,
     pub pressure: bool,
+    /// Draw the line a few milliseconds ahead of the pen (the display only).
+    pub predict_ink: bool,
     pub straighten_hl: bool,
     pub scratch_out: bool,
     pub click_to_type: bool,
@@ -279,6 +281,7 @@ impl Default for Prefs {
             draw_mouse: false,
             draw_finger: false,
             pressure: true,
+            predict_ink: true,
             straighten_hl: true,
             scratch_out: true,
             click_to_type: true,
@@ -3226,6 +3229,21 @@ impl NotesApp {
         page.strokes.retain(|s| !sel.contains(&s.id));
         self.st.snap(&snap);
     }
+
+    /// Put a background on the page in front; Undo takes it off again.
+    pub(crate) fn set_paper(&mut self, paper: Paper) {
+        let page = self.page();
+        if page.paper == paper {
+            return;
+        }
+        let snap = page.clone();
+        page.paper = paper;
+        self.st.snap(&snap);
+        self.st.say(tf!(
+            "Page background: {name}.",
+            name = tr(canvas::paper::name(paper))
+        ));
+    }
 }
 
 impl eframe::App for NotesApp {
@@ -3281,38 +3299,8 @@ impl eframe::App for NotesApp {
                         pos,
                         ..
                     } => {
-                        let (cs, now) = (&mut self.st.canvas, i.time);
-                        match phase {
-                            egui::TouchPhase::Start => {
-                                if cs.fingers.is_empty() {
-                                    cs.gesture = (now, 0, false, f64::MAX);
-                                }
-                                cs.fingers.insert(id.0, *pos);
-                                cs.gesture.1 = cs.gesture.1.max(cs.fingers.len());
-                            }
-                            egui::TouchPhase::Move => {
-                                if cs
-                                    .fingers
-                                    .get(&id.0)
-                                    .is_some_and(|p| p.distance(*pos) > 10.0)
-                                {
-                                    cs.gesture.2 = true;
-                                }
-                            }
-                            egui::TouchPhase::End | egui::TouchPhase::Cancel => {
-                                if *phase == egui::TouchPhase::Cancel {
-                                    cs.gesture.2 = true;
-                                }
-                                cs.gesture.3 = cs.gesture.3.min(now);
-                                if cs.fingers.remove(&id.0).is_some()
-                                    && cs.fingers.is_empty()
-                                    && !cs.gesture.2
-                                    && now - cs.gesture.0 < 0.35
-                                    && now - cs.gesture.3 < 0.08
-                                {
-                                    tap = cs.gesture.1;
-                                }
-                            }
+                        if let Some(n) = self.st.canvas.taps.touch(id.0, *pos, *phase, i.time) {
+                            tap = n;
                         }
                         if *phase == egui::TouchPhase::Start {
                             self.st.canvas.input = Input::Finger;
@@ -3356,22 +3344,25 @@ impl eframe::App for NotesApp {
                         self.st.canvas.input = Input::Mouse;
                     }
                     egui::Event::WindowFocused(false) => {
-                        self.st.canvas.fingers.clear();
+                        self.st.canvas.taps.reset();
                         self.st.canvas.stylus.reset();
                     }
                     _ => {}
                 }
             }
         });
-        if tap >= 2 && self.st.modals.is_empty() {
-            self.st.canvas.editing = None;
-            self.st.canvas.current = None;
-            if self.undo(tap >= 3) {
-                self.st.say(if tap >= 3 {
-                    "Redone (three-finger tap)."
-                } else {
-                    "Undone (two-finger tap). Tap with three fingers to redo."
-                });
+        if self.st.modals.is_empty() {
+            if let Some(act) = canvas::gestures::action(tap) {
+                let redo = act == canvas::gestures::TapAction::Redo;
+                self.st.canvas.editing = None;
+                self.st.canvas.current = None;
+                if self.undo(redo) {
+                    self.st.say(if redo {
+                        "Redone (three-finger tap)."
+                    } else {
+                        "Undone (two-finger tap). Tap with three fingers to redo."
+                    });
+                }
             }
         }
         if self.st.p.follow_system {
@@ -3748,7 +3739,11 @@ impl eframe::App for NotesApp {
             && self.st.canvas.capture.is_none()
             && self.st.modals.is_empty()
         {
+            self.st.canvas.dock.paper_now = self.page().paper;
             chrome::ink_dock::show(&ctx, &mut self.st, central.response.rect);
+        }
+        if let Some(p) = self.st.canvas.dock.paper_pick.take() {
+            self.set_paper(p);
         }
         if std::mem::take(&mut self.st.canvas.dock.delete) {
             self.delete_selected_ink();

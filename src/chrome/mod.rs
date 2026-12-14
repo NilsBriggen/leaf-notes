@@ -4,6 +4,7 @@ mod ai_pane;
 mod dialogs;
 pub(crate) mod ink_dock;
 mod nav;
+mod paper_picker;
 mod rail;
 mod ribbon;
 mod search_tasks;

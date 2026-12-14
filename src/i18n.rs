@@ -226,6 +226,8 @@ pub(crate) mod tests {
             crate::i18n_table::TABLE.iter().map(|t| t.0).collect();
         let mut missing: Vec<&str> = crate::chrome::ink_dock::indirect_texts()
             .into_iter()
+            .chain(crate::canvas::paper::indirect_texts())
+            .chain(crate::canvas::ruler::indirect_texts())
             .filter(|t| !keys.contains(t))
             .collect();
         missing.extend(

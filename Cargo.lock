@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "leafnotes"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "android-activity",
  "argon2",
