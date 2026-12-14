@@ -80,28 +80,48 @@ impl NotesApp {
         let sent = self.sealed().unwrap_or_else(|| self.store.clone());
         self.st.sync_st.sync_saves = self.st.sync_st.saves;
         let (cfg, local, home) = (self.st.sync_st.settings.clone(), sent.clone(), data_dir());
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(sync::run(&cfg, &home, &local, first, false));
+        let job = bg_handle(jobs::Lane::Io, jobs::Priority::Normal, move |cancel| {
+            sync::run_cancellable(&cfg, &home, &local, first, false, cancel)
         });
-        self.st.sync_st.rx = Some((sent, rx));
         self.st.sync_st.at = now_f();
-        self.st.sync_st.pending = false;
         self.st.sync_st.now = false;
+        let Some(job) = job else {
+            // the runner is full: try again in a while rather than block or lose the round
+            self.st.sync_st.at = now_f() + 40.0;
+            self.st.sync_st.pending = true;
+            return;
+        };
+        self.st.sync_st.rx = Some((sent, job));
+        self.st.sync_st.pending = false;
+    }
+
+    /// Stop the running sync round (it stops before its next file or page; nothing is committed).
+    pub(crate) fn cancel_sync(&mut self) {
+        if let Some((_, job)) = &self.st.sync_st.rx {
+            job.cancel();
+        }
     }
 
     pub(crate) fn poll_sync(&mut self) {
-        let Some((_, rx)) = &self.st.sync_st.rx else {
+        let Some((_, job)) = &self.st.sync_st.rx else {
             return;
         };
-        let r = match rx.try_recv() {
-            Ok(r) => r,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(_) => Err(tr("Sync stopped unexpectedly — trying again shortly.").into()),
+        let r = match job.poll() {
+            jobs::JobPoll::Pending => return,
+            jobs::JobPoll::Done(r) => r,
+            jobs::JobPoll::Failed(jobs::JobError::Cancelled) => Err(sync::CANCELLED.to_string()),
+            jobs::JobPoll::Failed(_) => {
+                Err(tr("Sync stopped unexpectedly — trying again shortly.").into())
+            }
         };
         let Some((sent, _)) = self.st.sync_st.rx.take() else {
             return;
         };
+        if matches!(&r, Err(e) if sync::is_cancelled(e)) {
+            // stopped on purpose: no error to show, and the notes still count as unsynced
+            self.st.sync_st.pending = true;
+            return;
+        }
         match r {
             Ok(sync::Outcome::AskFirst { pages }) => {
                 self.st.modals.push(ActiveModal::SyncAsk { pages })

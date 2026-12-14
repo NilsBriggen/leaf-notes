@@ -25,15 +25,20 @@ impl NotesApp {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = cancel.clone();
         let (tx, rx) = channel::<TranscribeEvent>();
-        std::thread::spawn(move || {
-            let tx_prog = tx.clone();
-            let r = audio::load_wav(&path).and_then(|samples| {
-                ai::transcribe(&ai, &samples, audio::RATE, &cancel_bg, |done, total| {
-                    let _ = tx_prog.send(TranscribeEvent::Progress(done, total));
-                })
-            });
-            let _ = tx.send(TranscribeEvent::Done(r));
-        });
+        bg_with(
+            jobs::Lane::Io,
+            jobs::Priority::Normal,
+            jobs::CancelToken::from_flag(cancel.clone()),
+            move |_| {
+                let tx_prog = tx.clone();
+                let r = audio::load_wav(&path).and_then(|samples| {
+                    ai::transcribe(&ai, &samples, audio::RATE, &cancel_bg, |done, total| {
+                        let _ = tx_prog.send(TranscribeEvent::Progress(done, total));
+                    })
+                });
+                let _ = tx.send(TranscribeEvent::Done(r));
+            },
+        );
         self.st.jobs.transcribe = Some((pid, rec.start, cancel, rx));
         self.st.jobs.transcribe_progress = Some((0, 1));
         self.st.say("Making a transcript…");

@@ -39,7 +39,7 @@ fn main() -> eframe::Result {
         // The window normally draws and saves the picture within a few seconds. A locked or hidden
         // screen gives it no frames at all: then draw the same app without a window instead.
         let path = path.clone();
-        std::thread::spawn(move || {
+        let _ = leafnotes::jobs::spawn_service("screenshot-watchdog", move || {
             let start = std::time::Instant::now();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(250));

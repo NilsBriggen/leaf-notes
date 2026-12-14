@@ -44,7 +44,9 @@ impl SaveWorker {
         let (tx, rx) = std::sync::mpsc::channel::<WorkerMsg>();
         let (err_tx, err_rx) = std::sync::mpsc::channel::<String>();
         let (bk_tx, backup_ok_rx) = std::sync::mpsc::channel::<u64>();
-        std::thread::spawn(move || {
+        let spawn_err = err_tx.clone();
+        // a loop that lives as long as the app: a service thread, not a pool job
+        let started = crate::jobs::spawn_service("save-worker", move || {
             let mut saver = Saver::default();
             while let Ok(msg) = rx.recv() {
                 match msg {
@@ -116,6 +118,9 @@ impl SaveWorker {
                 }
             }
         });
+        if let Err(e) = started {
+            let _ = spawn_err.send(format!("Saving can't start ({e})"));
+        }
         Self {
             tx,
             err_rx,

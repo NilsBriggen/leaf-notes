@@ -283,23 +283,25 @@ impl Recorder {
         crate::storage::set_private_perms(&part);
         file.write_all(&wav_header_rate(0, RATE))
             .map_err(|e| e.to_string())?;
-        let writer = std::thread::spawn(move || -> Result<u64, String> {
-            let mut n = 0u64;
-            let mut buf = std::io::BufWriter::new(file);
-            for chunk in rx {
-                for s in &chunk {
-                    buf.write_all(&s.to_le_bytes()).map_err(|e| e.to_string())?;
+        let writer =
+            crate::jobs::spawn_service("recording-writer", move || -> Result<u64, String> {
+                let mut n = 0u64;
+                let mut buf = std::io::BufWriter::new(file);
+                for chunk in rx {
+                    for s in &chunk {
+                        buf.write_all(&s.to_le_bytes()).map_err(|e| e.to_string())?;
+                    }
+                    n += chunk.len() as u64;
+                    let _ = pool_tx.try_send(chunk);
                 }
-                n += chunk.len() as u64;
-                let _ = pool_tx.try_send(chunk);
-            }
-            let mut file = buf.into_inner().map_err(|e| e.to_string())?;
-            file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-            file.write_all(&wav_header_rate(n, RATE))
-                .map_err(|e| e.to_string())?;
-            let _ = file.sync_all();
-            Ok(n)
-        });
+                let mut file = buf.into_inner().map_err(|e| e.to_string())?;
+                file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+                file.write_all(&wav_header_rate(n, RATE))
+                    .map_err(|e| e.to_string())?;
+                let _ = file.sync_all();
+                Ok(n)
+            })
+            .map_err(|e| e.to_string())?;
         let cfg: cpal::StreamConfig = sup.into();
         let error = Arc::new(std::sync::Mutex::new(None));
         let stream = match sup.sample_format() {
@@ -328,7 +330,7 @@ impl Recorder {
         let _ = std::fs::write(part_path(path), wav_header_rate(0, RATE));
         Recorder {
             stream: None,
-            writer: Some(std::thread::spawn(|| Ok(0u64))),
+            writer: crate::jobs::spawn_service("test-writer", || Ok(0u64)).ok(),
             path: path.to_path_buf(),
             error: Arc::new(std::sync::Mutex::new(None)),
         }
@@ -393,9 +395,9 @@ fn spawn_wav_reader(
     seek_gen: Arc<AtomicU64>,
     seek_target: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
-) -> (Receiver<AudioChunk>, std::thread::JoinHandle<()>) {
+) -> Result<(Receiver<AudioChunk>, std::thread::JoinHandle<()>), String> {
     let (tx, rx) = sync_channel::<AudioChunk>(16); // max ~256 KiB buffered
-    let handle = std::thread::spawn(move || {
+    let handle = crate::jobs::spawn_service("wav-reader", move || {
         let Ok(mut file) = std::fs::File::open(&path) else {
             return;
         };
@@ -455,8 +457,9 @@ fn spawn_wav_reader(
                 }
             }
         }
-    });
-    (rx, handle)
+    })
+    .map_err(|e| e.to_string())?;
+    Ok((rx, handle))
 }
 
 /// Pulls interpolated samples from streamed disk chunks inside the real-time audio callback without blocking.
@@ -634,7 +637,7 @@ impl Player {
             seek_gen.clone(),
             seek_target.clone(),
             stop.clone(),
-        );
+        )?;
         let cursor = StreamCursor::new(rx, total_samples);
         let cfg: cpal::StreamConfig = sup.into();
         let stream = match sup.sample_format() {
@@ -810,7 +813,8 @@ mod tests {
             seek_gen.clone(),
             seek_target.clone(),
             stop.clone(),
-        );
+        )
+        .expect("wav reader thread");
         let mut cur = StreamCursor::new(rx, total);
         // Wait briefly for initial chunk and verify sample 0
         std::thread::sleep(Duration::from_millis(30));

@@ -307,7 +307,7 @@ impl NotesApp {
         };
         let pw = Zeroizing::new(password);
         let (tx, rx) = channel();
-        std::thread::spawn(move || {
+        bg(jobs::Lane::Compute, jobs::Priority::High, move |_| {
             let res = (|| {
                 let salt = vault::new_salt()?;
                 let key = vault::key(&pw, &salt)?;
@@ -377,7 +377,7 @@ impl NotesApp {
         };
         let pw = Zeroizing::new(password);
         let (tx, rx) = channel();
-        std::thread::spawn(move || {
+        bg(jobs::Lane::Compute, jobs::Priority::High, move |_| {
             let _ = tx.send(unlock_worker(id, &lock, &pw));
         });
         self.st.locks.unlock_err.clear();

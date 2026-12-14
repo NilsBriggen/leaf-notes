@@ -21,11 +21,16 @@ impl NotesApp {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = cancel.clone();
         let (s, system) = (self.st.ai.clone(), system.to_string());
-        std::thread::spawn(move || {
-            let r =
-                ai::ask(&s, &system, &prompt, png.as_deref(), &cancel_bg).map_err(|e| e.message);
-            let _ = tx.send(AiEvent::Done(r));
-        });
+        bg_with(
+            jobs::Lane::Io,
+            jobs::Priority::Normal,
+            jobs::CancelToken::from_flag(cancel.clone()),
+            move |_| {
+                let r = ai::ask(&s, &system, &prompt, png.as_deref(), &cancel_bg)
+                    .map_err(|e| e.message);
+                let _ = tx.send(AiEvent::Done(r));
+            },
+        );
         self.st.jobs.ai_jobs.push(AiJob {
             kind,
             rx,
@@ -96,26 +101,32 @@ impl NotesApp {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = cancel.clone();
         let s = self.st.ai.clone();
-        std::thread::spawn(move || {
-            let mut streamed = false;
-            let mut r = ai::stream_chat(&s, &system, &turns, png.as_deref(), &cancel_bg, |delta| {
-                streamed = true;
-                let _ = tx.send(AiEvent::Delta(delta.to_string()));
-            });
-            // Only retry without vision image if the server explicitly rejected the payload (HTTP 400/415/422) before streaming.
-            if let Err(ref e) = r {
-                if !streamed
-                    && png.is_some()
-                    && e.is_vision_rejected()
-                    && !cancel_bg.load(std::sync::atomic::Ordering::Relaxed)
-                {
-                    r = ai::stream_chat(&s, &system, &turns, None, &cancel_bg, |delta| {
+        bg_with(
+            jobs::Lane::Io,
+            jobs::Priority::Normal,
+            jobs::CancelToken::from_flag(cancel.clone()),
+            move |_| {
+                let mut streamed = false;
+                let mut r =
+                    ai::stream_chat(&s, &system, &turns, png.as_deref(), &cancel_bg, |delta| {
+                        streamed = true;
                         let _ = tx.send(AiEvent::Delta(delta.to_string()));
                     });
+                // Only retry without vision image if the server explicitly rejected the payload (HTTP 400/415/422) before streaming.
+                if let Err(ref e) = r {
+                    if !streamed
+                        && png.is_some()
+                        && e.is_vision_rejected()
+                        && !cancel_bg.load(std::sync::atomic::Ordering::Relaxed)
+                    {
+                        r = ai::stream_chat(&s, &system, &turns, None, &cancel_bg, |delta| {
+                            let _ = tx.send(AiEvent::Delta(delta.to_string()));
+                        });
+                    }
                 }
-            }
-            let _ = tx.send(AiEvent::Done(r.map_err(|e| e.message)));
-        });
+                let _ = tx.send(AiEvent::Done(r.map_err(|e| e.message)));
+            },
+        );
         self.st.jobs.ai_jobs.push(AiJob {
             kind: AiJobKind::Chat,
             rx,
@@ -202,7 +213,7 @@ impl NotesApp {
         if !use_ai {
             let owned: Vec<Stroke> = strokes.iter().map(|s| (*s).clone()).collect();
             let (tx, rx) = channel();
-            std::thread::spawn(move || {
+            bg(jobs::Lane::Compute, jobs::Priority::Normal, move |_| {
                 let t = std::panic::catch_unwind(|| {
                     if math {
                         hw::recognize_math(&owned)

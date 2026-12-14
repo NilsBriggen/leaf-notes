@@ -319,6 +319,27 @@ pub struct Stroke {
     pub t: f64,
 }
 
+impl Stroke {
+    /// Line width for this pen at pressure `p`, moving in direction (dx, dy).
+    pub fn width_at(&self, p: f32, dx: f32, dy: f32) -> f32 {
+        let p = p.clamp(0.0, 1.0);
+        if self.highlighter {
+            return self.width;
+        }
+        match self.pen {
+            PenKind::Fountain => self.width * (0.35 + 0.65 * p),
+            PenKind::Ballpoint => self.width * (0.8 + 0.2 * p),
+            PenKind::Pencil => self.width * (0.55 + 0.45 * p),
+            PenKind::Calligraphy => {
+                self.width
+                    * 1.8
+                    * (0.18 + 0.82 * (dy.atan2(dx) - std::f32::consts::FRAC_PI_4).sin().abs())
+            }
+            PenKind::Marker => self.width * 1.6,
+        }
+    }
+}
+
 /// How a pen lays down ink (older notes were drawn with the fountain pen).
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 pub enum PenKind {

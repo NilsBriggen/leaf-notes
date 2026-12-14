@@ -431,3 +431,37 @@ fn migrates_legacy_v1_notes_json_to_v2_per_page_sync() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+#[test]
+fn a_cancelled_sync_changes_nothing_and_a_later_one_still_works() {
+    use crate::jobs::CancelToken;
+    let shared = tmp("cancel-shared");
+    let a = tmp("cancel-a");
+    let cfg = SyncSettings {
+        via: Via::Folder,
+        folder: shared.display().to_string(),
+        ..Default::default()
+    };
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let r = run_cancellable(&cfg, &a, &sample(), None, false, &cancel);
+    assert!(
+        matches!(&r, Err(e) if is_cancelled(e)),
+        "a cancelled sync reports the cancel marker"
+    );
+    assert!(
+        !shared.join("LeafNotes/library.json").exists(),
+        "nothing was committed to the shared folder"
+    );
+    assert!(
+        !a.join(crate::sync::BASE_FILE).exists(),
+        "no base state was written"
+    );
+    // the same settings sync normally afterwards
+    assert!(matches!(
+        run(&cfg, &a, &sample(), None, false),
+        Ok(Outcome::Synced { .. })
+    ));
+    assert!(shared.join("LeafNotes/library.json").exists());
+    assert!(!is_cancelled("Another device kept syncing"));
+}

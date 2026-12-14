@@ -458,8 +458,10 @@ impl NotesApp {
             });
             let store_snap = self.sealed().unwrap_or_else(|| self.store.clone());
             let dir = data_dir();
-            std::thread::spawn(move || {
-                storage::gc_local_files(&store_snap, &dir, rec_file.as_deref(), 60);
+            bg(jobs::Lane::Compute, jobs::Priority::Low, move |cancel| {
+                if !cancel.is_cancelled() {
+                    storage::gc_local_files(&store_snap, &dir, rec_file.as_deref(), 60);
+                }
             });
         }
         self.st.dirty = true;

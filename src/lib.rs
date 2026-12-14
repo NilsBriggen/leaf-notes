@@ -43,8 +43,10 @@ pub(crate) mod state;
 
 // The headless core lives in `leafnotes-core`; these re-exports keep every `crate::model::…` path working.
 pub(crate) use leafnotes_core::i18n::tr;
-pub use leafnotes_core::{i18n, model, storage, sync, tf, vault};
+pub use leafnotes_core::{i18n, jobs, lru, model, storage, sync, tf, tiles, vault};
+mod bg;
 mod touch;
+pub(crate) use bg::{bg, bg_handle, bg_with};
 use state::*;
 pub(crate) use touch::{TapExt, TOUCH_MIN};
 

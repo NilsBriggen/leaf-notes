@@ -26,7 +26,7 @@ mod url;
 pub use merge::dedupe;
 pub use merge::merge;
 pub use oauth::{google_finish, google_ready, google_revoke, google_start, SignIn};
-pub use run::{run, same, Outcome, PendingBase};
+pub use run::{is_cancelled, run, run_cancellable, same, Outcome, PendingBase, CANCELLED};
 pub use settings::{First, SyncSettings, Via};
 pub use url::{is_loopback_host, is_private_lan_host, is_unencrypted_lan_url, validate_http_url};
 

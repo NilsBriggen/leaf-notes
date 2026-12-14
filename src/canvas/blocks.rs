@@ -1402,14 +1402,14 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
             let est = Vec2::new(w, st.canvas.heights.get(&b.id).copied().unwrap_or(w * 1.3));
             let near = ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, est).expand(600.0));
             let frame = ui.input(|i| i.time);
-            let cached = match st.cache.textures.get_mut(file) {
-                Some((t, _, used)) => {
-                    if near {
-                        *used = frame;
-                    }
-                    Some(t.clone())
-                }
-                None => None,
+            // only a picture near the screen counts as recently used
+            let cached = if near {
+                st.cache.textures.get_mut(file).map(|e| {
+                    e.used = frame;
+                    e.tex.clone()
+                })
+            } else {
+                st.cache.textures.peek(file).map(|e| e.tex.clone())
             };
             let tex = match cached {
                 Some(t) => t,
@@ -1442,9 +1442,14 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                     let t = loaded.as_ref().map(|(t, _)| t.clone());
                     let bytes = loaded.as_ref().map_or(0, |(_, b)| *b);
                     if t.is_some() || files_path(file).exists() {
-                        st.cache
-                            .textures
-                            .insert(file.clone(), (t.clone(), bytes, frame));
+                        st.cache.textures.insert_unbounded(
+                            file.clone(),
+                            crate::state::TexEntry {
+                                tex: t.clone(),
+                                bytes,
+                                used: frame,
+                            },
+                        );
                     }
                     t
                 }
@@ -1460,7 +1465,8 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                                 ui.visuals().weak_text_color(),
                             );
                         } else {
-                            st.cache.request_image(file.clone(), files_path(file));
+                            st.cache
+                                .request_image(file.clone(), files_path(file), frame);
                             ui.painter()
                                 .rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
                             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(

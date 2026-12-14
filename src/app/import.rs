@@ -224,7 +224,7 @@ impl NotesApp {
         const MAX_PAGES: usize = 60;
         let pid = self.page().id;
         let (tx, rx) = channel();
-        std::thread::spawn(move || {
+        bg(jobs::Lane::Compute, jobs::Priority::Normal, move |_| {
             let r = print_pdf(&pdf, MAX_PAGES);
             let _ = tx.send(r);
         });

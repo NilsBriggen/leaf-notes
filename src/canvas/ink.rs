@@ -293,19 +293,7 @@ pub(crate) fn smooth_passes(points: &mut [[f32; 3]], stabilizer: f32) {
 
 /// Line width for this pen at pressure `p`, moving in direction (dx, dy).
 pub(crate) fn seg_width(s: &Stroke, p: f32, dx: f32, dy: f32) -> f32 {
-    let p = p.clamp(0.0, 1.0);
-    if s.highlighter {
-        return s.width;
-    }
-    match s.pen {
-        PenKind::Fountain => s.width * (0.35 + 0.65 * p),
-        PenKind::Ballpoint => s.width * (0.8 + 0.2 * p),
-        PenKind::Pencil => s.width * (0.55 + 0.45 * p),
-        PenKind::Calligraphy => {
-            s.width * 1.8 * (0.18 + 0.82 * (dy.atan2(dx) - std::f32::consts::FRAC_PI_4).sin().abs())
-        }
-        PenKind::Marker => s.width * 1.6,
-    }
+    s.width_at(p, dx, dy)
 }
 
 pub(crate) fn point_in_poly(p: Pos2, poly: &[Pos2]) -> bool {

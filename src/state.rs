@@ -616,8 +616,8 @@ impl Default for AudioState {
 /// Sync settings, active sync channel, and Google OAuth sign-in state.
 pub(crate) struct SyncState {
     pub settings: sync::SyncSettings,
-    /// Running sync: the notes as they were sent, and where its result arrives.
-    pub rx: Option<(Store, Receiver<Result<sync::Outcome, String>>)>,
+    /// Running sync: the notes as they were sent, and the job that will hold its result.
+    pub rx: Option<(Store, jobs::JobHandle<Result<sync::Outcome, String>>)>,
     /// When the last sync started (or may next retry), wall-clock seconds.
     pub at: f64,
     pub ok: u64,
@@ -698,47 +698,77 @@ impl Drop for LockState {
     }
 }
 
-/// Background image / PDF-page decoder thread so opening image-heavy pages never stalls the UI.
+/// Decodes pictures and PDF printout pages on the job runner so opening image-heavy pages never
+/// stalls the UI. A decode whose picture has scrolled away is cancelled instead of finishing for
+/// nobody, and a picture on screen is decoded before one that was only near it.
 pub(crate) struct ImageLoader {
-    req_tx: std::sync::mpsc::Sender<(String, PathBuf)>,
-    res_rx: Receiver<(String, Option<egui::ColorImage>)>,
-    pub in_flight: std::collections::HashSet<String>,
+    pending: HashMap<String, PendingImage>,
+}
+
+/// One decode in flight and when the page last asked for it.
+struct PendingImage {
+    job: jobs::JobHandle<Option<egui::ColorImage>>,
+    asked: f64,
+}
+
+/// How long a request may go unrepeated before its decode is cancelled (the page asks every frame
+/// while the picture is near the screen).
+const IMAGE_REQUEST_TTL: f64 = 1.0;
+
+/// Decode a picture file to an `egui` image of at most 4096 px on its long side.
+fn decode_image(path: &std::path::Path, cancel: &jobs::CancelToken) -> Option<egui::ColorImage> {
+    if cancel.is_cancelled() {
+        return None;
+    }
+    let mut img = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    if cancel.is_cancelled() {
+        return None;
+    }
+    if img.width().max(img.height()) > 4096 {
+        img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
+    }
+    let img = img.to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
+    ))
 }
 
 impl ImageLoader {
-    fn start() -> Self {
-        let (req_tx, req_rx) = std::sync::mpsc::channel::<(String, PathBuf)>();
-        let (res_tx, res_rx) = std::sync::mpsc::channel::<(String, Option<egui::ColorImage>)>();
-        std::thread::spawn(move || {
-            while let Ok((file, path)) = req_rx.recv() {
-                let ci = (|| -> Option<egui::ColorImage> {
-                    let mut img = image::ImageReader::open(&path)
-                        .ok()?
-                        .with_guessed_format()
-                        .ok()?
-                        .decode()
-                        .ok()?;
-                    if img.width().max(img.height()) > 4096 {
-                        img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
-                    }
-                    let img = img.to_rgba8();
-                    Some(egui::ColorImage::from_rgba_unmultiplied(
-                        [img.width() as usize, img.height() as usize],
-                        img.as_raw(),
-                    ))
-                })();
-                if res_tx.send((file, ci)).is_err() {
-                    break;
-                }
-            }
-        });
+    fn new() -> Self {
         Self {
-            req_tx,
-            res_rx,
-            in_flight: std::collections::HashSet::new(),
+            pending: HashMap::new(),
         }
     }
 }
+
+/// A decoded picture in the texture cache. `tex` is `None` for a file that can't be decoded
+/// (remembered so it isn't tried again every frame).
+pub(crate) struct TexEntry {
+    pub tex: Option<TextureHandle>,
+    /// RGBA bytes the texture holds.
+    pub bytes: usize,
+    /// Last time the picture was near the screen.
+    pub used: f64,
+}
+
+impl lru::Weighted for TexEntry {
+    fn weight(&self) -> usize {
+        self.bytes
+    }
+}
+
+/// Memory the decoded pictures may hold (64 MiB on a phone, 128 MiB on a desktop).
+pub(crate) const VRAM_BUDGET: usize = if cfg!(target_os = "android") {
+    64 * 1024 * 1024
+} else {
+    128 * 1024 * 1024
+};
 
 /// Derived caches (backlinks, search hits, switcher hits, textures).
 pub(crate) struct CacheState {
@@ -751,9 +781,9 @@ pub(crate) struct CacheState {
     pub derived_dirty: bool,
     pub search_cache: Option<(String, u8, f64, Vec<chrome::SearchHit>)>,
     pub switch_cache: Option<(String, Vec<chrome::SwitchHit>)>,
-    /// Decoded pictures: `(texture_handle, rgba_bytes, last_used_time)`.
-    pub textures: HashMap<String, (Option<TextureHandle>, usize, f64)>,
-    /// Background image decoder thread (lazily spawned on first image request).
+    /// Decoded pictures, least recently used first out, capped at [`VRAM_BUDGET`] bytes.
+    pub textures: lru::LruCache<String, TexEntry>,
+    /// Picture decodes in flight (lazily created on the first request).
     pub image_loader: Option<ImageLoader>,
     pub conflict_pair: Option<(u64, u64)>,
 }
@@ -770,7 +800,7 @@ impl Default for CacheState {
             derived_dirty: true,
             search_cache: None,
             switch_cache: None,
-            textures: HashMap::new(),
+            textures: lru::LruCache::new(VRAM_BUDGET),
             image_loader: None,
             conflict_pair: None,
         }
@@ -778,63 +808,87 @@ impl Default for CacheState {
 }
 
 impl CacheState {
-    pub(crate) fn request_image(&mut self, file: String, path: PathBuf) {
-        let loader = self.image_loader.get_or_insert_with(ImageLoader::start);
-        if loader.in_flight.insert(file.clone()) {
-            let _ = loader.req_tx.send((file, path));
+    /// Ask for a picture to be decoded. Call it every frame the picture is near the screen: that
+    /// keeps the request alive, and a request that isn't repeated is cancelled by `poll_images`.
+    pub(crate) fn request_image(&mut self, file: String, path: PathBuf, now: f64) {
+        let loader = self.image_loader.get_or_insert_with(ImageLoader::new);
+        if let Some(p) = loader.pending.get_mut(&file) {
+            p.asked = now;
+            return;
+        }
+        let job = bg_handle(jobs::Lane::Compute, jobs::Priority::High, move |cancel| {
+            decode_image(&path, cancel)
+        });
+        if let Some(job) = job {
+            loader
+                .pending
+                .insert(file, PendingImage { job, asked: now });
         }
     }
 
     pub(crate) fn poll_images(&mut self, ctx: &egui::Context, now: f64) {
         let mut uploaded = false;
         if let Some(loader) = &mut self.image_loader {
-            while let Ok((file, ci)) = loader.res_rx.try_recv() {
-                loader.in_flight.remove(&file);
+            let mut done: Vec<(String, Option<egui::ColorImage>)> = vec![];
+            let mut cancel: Vec<String> = vec![];
+            for (file, p) in &loader.pending {
+                match p.job.poll() {
+                    jobs::JobPoll::Pending if now - p.asked > IMAGE_REQUEST_TTL => {
+                        cancel.push(file.clone());
+                    }
+                    jobs::JobPoll::Pending => {}
+                    jobs::JobPoll::Done(ci) => done.push((file.clone(), ci)),
+                    // cancelled, refused or crashed: nothing to show, and no later request is blocked
+                    jobs::JobPoll::Failed(_) => done.push((file.clone(), None)),
+                }
+            }
+            for file in cancel {
+                if let Some(p) = loader.pending.remove(&file) {
+                    p.job.cancel();
+                }
+            }
+            for (file, ci) in done {
+                loader.pending.remove(&file);
                 match ci {
                     Some(ci) => {
                         let bytes = ci.size[0].saturating_mul(ci.size[1]).saturating_mul(4);
                         let tex = ctx.load_texture(file.clone(), ci, egui::TextureOptions::LINEAR);
-                        self.textures.insert(file, (Some(tex), bytes, now));
+                        self.textures.insert_unbounded(
+                            file,
+                            TexEntry {
+                                tex: Some(tex),
+                                bytes,
+                                used: now,
+                            },
+                        );
                     }
                     None => {
                         if files_path(&file).exists() {
-                            self.textures.insert(file, (None, 0, now));
+                            self.textures.insert_unbounded(
+                                file,
+                                TexEntry {
+                                    tex: None,
+                                    bytes: 0,
+                                    used: now,
+                                },
+                            );
                         }
                     }
                 }
                 uploaded = true;
             }
-            if !loader.in_flight.is_empty() {
+            if !loader.pending.is_empty() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(40));
             }
         }
         if uploaded {
             ctx.request_repaint();
         }
-        // Bounded VRAM LRU cache: evict entries idle > 300s, and cap total RGBA bytes (64 MiB mobile, 128 MiB desktop).
-        self.textures.retain(|_, (_, _, used)| now - *used < 300.0);
-        const VRAM_BUDGET: usize = if cfg!(target_os = "android") {
-            64 * 1024 * 1024
-        } else {
-            128 * 1024 * 1024
-        };
-        let mut total: usize = self.textures.values().map(|(_, b, _)| *b).sum();
-        if total > VRAM_BUDGET {
-            let mut order: Vec<(String, f64, usize)> = self
-                .textures
-                .iter()
-                .filter(|(_, (_, b, used))| *b > 0 && now - *used >= 1.0)
-                .map(|(k, (_, b, used))| (k.clone(), *used, *b))
-                .collect();
-            order.sort_by(|a, b| a.1.total_cmp(&b.1));
-            for (k, _, b) in order {
-                if total <= VRAM_BUDGET {
-                    break;
-                }
-                self.textures.remove(&k);
-                total = total.saturating_sub(b);
-            }
-        }
+        // Bounded cache: forget pictures idle for 5 minutes, then evict the least recently used
+        // beyond the byte budget, sparing anything that was near the screen in the last second.
+        self.textures.retain(|_, e| now - e.used < 300.0);
+        self.textures
+            .trim_where(|_, e| e.bytes > 0 && now - e.used >= 1.0);
     }
 }
 
@@ -935,5 +989,96 @@ impl St {
         }
         self.p.pen = self.p.pen.min(self.p.pens.len() - 1);
         &mut self.p.pens[self.p.pen]
+    }
+}
+
+#[cfg(test)]
+mod image_cache_tests {
+    use super::*;
+
+    fn entry(bytes: usize, used: f64) -> TexEntry {
+        TexEntry {
+            tex: None,
+            bytes,
+            used,
+        }
+    }
+
+    #[test]
+    fn the_picture_cache_keeps_to_its_byte_budget_and_spares_pictures_in_use() {
+        let ctx = egui::Context::default();
+        let mut c = CacheState::default();
+        let third = VRAM_BUDGET / 3 + 1;
+        // four pictures, each a third of the budget: the budget holds two
+        for (i, name) in ["a", "b", "c", "d"].into_iter().enumerate() {
+            c.textures
+                .insert_unbounded(name.into(), entry(third, 100.0 + i as f64));
+        }
+        // "d" was near the screen half a second ago: it stays, and so does the newest of the rest
+        c.poll_images(&ctx, 100.0 + 3.0 + 0.5);
+        assert!(c.textures.bytes() <= VRAM_BUDGET, "{}", c.textures.bytes());
+        assert!(c.textures.contains(&"d".to_string()), "in use: spared");
+        assert!(!c.textures.contains(&"a".to_string()), "oldest goes first");
+        assert_eq!(c.textures.len(), 2);
+    }
+
+    #[test]
+    fn pictures_idle_for_five_minutes_are_forgotten() {
+        let ctx = egui::Context::default();
+        let mut c = CacheState::default();
+        c.textures.insert_unbounded("old".into(), entry(10, 0.0));
+        c.textures.insert_unbounded("new".into(), entry(10, 290.0));
+        c.poll_images(&ctx, 301.0);
+        assert!(!c.textures.contains(&"old".to_string()));
+        assert!(c.textures.contains(&"new".to_string()));
+    }
+
+    #[test]
+    fn a_picture_is_decoded_on_the_runner_and_ends_up_in_the_cache() {
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("leafnotes-img-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("p.png");
+        image::RgbaImage::from_pixel(8, 4, image::Rgba([1, 2, 3, 255]))
+            .save(&path)
+            .expect("png");
+        let mut c = CacheState::default();
+        let mut now = 0.0;
+        for _ in 0..500 {
+            c.request_image("p.png".into(), path.clone(), now);
+            c.poll_images(&ctx, now);
+            if c.textures.contains(&"p.png".to_string()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            now += 0.01;
+        }
+        let e = c.textures.peek(&"p.png".to_string()).expect("decoded");
+        assert!(e.tex.is_some());
+        assert_eq!(e.bytes, 8 * 4 * 4);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_request_nobody_repeats_is_dropped() {
+        let ctx = egui::Context::default();
+        let mut c = CacheState::default();
+        // asked once and never again (the picture scrolled away): whatever the decode did, nothing stays pending
+        c.request_image(
+            "gone.png".into(),
+            PathBuf::from("/nonexistent/gone.png"),
+            0.0,
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        c.poll_images(&ctx, 5.0);
+        let loader = c.image_loader.as_ref().expect("loader");
+        assert!(
+            loader.pending.is_empty(),
+            "finished or cancelled, never stuck"
+        );
+        assert!(
+            c.textures.is_empty(),
+            "a file that doesn't exist is not remembered"
+        );
     }
 }

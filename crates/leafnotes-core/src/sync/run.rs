@@ -4,6 +4,7 @@ use super::remote::{connect, hash, Got, Put, Remote};
 use super::settings::{First, SyncSettings};
 use super::{BASE_FILE, FORMAT};
 use crate::error::SyncError;
+use crate::jobs::CancelToken;
 use crate::model::*;
 use crate::storage::{self, write_atomic};
 use crate::tf;
@@ -210,6 +211,23 @@ fn hydrate_v2(
     })
 }
 
+/// What a sync that was stopped on purpose reports as its error. The UI checks for it with
+/// [`is_cancelled`] and shows nothing, so it is not translated.
+pub const CANCELLED: &str = "sync cancelled";
+
+/// True if `err` is the error of a cancelled sync (see [`run_cancellable`]).
+pub fn is_cancelled(err: &str) -> bool {
+    err == CANCELLED
+}
+
+fn stop_if_cancelled(cancel: &CancelToken) -> Result<(), String> {
+    if cancel.is_cancelled() {
+        Err(CANCELLED.into())
+    } else {
+        Ok(())
+    }
+}
+
 /// One sync round. `home` is this device's data folder. `quick` uses short timeouts (when closing the app).
 pub fn run(
     s: &SyncSettings,
@@ -217,6 +235,21 @@ pub fn run(
     local: &Store,
     first: Option<First>,
     quick: bool,
+) -> Result<Outcome, String> {
+    run_cancellable(s, home, local, first, quick, &CancelToken::new())
+}
+
+/// [`run`] that stops when `cancel` turns. It looks before each round, each file and each page it
+/// would send, and never after the shared copy was committed, so a cancel leaves the shared notes
+/// and this device's saved state exactly as they were (files and pages already uploaded are
+/// harmless: nothing refers to them until the manifest is written). Returns [`CANCELLED`] as the error.
+pub fn run_cancellable(
+    s: &SyncSettings,
+    home: &Path,
+    local: &Store,
+    first: Option<First>,
+    quick: bool,
+    cancel: &CancelToken,
 ) -> Result<Outcome, String> {
     let remote = connect(s, quick)?;
     // closing the app: the files get about 10 s in all, the rest go next time
@@ -234,6 +267,7 @@ pub fn run(
 
     // Several tries: if another device writes in between, fetch its version and merge again.
     for _ in 0..4 {
+        stop_if_cancelled(cancel)?;
         let known = base
             .as_ref()
             .map(|b| b.tag.as_str())
@@ -311,6 +345,7 @@ pub fn run(
 
         // Upload referenced attachments first so other devices never see pages pointing to missing files.
         for f in list_files(&files) {
+            stop_if_cancelled(cancel)?;
             if !referenced.contains(&f) {
                 continue;
             }
@@ -345,6 +380,7 @@ pub fn run(
 
         // Download missing attachments (skip during quick exit sync).
         for f in have.iter().filter(|_| !quick) {
+            stop_if_cancelled(cancel)?;
             if !safe_name(f) || files.join(f).exists() || failed.iter().any(|(n, _)| n == f) {
                 continue;
             }
@@ -397,6 +433,7 @@ pub fn run(
                 .unwrap_or_default()
         } else {
             for (&id, (h, bytes)) in &merged_pages {
+                stop_if_cancelled(cancel)?;
                 let already_remote = remote_hashes.and_then(|m| m.get(&id)) == Some(h);
                 let already_sent = sent_pages.get(&id) == Some(h);
                 if already_remote || already_sent {

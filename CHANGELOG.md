@@ -4,6 +4,14 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**Background work no longer starts a thread per task**
+- Everything that runs in the background (decoding pictures, reading handwriting, printing and exporting, syncing, the AI, transcripts, update checks, locking and unlocking) now goes through one **job runner** with a fixed number of workers, a bounded queue, priorities (a picture on screen beats the search index) and cancellation. Work that waits on the network has its own workers, so a slow sync or AI answer never holds up a picture that is waiting to be decoded.
+- Closing the app while a sync is still running now **cancels** it after the usual few seconds instead of leaving it running behind the closing window. A cancelled sync stops before its next file or page and changes nothing: the shared notes and this device's saved state stay as they were, and the notes sync next time.
+- A picture that scrolls away before it is decoded is no longer decoded for nobody: its job is cancelled. Pictures on screen are decoded first.
+- The decoded pictures are kept in a **memory-capped LRU cache** (64 MiB on a phone, 128 MiB on a computer): the least recently used go first, and a picture that was near the screen in the last second is never dropped.
+- New tile engine in the core crate (not shown on screen yet): a byte-capped cache of 256 px tiles, a renderer for tiles of a PDF page (`hayro`) and a rasteriser for the pen strokes of a page. Panning and zooming will ask it for the tiles in view and render only the missing ones.
+- A test fails the build if a raw `thread::spawn` is added outside the job runner.
+
 **Locked sections record how their key was made**
 - A locked section now stores its key-derivation settings next to the encrypted pages (`kdf`: version, Argon2id memory, passes and lanes), so the cost can be raised in a later release without locking anyone out. New locks use the same settings as before (19 MiB, 2 passes, 1 lane), so apps from before this release still open them.
 - Locked sections from earlier versions open as they always did. When you unlock one, it is saved again with the new header; one made with the oldest scheme (PBKDF2) moves to Argon2id as before. Settings in a synced file that ask for absurd amounts of memory or time are refused with a message instead of being run.

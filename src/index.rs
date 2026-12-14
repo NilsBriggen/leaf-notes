@@ -156,18 +156,22 @@ impl Index {
             self.pending.remove(&p.id);
             let (strokes, pdfs, files) = (p.strokes.clone(), pdfs(p), files.clone());
             let (tx, rx) = channel();
-            std::thread::spawn(move || {
-                let text = std::panic::catch_unwind(|| {
-                    let mut out = crate::hw::recognize_text(&strokes);
-                    for f in pdfs.iter().filter(|f| safe_name(f)) {
-                        out.push('\n');
-                        out.push_str(&pdf_text(&files.join(f)));
-                    }
-                    out
-                })
-                .unwrap_or_default();
-                let _ = tx.send(text);
-            });
+            crate::bg(
+                crate::jobs::Lane::Compute,
+                crate::jobs::Priority::Low,
+                move |_| {
+                    let text = std::panic::catch_unwind(|| {
+                        let mut out = crate::hw::recognize_text(&strokes);
+                        for f in pdfs.iter().filter(|f| safe_name(f)) {
+                            out.push('\n');
+                            out.push_str(&pdf_text(&files.join(f)));
+                        }
+                        out
+                    })
+                    .unwrap_or_default();
+                    let _ = tx.send(text);
+                },
+            );
             self.job = Some((p.id, h, rx));
             self.cursor = (self.cursor + k + 1) % pages.len();
             break;

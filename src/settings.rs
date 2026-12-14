@@ -397,7 +397,7 @@ impl NotesApp {
                                     Ok((url, sign_in, paste)) => {
                                         ctx.open_url(egui::OpenUrl::new_tab(&url));
                                         let (tx, rx) = std::sync::mpsc::channel();
-                                        std::thread::spawn(move || { let _ = tx.send(sync::google_finish(sign_in)); });
+                                        crate::bg(jobs::Lane::Io, jobs::Priority::Normal, move |_| { let _ = tx.send(sync::google_finish(sign_in)); });
                                         self.st.sync_st.google_rx = Some((url, rx, paste));
                                         self.st.sync_st.google_paste.clear();
                                         self.st.sync_st.err.clear();
@@ -409,7 +409,7 @@ impl NotesApp {
                             if g_out {
                                 let t = std::mem::take(&mut self.st.sync_st.settings.google_token);
                                 self.st.sync_st.settings.google_email.clear();
-                                std::thread::spawn(move || sync::google_revoke(&t));
+                                crate::bg(jobs::Lane::Io, jobs::Priority::Low, move |_| { sync::google_revoke(&t); });
                                 self.st.dirty = true;
                             }
                             if self.st.sync_st.settings.via == sync::Via::Google && !self.st.sync_st.settings.on() && !self.st.sync_st.err.is_empty() {

@@ -23,10 +23,13 @@
 pub mod error;
 pub mod i18n;
 mod i18n_table;
+pub mod jobs;
 pub mod lines;
+pub mod lru;
 pub mod model;
 pub mod storage;
 pub mod sync;
+pub mod tiles;
 pub mod vault;
 
 /// The vault is the crypto layer; this is its descriptive name.

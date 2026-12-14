@@ -21,7 +21,7 @@ impl NotesApp {
         {
             let files = data_dir().join("files");
             let (tx, rx) = channel();
-            std::thread::spawn(move || {
+            bg(jobs::Lane::Compute, jobs::Priority::Normal, move |_| {
                 let r = export::markdown_with_files(&page, &files, &p)
                     .map(|_| tf!("Exported to {p}", p = p.display()))
                     .map_err(|e| tf!("Export failed: {e}", e = e));
@@ -82,7 +82,7 @@ impl NotesApp {
             let files = data_dir().join("files");
             let note_size = self.st.p.note_size;
             let (tx, rx) = channel();
-            std::thread::spawn(move || {
+            bg(jobs::Lane::Compute, jobs::Priority::Normal, move |_| {
                 let r = export::export_printout(&page, &files, &hf, note_size, &out).map(|n| {
                     shared(&out);
                     let lost = export::unprintable(&page);

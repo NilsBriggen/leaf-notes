@@ -681,7 +681,7 @@ impl eframe::App for NotesApp {
                 }
             }
             let (tx, rx) = channel();
-            std::thread::spawn(move || {
+            bg(jobs::Lane::Compute, jobs::Priority::Normal, move |_| {
                 let r = export::write_image_pdf_tiles(&c.title, &c.tiles, &c.path).map(|n| {
                     shared(&c.path);
                     tf!(
@@ -889,7 +889,8 @@ impl eframe::App for NotesApp {
                 }
             }
             TICKER.call_once(|| {
-                std::thread::spawn(move || {
+                // lives as long as the app is in front: a service thread, not a pool job
+                let _ = jobs::spawn_service("wake-ticker", move || {
                     let mut idle = 0u32;
                     while ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
                         let fast = WAKE_FAST.load(std::sync::atomic::Ordering::Relaxed);
@@ -954,11 +955,20 @@ impl eframe::App for NotesApp {
             self.cancel_capture("");
         }
         // If a background sync is already in flight, give it a brief window to finish cleanly so its merge & base aren't lost.
+        // One that is still running after that is cancelled (it stops before its next file or page and commits nothing).
         if self.st.sync_st.rx.is_some() {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
             while self.st.sync_st.rx.is_some() && std::time::Instant::now() < until {
                 self.poll_sync();
                 if self.st.sync_st.rx.is_some() {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+            }
+            if self.st.sync_st.rx.is_some() {
+                self.cancel_sync();
+                let grace = std::time::Instant::now() + std::time::Duration::from_secs(1);
+                while self.st.sync_st.rx.is_some() && std::time::Instant::now() < grace {
+                    self.poll_sync();
                     std::thread::sleep(std::time::Duration::from_millis(40));
                 }
             }
