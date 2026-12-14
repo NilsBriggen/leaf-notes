@@ -1,0 +1,84 @@
+name: Android smoke (nightly)
+
+# Boots an Android emulator, installs a fresh APK, starts Leaf Notes and fails on a startup crash, a native
+# crash or an ANR (tools/android-smoke.sh has the checks). Nightly and by hand only, never on pull requests:
+# an emulator run takes ~15 minutes and occasionally flakes for reasons that aren't the app's.
+on:
+  schedule:
+    - cron: "37 2 * * *" # 02:37 UTC every night
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    # x86_64 runner + KVM: the emulator runs an x86_64 system image at full speed, so the APK under test is
+    # built for x86_64-linux-android. Same code, manifest and Java part as the arm64 release APK (build.yml);
+    # only the compile target differs. Emulating arm64 on x86 is too slow and too flaky to be a useful signal.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest Android the app supports (min_sdk_version) and the one it targets (target_sdk_version)
+        api-level: [26, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup target add x86_64-linux-android && rustc --version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-smoke-x86_64
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK pieces (same versions as the release build)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - run: cargo install cargo-apk --version 0.10.0 --locked
+      - name: Throwaway signing key
+        # this APK is only installed on the emulator and thrown away: never the release key here
+        run: |
+          KS="$RUNNER_TEMP/smoke.keystore"
+          PW="$(openssl rand -hex 24)"
+          echo "::add-mask::$PW"
+          keytool -genkeypair -keystore "$KS" -storetype PKCS12 -storepass "$PW" -keypass "$PW" -alias smoke \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Leaf Notes smoke test"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$KS" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+      - name: Build the APK (x86_64)
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.1.12297006"
+          cargo fetch --locked
+          cargo apk build --release --lib --target x86_64-linux-android
+          sh tools/android-java.sh target/release/apk/LeafNotes.apk
+          cp target/release/apk/LeafNotes.apk LeafNotes-smoke-x86_64.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Boot the emulator and run the smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          # one line: the action runs each line of `script` as its own shell
+          script: sh tools/android-smoke.sh LeafNotes-smoke-x86_64.apk target/android-smoke
+      - name: Logcat, screenshot and verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-api${{ matrix.api-level }}
+          path: target/android-smoke/
+          if-no-files-found: warn
+          retention-days: 14

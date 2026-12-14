@@ -445,7 +445,7 @@ impl NotesApp {
         if test { self.test_ai(); }
         if let Some(f) = restore { self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None }); }
         if let Some(path) = backup_to {
-            let r = serde_json::to_vec_pretty(&self.sealed().unwrap_or_else(|| self.store.clone())).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()));
+            let r = self.write_backup(&path);
             if r.is_ok() { crate::shared(&path); }
             self.st.say(match r { Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)), Err(e) => tf!("⚠ Backup failed: {e}", e = e) });
         }

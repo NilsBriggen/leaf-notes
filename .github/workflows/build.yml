@@ -31,6 +31,19 @@ jobs:
           cargo audit --json > audit.json || true
           python3 tools/audit-gate.py audit.json
 
+  deny:
+    # cargo deny (deny.toml): advisories, licences, duplicate/wildcard bans and crate sources, on every push and
+    # pull request; a release needs this job too. Any error fails the run; deny.toml lists every accepted exception.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.22.3 --locked
+      - name: cargo deny
+        run: cargo deny --locked check
+
   appimage:
     # older Ubuntu = older glibc, so the AppImage runs on more Linux distributions
     runs-on: ubuntu-22.04
@@ -179,7 +192,7 @@ jobs:
   release:
     # tag a version (git tag v0.1.0 && git push --tags) to publish the three files as a release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [audit, appimage, msi, apk]
+    needs: [audit, deny, appimage, msi, apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write

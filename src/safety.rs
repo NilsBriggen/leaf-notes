@@ -156,29 +156,55 @@ impl NotesApp {
             Some(2) => {
                 let backup = parsed.take()?;
                 let keep = data_dir().join(format!("before-restore-{}.json", now_secs()));
-                let now = self.sealed().unwrap_or_else(|| self.store.clone());
-                match serde_json::to_vec(&now).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&keep, &b).map_err(|e| e.to_string())) {
-                    Err(e) => self.st.say(tf!("⚠ Couldn't save the current notes first ({e}), so nothing was replaced.", e = e)),
-                    Ok(()) => {
-                        self.store = backup;
-                        self.st.locks.keys.clear();
-                        self.st.undo.clear();
-                        self.st.redo.clear();
-                        crate::sync::dedupe(&mut self.store);
-                        crate::model::rekey_study(&mut self.store);
-                        if self.store.notebooks.is_empty() { self.store = sample(); }
-                        self.clamp();
-                        self.st.full_save = true;
-                        self.st.dirty = true;
-                        self.st.cache.derived_dirty = true;
-                        self.st.say(tf!("Restored the backup. The notes from before are in {path}", path = keep.display()));
-                    }
+                match self.replace_with_backup(backup, &keep) {
+                    Err(e) => self.st.say(tf!(
+                        "⚠ Couldn't save the current notes first ({e}), so nothing was replaced.",
+                        e = e
+                    )),
+                    Ok(()) => self.st.say(tf!(
+                        "Restored the backup. The notes from before are in {path}",
+                        path = keep.display()
+                    )),
                 }
                 None
             }
             Some(_) => None,
             None => Some((path, parsed)),
         }
+    }
+
+    /// Settings ▸ Save a backup: every notebook as one JSON file. Opened locked sections are sealed again
+    /// first, so a backup never holds them in plain text. Attachments are not in it (they stay in `files/`).
+    pub(crate) fn write_backup(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let notes = self.sealed().unwrap_or_else(|| self.store.clone());
+        let bytes = serde_json::to_vec_pretty(&notes).map_err(|e| e.to_string())?;
+        crate::storage::write_atomic(path, &bytes).map_err(|e| e.to_string())
+    }
+
+    /// "Replace everything with the backup": the current notes (sealed) go to `keep` first; if that
+    /// fails nothing is replaced. Keys of opened sections are forgotten, so restored locks start closed.
+    pub(crate) fn replace_with_backup(
+        &mut self,
+        backup: Store,
+        keep: &std::path::Path,
+    ) -> Result<(), String> {
+        let now = self.sealed().unwrap_or_else(|| self.store.clone());
+        let bytes = serde_json::to_vec(&now).map_err(|e| e.to_string())?;
+        crate::storage::write_atomic(keep, &bytes).map_err(|e| e.to_string())?;
+        self.store = backup;
+        self.st.locks.keys.clear();
+        self.st.undo.clear();
+        self.st.redo.clear();
+        crate::sync::dedupe(&mut self.store);
+        crate::model::rekey_study(&mut self.store);
+        if self.store.notebooks.is_empty() {
+            self.store = sample();
+        }
+        self.clamp();
+        self.st.full_save = true;
+        self.st.dirty = true;
+        self.st.cache.derived_dirty = true;
+        Ok(())
     }
 
     /// Add the notebooks of a backup file as extra notebooks; nothing that's there now is replaced.

@@ -19,6 +19,8 @@ mod updates;
 #[cfg(target_os = "android")]
 mod droid;
 mod safety;
+#[cfg(test)]
+mod backup_tests;
 pub mod headless;
 pub mod i18n;
 mod i18n_table;
