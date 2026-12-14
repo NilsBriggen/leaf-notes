@@ -321,7 +321,7 @@ fn conflict_copy(v: &Value) -> Value {
 }
 
 /// Give every notebook, section, page, and duplicated page's inner items their own unique ID.
-pub(crate) fn dedupe(s: &mut Store) {
+pub fn dedupe(s: &mut Store) {
     let mut seen = HashSet::new();
     for n in &mut s.notebooks {
         if !seen.insert(n.id) {

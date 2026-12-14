@@ -238,7 +238,7 @@ mod tests {
         assert!(ix.map.contains_key(&inked), "the page with ink was read");
         // locking a section drops its pages from the index
         let sec = &mut store.notebooks[0].sections[0];
-        sec.lock = Some(Lock { v: 0, salt: String::new(), nonce: String::new(), data: String::new() });
+        sec.lock = Some(Lock { v: 0, salt: String::new(), nonce: String::new(), data: String::new(), kdf: None });
         for i in 0..20 { ix.tick(&store, files.clone(), false, 300.0 + i as f64); }
         assert!(!ix.map.contains_key(&inked));
     }

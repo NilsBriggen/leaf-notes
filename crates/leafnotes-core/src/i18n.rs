@@ -11,6 +11,13 @@ pub const LANGUAGES: [(&str, &str); 4] = [("", "Same as system"), ("en", "Englis
 /// 0 English, 1 German, 2 French.
 static LANG: AtomicU8 = AtomicU8::new(0);
 
+/// Where the system language comes from when the platform can't be asked from plain Rust
+/// (Android: through the JNI bridge, which lives in the app crate).
+static SYSTEM_LANGUAGE: OnceLock<fn() -> Option<String>> = OnceLock::new();
+
+/// Register the platform's way to name the system language (Android). Only the first call counts.
+pub fn set_system_language_source(source: fn() -> Option<String>) { let _ = SYSTEM_LANGUAGE.set(source); }
+
 /// Use the language from the settings ("" = the system's).
 pub fn set(code: &str) {
     let code = if code.is_empty() { system() } else { code.to_string() };
@@ -19,8 +26,7 @@ pub fn set(code: &str) {
 
 /// The system's language code ("de", "fr", …), or "en".
 fn system() -> String {
-    #[cfg(target_os = "android")]
-    return crate::droid::language().unwrap_or_default();
+    if let Some(source) = SYSTEM_LANGUAGE.get() { return source().unwrap_or_default(); }
     #[cfg(windows)]
     {
         let mut buf = [0u16; 85];
@@ -75,11 +81,12 @@ macro_rules! tf {
     ($t:literal $(, $k:ident = $v:expr)* $(,)?) => { $crate::i18n::fill($crate::i18n::tr($t), &[$((stringify!($k), &$v as &dyn std::fmt::Display)),*]) };
 }
 
+/// Tests that switch the (global) interface language take turns (also the app crate's tests).
+pub static LANG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    /// Tests that switch the (global) interface language take turns.
-    pub(crate) static LANG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn translates_and_fills() {
@@ -101,7 +108,8 @@ pub(crate) mod tests {
     #[test]
     fn every_interface_text_is_translated() {
         let keys: std::collections::HashSet<&str> = crate::i18n_table::TABLE.iter().map(|t| t.0).collect();
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        // the core crate and the app crate that sits next to it
+        let dirs = [concat!(env!("CARGO_MANIFEST_DIR"), "/src"), concat!(env!("CARGO_MANIFEST_DIR"), "/../../src")];
         let mut missing = vec![];
         fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -111,7 +119,7 @@ pub(crate) mod tests {
             }
         }
         let mut files = vec![];
-        collect_rs(std::path::Path::new(dir), &mut files);
+        for dir in dirs { collect_rs(std::path::Path::new(dir), &mut files); }
         for path in files {
             let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
             if name.starts_with("i18n") { continue; }

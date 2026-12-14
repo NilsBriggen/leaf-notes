@@ -760,7 +760,7 @@ pub(crate) struct St {
     pub status: String,
     pub status_age: f32,
     /// Dedicated background autosave writer thread (present when `persist` is true).
-    pub save_worker: Option<storage::SaveWorker>,
+    pub save_worker: Option<saveworker::SaveWorker>,
     /// Text read from handwriting and PDFs, for search.
     pub index: index::Index,
     /// Compare every page at the next save (after changes elsewhere than the page in front).

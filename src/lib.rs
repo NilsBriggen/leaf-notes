@@ -1,6 +1,5 @@
 pub mod ai;
 pub mod math;
-pub mod model;
 pub mod rich;
 pub mod hw;
 mod export;
@@ -9,11 +8,8 @@ pub(crate) mod canvas;
 mod chrome;
 mod settings;
 mod fields;
-pub mod sync;
 mod app;
-pub mod storage;
 pub mod index;
-pub mod vault;
 mod locks;
 mod pointers;
 mod welcome;
@@ -33,8 +29,6 @@ mod insets;
 mod softkb;
 mod safety;
 pub mod headless;
-pub mod i18n;
-mod i18n_table;
 /// The Android palm guard is plain logic; the desktop test build runs its unit tests from here.
 #[cfg(test)]
 #[allow(dead_code)]
@@ -45,7 +39,11 @@ mod palm_guard;
 #[path = "palm_replay_tests.rs"]
 mod palm_replay_tests;
 pub(crate) mod state;
-pub(crate) use i18n::tr;
+mod saveworker;
+
+// The headless core lives in `leafnotes-core`; these re-exports keep every `crate::model::…` path working.
+pub use leafnotes_core::{i18n, model, storage, sync, tf, vault};
+pub(crate) use leafnotes_core::i18n::tr;
 mod touch;
 pub(crate) use touch::{TapExt, TOUCH_MIN};
 use state::*;
@@ -72,7 +70,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
 #[cfg(target_os = "android")]
-pub static ANDROID_DATA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+pub use leafnotes_core::model::ANDROID_DATA;
 
 const SETTINGS_FILE: &str = "ai-settings.json";
 const PREFS_FILE: &str = "prefs.json";
@@ -503,7 +501,7 @@ impl NotesApp {
             prev_t: 0.0,
             status: String::new(),
             status_age: 0.0,
-            save_worker: (persist && store_ok).then(storage::SaveWorker::start),
+            save_worker: (persist && store_ok).then(saveworker::SaveWorker::start),
             index: index::Index::load(persist && store_ok),
             full_save: true,
             full_at: 0.0,
@@ -566,6 +564,8 @@ fn android_main(app: android_activity::AndroidApp) {
     if let Some(p) = app.internal_data_path() { let _ = ANDROID_DATA.set(p); }
     ANDROID_ACTIVE.store(true, std::sync::atomic::Ordering::Release);
     audio::set_activity(app.activity_as_ptr());
+    // the core crate can't see the JNI bridge: it asks this function for the system language
+    leafnotes_core::i18n::set_system_language_source(droid::language);
     let options = eframe::NativeOptions { android_app: Some(app.clone()), ..Default::default() };
     let _ = eframe::run_native("Leaf Notes", options, Box::new(move |cc| {
         cc.egui_ctx.add_plugin(clip::Bridge::default());

@@ -25,7 +25,7 @@ impl NotesApp {
         let backup_name = (self.st.p.auto_backup && now_secs().saturating_sub(self.st.p.last_backup) > 86_400)
             .then(|| chrome::day_name(now_secs()));
         let store_snap = sealed.unwrap_or_else(|| self.store.clone());
-        let job = storage::SaveJob {
+        let job = saveworker::SaveJob {
             dir: data_dir(),
             store: store_snap,
             front,

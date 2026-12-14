@@ -1,5 +1,7 @@
 //! Password-locked sections (encryption in vault.rs). An opened section's key lives only in
 //! memory for this session; everything written to disk, synced or backed up is the sealed form.
+// A failed lock or unlock must show a message, never abort the app: no panicking calls outside tests.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable))]
 use crate::chrome::danger_color;
 use crate::*;
 use crate::chrome::sheet::Reveal;
@@ -452,21 +454,19 @@ fn unlock_worker(
     lock: &Lock,
     password: &str,
 ) -> Result<(String, vault::Key, Vec<Page>, Option<Lock>), String> {
-    let key = vault::derive_key(password, &lock.salt, lock.v)?;
+    let key = vault::unlock_key(password, lock)?;
     let pages = vault::open(&key, section_id, lock).map_err(|_| tr("Wrong password.").to_string())?;
-    if lock.v == vault::V_PBKDF2 {
-        // Transparently upgrade legacy PBKDF2 v0 sections to Argon2id + AAD v1 on unlock.
-        let new_salt = vault::new_salt()?;
-        let new_key = vault::derive_key(password, &new_salt, vault::V_ARGON2)?;
-        let new_lock = vault::seal(&new_key, section_id, &new_salt, &pages)?;
-        Ok((new_salt, new_key, pages, Some(new_lock)))
-    } else {
-        Ok((lock.salt.clone(), key, pages, None))
-    }
+    // Older locks (PBKDF2, no `kdf` header, weaker Argon2id settings) are brought up to date on unlock.
+    Ok(match vault::upgrade_after_unlock(password, section_id, lock, &key, &pages)? {
+        Some((salt, key, new_lock)) => (salt, key, pages, Some(new_lock)),
+        None => (lock.salt.clone(), key, pages, None),
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn locked_sections_never_leave_memory_in_plain_text() {
         let mut app = crate::safety::tests::app();
@@ -608,5 +608,88 @@ mod tests {
         assert_eq!(app.store.trash.len(), n, "stays in the bin");
         assert!(app.store.notebooks[0].sections[0].sealed() && app.store.notebooks[0].sections[0].pages.len() == 1);
         assert!(!app.new_page(None));
+    }
+
+    /// Only one lock/unlock runs at a time, and the order they finish in leaves the section in a known state:
+    /// closed after locking (no key kept), open after the right password, still closed after a wrong one.
+    #[test]
+    fn lock_operations_run_one_at_a_time_and_finish_in_order() {
+        use crate::state::PendingLockOp;
+        let mut app = crate::safety::tests::app();
+        let ctx = eframe::egui::Context::default();
+        let id = app.store.notebooks[0].sections[0].id;
+        let wait = |app: &mut crate::NotesApp| {
+            let start = std::time::Instant::now();
+            while app.st.locks.pending.is_some() {
+                assert!(start.elapsed().as_secs() < 60, "the background worker never answered");
+                app.poll_locks(&ctx);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        app.start_lock_section(id, "hunter22".into());
+        assert!(matches!(app.st.locks.pending, Some(PendingLockOp::Lock { section, .. }) if section == id));
+        // a second request while the first runs is dropped, not queued behind it
+        app.start_unlock_section(id, "hunter22".into());
+        app.start_lock_section(id, "other".into());
+        assert!(matches!(app.st.locks.pending, Some(PendingLockOp::Lock { section, .. }) if section == id), "still the first lock");
+        wait(&mut app);
+        assert!(app.store.notebooks[0].sections[0].sealed(), "locked");
+        assert!(!app.st.locks.keys.contains_key(&id), "a closed section keeps no key");
+        // the dropped requests did nothing: "hunter22" is the password, "other" is not
+        app.start_unlock_section(id, "other".into());
+        wait(&mut app);
+        assert!(app.store.notebooks[0].sections[0].sealed() && !app.st.locks.unlock_err.is_empty(), "wrong password: closed, with a message");
+        app.start_unlock_section(id, "hunter22".into());
+        assert!(matches!(app.st.locks.pending, Some(PendingLockOp::Unlock { section, .. }) if section == id));
+        wait(&mut app);
+        assert!(!app.store.notebooks[0].sections[0].sealed() && app.st.locks.keys.contains_key(&id), "open, with its key");
+        assert!(app.st.locks.unlock_err.is_empty());
+    }
+
+    /// Locks from before 0.5.0 open as before, and the unlock brings them up to date (header, or a new
+    /// Argon2id key for a PBKDF2 lock) so they are saved in today's format.
+    #[test]
+    fn unlocking_old_locks_brings_them_up_to_date() {
+        use leafnotes_core::model::KdfParams;
+        let pages = vec![Page::new("Old")];
+        let salt = vault::new_salt().unwrap();
+        let key = vault::key("pw-0.4.1", &salt).unwrap();
+        // a 0.4.1 lock: Argon2id, no header
+        let mut old = vault::seal(&key, 9, &salt, &pages).unwrap();
+        old.kdf = None;
+        let (new_salt, new_key, got, upgraded) = super::unlock_worker(9, &old, "pw-0.4.1").unwrap();
+        assert_eq!((got[0].title.as_str(), new_salt.as_str()), ("Old", salt.as_str()), "same salt, same key");
+        let new_lock = upgraded.expect("gets a header");
+        assert_eq!(new_lock.kdf, Some(KdfParams::CURRENT));
+        assert_eq!(vault::open(&new_key, 9, &new_lock).unwrap()[0].title, "Old");
+        // the saved form opens again, and now needs no further upgrade
+        let (_, _, _, again) = super::unlock_worker(9, &new_lock, "pw-0.4.1").unwrap();
+        assert!(again.is_none());
+        assert!(super::unlock_worker(9, &new_lock, "wrong").is_err());
+        // a lock that asks for settings this app won't run is refused with a message, not a crash
+        let mut hostile = new_lock.clone();
+        hostile.kdf = Some(KdfParams { m_kib: u32::MAX, ..KdfParams::CURRENT });
+        assert!(super::unlock_worker(9, &hostile, "pw-0.4.1").is_err());
+        // a 0.4.1 PBKDF2 lock moves to Argon2id with a header
+        let k0 = vault::derive_key("pw-legacy", &salt, vault::V_PBKDF2).unwrap();
+        let v0 = vault::seal_v0_for_test(&k0, &salt, &pages).unwrap();
+        let (s0, _, _, up0) = super::unlock_worker(9, &v0, "pw-legacy").unwrap();
+        let up0 = up0.expect("PBKDF2 is upgraded");
+        assert_ne!(s0, salt);
+        assert_eq!((up0.v, up0.kdf), (vault::V_ARGON2, Some(KdfParams::CURRENT)));
+    }
+
+    /// End to end in the app: the upgraded lock replaces the old one in the notes that get saved.
+    #[test]
+    fn the_app_saves_the_upgraded_lock_after_unlocking() {
+        let mut app = crate::safety::tests::app();
+        let id = app.store.notebooks[0].sections[0].id;
+        app.lock_section(id, "hunter22").unwrap();
+        assert!(app.store.notebooks[0].sections[0].lock.as_ref().unwrap().kdf.is_some());
+        app.store.notebooks[0].sections[0].lock.as_mut().unwrap().kdf = None; // as 0.4.1 wrote it
+        app.st.dirty = false;
+        app.unlock_section(id, "hunter22").unwrap();
+        assert!(app.store.notebooks[0].sections[0].lock.as_ref().unwrap().kdf.is_some(), "header added on unlock");
+        assert!(app.st.dirty, "…and queued for saving");
     }
 }

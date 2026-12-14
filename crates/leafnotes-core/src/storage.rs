@@ -3,6 +3,7 @@
 //! changed, so big notebooks stay fast, and a damaged file costs one page, not everything.
 //! Before a changed page is overwritten, its previous version goes to `history/` (at most every
 //! 10 minutes per page, the last 40 kept), so older versions can be brought back.
+use crate::error::StorageError;
 use crate::model::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -25,7 +26,7 @@ fn page_path(dir: &Path, id: u64) -> PathBuf { dir.join("pages").join(format!("{
 fn history_path(dir: &Path, id: u64) -> PathBuf { dir.join("history").join(format!("{id}.jsonl")) }
 
 /// Set owner-only permissions (0o600) on Unix for private attachments and reports.
-pub(crate) fn set_private_perms(path: &Path) {
+pub fn set_private_perms(path: &Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -37,12 +38,12 @@ pub(crate) fn set_private_perms(path: &Path) {
 /// Write a file so that a crash, a dead battery or a pulled plug leaves either the old or the new
 /// version, never an empty file: a temporary file, flushed to the disk, then renamed over the old
 /// one (and the folder flushed, so the rename itself is kept).
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     // a unique name: two writers (this app, a sync folder) never share a temporary file
-    let tmp = path.with_extension(format!("{}.tmp", crate::new_id()));
+    let tmp = path.with_extension(format!("{}.tmp", crate::model::new_id()));
     let done = (|| {
         let mut o = std::fs::OpenOptions::new();
         o.write(true).create(true).truncate(true);
@@ -71,7 +72,7 @@ fn stub(p: &Page) -> Page {
 /// Load the notes. An unreadable or missing library falls back to its backup, then to the page
 /// files themselves; if a library exists but nothing can be read this is an error, so the caller
 /// never starts over on top of real notes.
-pub fn load(dir: &Path) -> Result<Loaded, String> {
+pub fn load(dir: &Path) -> Result<Loaded, StorageError> {
     let lib = dir.join(LIBRARY);
     let backup = dir.join(format!("{LIBRARY}.backup"));
     if lib.exists() || backup.exists() {
@@ -83,7 +84,7 @@ pub fn load(dir: &Path) -> Result<Loaded, String> {
             {
                 return Ok(recover_pages(dir, &Default::default()).map_or(Loaded::Fresh, |s| Loaded::Store(s, vec![])));
             }
-            None => return Err(format!("{} is damaged and has no readable backup.", lib.display())),
+            None => return Err(StorageError::Damaged(lib)),
         };
         let mut damaged = vec![];
         for p in store.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()).flat_map(|s| s.pages.iter_mut()) {
@@ -109,14 +110,14 @@ pub fn load(dir: &Path) -> Result<Loaded, String> {
     let old = dir.join(OLD_STORE);
     if old.exists() {
         let store: Store = read_json(&old).or_else(|| read_json(&dir.join(format!("{OLD_STORE}.backup"))))
-            .ok_or_else(|| format!("{} is damaged and has no readable backup.", old.display()))?;
+            .ok_or(StorageError::Damaged(old))?;
         return Ok(Loaded::Store(store, vec![]));
     }
     Ok(recover_pages(dir, &Default::default()).map_or(Loaded::Fresh, |s| Loaded::Store(s, vec![])))
 }
 
 /// Every page id, in the notebooks and in Recently deleted.
-pub(crate) fn all_page_ids(store: &Store) -> std::collections::HashSet<u64> {
+pub fn all_page_ids(store: &Store) -> std::collections::HashSet<u64> {
     store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.id).chain(trashed_page_ids(store)).collect()
 }
 
@@ -256,119 +257,10 @@ pub fn history(dir: &Path, id: u64) -> Vec<(u64, Page)> {
     v
 }
 
-impl Notebook { pub(crate) fn clone_meta(&self) -> Notebook { Notebook { id: self.id, name: self.name.clone(), color: self.color, sections: vec![] } } }
+impl Notebook { pub fn clone_meta(&self) -> Notebook { Notebook { id: self.id, name: self.name.clone(), color: self.color, sections: vec![] } } }
 impl Section {
-    pub(crate) fn clone_meta(&self) -> Section {
+    pub fn clone_meta(&self) -> Section {
         Section { id: self.id, name: self.name.clone(), color: self.color, pages: vec![], lock: self.lock.clone(), locked_files: self.locked_files.clone() }
-    }
-}
-
-/// Request sent to the background autosave writer thread.
-pub(crate) struct SaveJob {
-    pub dir: PathBuf,
-    pub store: Store,
-    pub front: Option<u64>,
-    pub ai: crate::ai::AiSettings,
-    pub prefs: crate::Prefs,
-    pub sync: crate::sync::SyncSettings,
-    pub backup_name: Option<String>,
-}
-
-enum WorkerMsg {
-    Save(Box<SaveJob>),
-    Flush(std::sync::mpsc::Sender<()>),
-}
-
-/// Dedicated background autosave writer thread so `fsync`, JSON serialization, keyring writes,
-/// and daily backups never stall the UI frame loop.
-pub(crate) struct SaveWorker {
-    tx: std::sync::mpsc::Sender<WorkerMsg>,
-    err_rx: std::sync::mpsc::Receiver<String>,
-    backup_ok_rx: std::sync::mpsc::Receiver<u64>,
-}
-
-impl SaveWorker {
-    pub(crate) fn start() -> Self {
-        let (tx, rx) = std::sync::mpsc::channel::<WorkerMsg>();
-        let (err_tx, err_rx) = std::sync::mpsc::channel::<String>();
-        let (bk_tx, backup_ok_rx) = std::sync::mpsc::channel::<u64>();
-        std::thread::spawn(move || {
-            let mut saver = Saver::default();
-            while let Ok(msg) = rx.recv() {
-                match msg {
-                    WorkerMsg::Flush(ack) => { let _ = ack.send(()); }
-                    WorkerMsg::Save(mut job) => {
-                        // Coalesce any queued Save jobs if multiple arrived while busy; keep Flush barriers in order.
-                        let mut flushes = vec![];
-                        while let Ok(next) = rx.try_recv() {
-                            match next {
-                                WorkerMsg::Save(mut newer) => {
-                                    // Preserve full save (front == None) if either job requested one.
-                                    let full = job.front.is_none() || newer.front.is_none();
-                                    let bk = newer.backup_name.take().or(job.backup_name.take());
-                                    job = newer;
-                                    if full { job.front = None; }
-                                    job.backup_name = bk;
-                                }
-                                WorkerMsg::Flush(ack) => flushes.push(ack),
-                            }
-                        }
-                        let mut ai = job.ai;
-                        ai.seal_keys();
-                        let mut sy = job.sync;
-                        sy.password = crate::keys::store("webdav-password", &sy.password);
-                        sy.google_token = crate::keys::store("google-token", &sy.google_token);
-                        let r = saver
-                            .save_with(&job.dir, &job.store, job.front)
-                            .and_then(|_| crate::model::save("ai-settings.json", &ai))
-                            .and_then(|_| crate::model::save("prefs.json", &job.prefs))
-                            .and_then(|_| crate::model::save(crate::sync::SYNC_FILE, &sy));
-                        match r {
-                            Err(e) => { let _ = err_tx.send(e.to_string()); }
-                            Ok(()) => {
-                                if let Some(name) = job.backup_name {
-                                    let bdir = job.dir.join("backups");
-                                    if let Ok(b) = serde_json::to_vec(&job.store) {
-                                        if write_atomic(&bdir.join(format!("{name}.json")), &b).is_ok() {
-                                            let _ = bk_tx.send(now_secs());
-                                            let mut old: Vec<_> = std::fs::read_dir(&bdir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
-                                            old.sort();
-                                            for p in old.iter().rev().skip(7) { let _ = std::fs::remove_file(p); }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        for ack in flushes { let _ = ack.send(()); }
-                    }
-                }
-            }
-        });
-        Self { tx, err_rx, backup_ok_rx }
-    }
-
-    pub(crate) fn submit(&self, job: SaveJob) {
-        let _ = self.tx.send(WorkerMsg::Save(Box::new(job)));
-    }
-
-    pub(crate) fn poll_error(&self) -> Option<String> {
-        let mut last = None;
-        while let Ok(e) = self.err_rx.try_recv() { last = Some(e); }
-        last
-    }
-
-    pub(crate) fn poll_backup_done(&self) -> Option<u64> {
-        let mut last = None;
-        while let Ok(t) = self.backup_ok_rx.try_recv() { last = Some(t); }
-        last
-    }
-
-    /// Block until all previously submitted saves have been flushed to disk.
-    pub(crate) fn flush(&self) {
-        let (ack_tx, ack_rx) = std::sync::mpsc::channel();
-        if self.tx.send(WorkerMsg::Flush(ack_tx)).is_ok() {
-            let _ = ack_rx.recv_timeout(std::time::Duration::from_secs(10));
-        }
     }
 }
 
@@ -599,7 +491,7 @@ mod tests {
         store.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 200.0, Kind::Image { file: "live.png".into() }));
         // 2. Closed v=1 locked section with locked_files manifest
         let locked_sec = &mut store.notebooks[1].sections[0];
-        locked_sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into() });
+        locked_sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into(), kdf: None });
         locked_sec.locked_files = vec!["secret.png".into()];
         locked_sec.pages = vec![locked_sec.placeholder()];
         // 3. History file referencing hist.png

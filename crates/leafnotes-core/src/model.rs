@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Android: the app's private data folder, set once by `android_main`.
+#[cfg(target_os = "android")]
+pub static ANDROID_DATA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 pub fn new_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     // the time plus some randomness: two devices started at the same moment still count from different places (and stay below 2^53)
@@ -61,12 +65,31 @@ pub struct Section {
 
 /// A locked section's encrypted pages: version (`0` = PBKDF2 legacy, `1` = Argon2id + AAD),
 /// base64 salt (for the password), nonce and ciphertext+tag.
+///
+/// `kdf` is the versioned key-derivation header (see `vault`): which KDF and which Argon2id
+/// memory/time/parallelism produced the key. Locks written before 0.5.0 have none; for `v = 1` that
+/// means the original parameters (19 MiB, t=2, p=1). Older apps ignore the field and still open
+/// locks that use those parameters.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Lock {
     #[serde(default)] pub v: u8,
     pub salt: String,
     pub nonce: String,
     pub data: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub kdf: Option<KdfParams>,
+}
+
+/// The key-derivation header stored next to a lock: `kdf_v` names the algorithm and its encoding
+/// (`1` = Argon2id 0x13, 32-byte output) and the other fields are its cost parameters.
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug)]
+pub struct KdfParams {
+    pub kdf_v: u8,
+    /// Memory in KiB.
+    pub m_kib: u32,
+    /// Passes over the memory.
+    pub t_cost: u32,
+    /// Lanes.
+    pub p_cost: u32,
 }
 
 /// Collect all attachment filenames (`files/<name>`) referenced by a slice of pages.
@@ -451,9 +474,9 @@ pub fn flashcards(page: &Page) -> Vec<Card> {
                 }
                 let mut lines = text.lines().peekable();
                 while let Some(raw) = lines.next() {
-                    let (kind, plen) = crate::rich::classify(raw);
+                    let (kind, plen) = crate::lines::classify(raw);
                     let line = raw[plen..].trim();
-                    if let crate::rich::LineKind::Heading(_) = kind {
+                    if let crate::lines::LineKind::Heading(_) = kind {
                         if let Some((f, bk)) = heading.take() { push_card(&mut cards, &f, &bk); }
                         heading = Some((line.to_string(), String::new()));
                         continue;
@@ -742,20 +765,20 @@ pub fn files_path(name: &str) -> PathBuf {
     data_dir().join("files").join(if safe_name(name) { name } else { "invalid-name" })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// A test's own data folder (a test runs on one thread, so tests don't see each other's, and no process-wide
     /// environment variable has to be set).
-    pub(crate) static TEST_DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    pub static TEST_DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 pub fn data_dir() -> PathBuf {
     // a different folder on request (portable use, tests)
     if let Some(d) = std::env::var_os("LEAFNOTES_DATA").filter(|d| !d.is_empty()) { return PathBuf::from(d); }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(d) = TEST_DATA.with(|t| t.borrow().clone()) { return d; }
     #[cfg(target_os = "android")]
-    { return crate::ANDROID_DATA.get().cloned().unwrap_or_else(|| PathBuf::from("/data/local/tmp/leafnotes")); }
+    { return ANDROID_DATA.get().cloned().unwrap_or_else(|| PathBuf::from("/data/local/tmp/leafnotes")); }
     #[allow(unreachable_code)]
     {
         let base = if cfg!(windows) {

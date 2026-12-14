@@ -2272,30 +2272,46 @@ dependencies = [
 
 [[package]]
 name = "leafnotes"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "android-activity",
- "argon2",
  "base64 0.22.1",
  "cpal",
  "eframe",
  "egui",
- "getrandom 0.3.4",
  "hayro",
  "image",
  "jni",
  "keyring",
+ "leafnotes-core",
  "libc",
  "lopdf",
  "ndk-context",
  "rfd",
+ "serde",
+ "serde_json",
+ "ureq",
+ "windows-sys 0.59.0",
+ "winit",
+ "zeroize",
+]
+
+[[package]]
+name = "leafnotes-core"
+version = "0.5.0"
+dependencies = [
+ "argon2",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hayro",
+ "image",
  "ring",
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "thiserror 2.0.21",
  "ureq",
  "windows-sys 0.59.0",
- "winit",
  "zeroize",
 ]
 

@@ -84,7 +84,7 @@ fn merges_note_by_note() {
     // A locked section changed on both devices: both encrypted versions are kept.
     let mut b5 = m.clone();
     let sec = &mut b5.notebooks[1].sections[0];
-    sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n0".into(), data: "d0".into() });
+    sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n0".into(), data: "d0".into(), kdf: None });
     sec.pages = vec![sec.placeholder()];
     let (mut l5, mut r5) = (b5.clone(), b5.clone());
     l5.notebooks[1].sections[0].lock.as_mut().unwrap().data = "here".into();
@@ -104,7 +104,7 @@ fn edits_survive_a_lock_from_another_device() {
     let base = sample();
     let locked = |s: &mut Store| {
         let sec = &mut s.notebooks[0].sections[0];
-        sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into() });
+        sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into(), kdf: None });
         sec.pages = vec![sec.placeholder()];
     };
     let mut edited = base.clone();
@@ -203,7 +203,7 @@ fn syncs_two_devices_through_a_folder() {
     // Copies get their own IDs (including inner IDs), and locked placeholders keep their section's ID.
     let mut twice = sa5.clone();
     let mut copy = twice.notebooks[0].clone();
-    copy.sections[0].lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into() });
+    copy.sections[0].lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into(), kdf: None });
     copy.sections[0].pages = vec![copy.sections[0].placeholder()];
     twice.notebooks.push(copy);
     dedupe(&mut twice);

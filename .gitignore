@@ -1,4 +1,6 @@
 /target
+# one git worktree per task lives here, each with its own multi-GB target/: never commit them (tools/prune-worktrees.sh cleans up)
+/.worktrees/
 /shots
 /tools/bin
 __pycache__/

@@ -19,7 +19,7 @@ fn parse_host(rest: &str) -> Option<String> {
 
 /// True only for loopback addresses (`localhost`, `127.0.0.1`, `::1`, or `127.x.x.x`).
 /// Auto-allowed over `http://` because traffic never leaves the local machine.
-pub(crate) fn is_loopback_host(rest: &str) -> bool {
+pub fn is_loopback_host(rest: &str) -> bool {
     let Some(host) = parse_host(rest) else { return false };
     match host.parse::<std::net::IpAddr>() {
         Ok(ip) => ip.is_loopback(),
@@ -29,7 +29,7 @@ pub(crate) fn is_loopback_host(rest: &str) -> bool {
 
 /// True for non-loopback private LAN / link-local / `.local` hosts where `http://` requires
 /// an explicit opt-in (`allow_lan_http`) and warning.
-pub(crate) fn is_private_lan_host(rest: &str) -> bool {
+pub fn is_private_lan_host(rest: &str) -> bool {
     let Some(host) = parse_host(rest) else { return false };
     if is_loopback_host(rest) {
         return false;
@@ -42,7 +42,7 @@ pub(crate) fn is_private_lan_host(rest: &str) -> bool {
 }
 
 /// True when `url` is a non-loopback `http://` address on a private LAN / `.local` host.
-pub(crate) fn is_unencrypted_lan_url(url: &str) -> bool {
+pub fn is_unencrypted_lan_url(url: &str) -> bool {
     let u = url.trim();
     u.strip_prefix("http://").is_some_and(is_private_lan_host)
 }
@@ -52,7 +52,7 @@ pub(crate) fn is_unencrypted_lan_url(url: &str) -> bool {
 /// - `http://` on loopback (`localhost`, `127.0.0.1`, `::1`) is auto-allowed.
 /// - `http://` on a private LAN / `.local` host requires `allow_lan_http == true`.
 /// - `http://` on any public internet host is always rejected.
-pub(crate) fn validate_http_url(url: &str, allow_lan_http: bool) -> Result<(), String> {
+pub fn validate_http_url(url: &str, allow_lan_http: bool) -> Result<(), String> {
     let u = url.trim();
     if u.starts_with("https://") {
         return Ok(());

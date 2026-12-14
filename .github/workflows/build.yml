@@ -26,9 +26,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo test --release
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo test --release --workspace
       - name: Layout numbers (must match the Windows job)
         if: always()
         run: cargo test --release layout_report -- --ignored --nocapture
@@ -78,7 +78,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-wix --locked
       # the tests on Windows too (paths, time zone, keyring code differ there)
-      - run: cargo test --release
+      - run: cargo test --release --workspace
       - name: Layout numbers (must match the Linux job)
         if: always()
         run: cargo test --release layout_report -- --ignored --nocapture

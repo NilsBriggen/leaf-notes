@@ -3,6 +3,7 @@ use super::merge::{canon, merge, tidy};
 use super::remote::{connect, hash, Got, Put, Remote};
 use super::settings::{First, SyncSettings};
 use super::{BASE_FILE, FORMAT};
+use crate::error::SyncError;
 use crate::model::*;
 use crate::storage::{self, write_atomic};
 use crate::tf;
@@ -117,6 +118,22 @@ struct SharedState {
     from_v1: bool,
 }
 
+impl SharedState {
+    /// The server says the shared copy is unchanged since `base`, so `base` is what it holds. Without a
+    /// saved base that answer can't be right (we sent no tag): an error, not a panic.
+    fn unchanged_since(base: Option<&Base>) -> Result<SharedState, SyncError> {
+        let b = base.ok_or(SyncError::MissingBase)?;
+        Ok(SharedState {
+            store: b.store.clone(),
+            files: b.files.clone(),
+            page_hashes: b.page_hashes.clone(),
+            legacy_locked: b.legacy_locked,
+            tag: Some(b.tag.clone()),
+            from_v1: false,
+        })
+    }
+}
+
 /// Reassemble a full `Store` from a v2 `RemoteManifest`, reusing unchanged pages from `base` and
 /// downloading only the pages whose hash changed.
 fn hydrate_v2(
@@ -200,17 +217,7 @@ pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, q
     for _ in 0..4 {
         let known = base.as_ref().map(|b| b.tag.as_str()).filter(|t| !t.is_empty());
         let shared: Option<SharedState> = match remote.get_library(known)? {
-            Got::Same => {
-                let b = base.as_ref().expect("Same only with a base");
-                Some(SharedState {
-                    store: b.store.clone(),
-                    files: b.files.clone(),
-                    page_hashes: b.page_hashes.clone(),
-                    legacy_locked: b.legacy_locked,
-                    tag: Some(b.tag.clone()),
-                    from_v1: false,
-                })
-            }
+            Got::Same => Some(SharedState::unchanged_since(base.as_ref())?),
             Got::Data(bytes, tag) => {
                 let manifest = parse_manifest_v2(&bytes)?;
                 Some(hydrate_v2(remote.as_ref(), manifest, base.as_ref(), tag)?)
@@ -476,4 +483,24 @@ fn list_files(dir: &Path) -> Vec<String> {
 
 pub fn same(a: &Store, b: &Store) -> bool {
     canon(a) == canon(b)
+}
+
+#[cfg(test)]
+mod shared_state_tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_without_a_base_is_a_typed_error() {
+        assert!(matches!(SharedState::unchanged_since(None), Err(SyncError::MissingBase)));
+        let e = String::from(SyncError::MissingBase);
+        assert!(e.contains("Your notes on this device are safe"), "{e}");
+    }
+
+    #[test]
+    fn unchanged_hands_back_the_saved_base() {
+        let base = Base { target: "t".into(), tag: "tag-1".into(), files: vec!["a.png".into()], page_hashes: HashMap::new(), legacy_locked: false, store: sample() };
+        let s = SharedState::unchanged_since(Some(&base)).expect("a base");
+        assert_eq!((s.tag.as_deref(), s.files.as_slice(), s.from_v1), (Some("tag-1"), &["a.png".to_string()][..], false));
+        assert_eq!(s.store.notebooks.len(), base.store.notebooks.len());
+    }
 }

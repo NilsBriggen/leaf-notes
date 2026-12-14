@@ -258,7 +258,7 @@ mod clickthrough {
 
     #[test]
     fn main_tasks_by_clicking() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len();
         h.click("+ Page");
@@ -275,7 +275,7 @@ mod clickthrough {
 
     #[test]
     fn tour_from_help_never_replaces_the_notes() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = h.app.store.notebooks.len();
         h.click("?");
@@ -294,7 +294,7 @@ mod clickthrough {
 
     #[test]
     fn undo_stays_on_the_page_in_front_and_esc_closes_windows() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let blocks = |h: &Harness, nb: usize, sec: usize, pg: usize| h.app.store.notebooks[nb].sections[sec].pages[pg].blocks.len();
         h.click("Insert");
@@ -319,7 +319,7 @@ mod clickthrough {
 
     #[test]
     fn undo_after_a_nudge_keeps_the_typing() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         h.click("Insert");
         h.click("Checklist");
@@ -341,7 +341,7 @@ mod clickthrough {
 
     #[test]
     fn the_toolbar_keeps_its_height() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for touch in [false, true] {
             let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, touch);
             h.app.st.p.ribbon_open = true; // touch screens start with it folded away
@@ -392,7 +392,7 @@ mod clickthrough {
 
     #[test]
     fn two_finger_tap_undoes() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // a finger device: the Redo button floats over the page in the compact layout (a mouse would switch back to the desktop one)
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, true);
         let before = page_blocks(&h);
@@ -420,7 +420,7 @@ mod clickthrough {
 
     #[test]
     fn finger_tap_undo_ignores_what_is_not_a_tap_on_the_page() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         insert_block(&mut h);
         let n = page_blocks(&h);
@@ -507,7 +507,7 @@ mod clickthrough {
     #[test]
     fn pen_stroke_is_continuous_while_fingers_touch_down() {
         use egui::TouchPhase::{End, Move, Start};
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // one finger lands mid-stroke, then a second one: egui would call that a multi-touch gesture
         let mut h = Harness::new();
         let strokes = write_with_fingers(&mut h, |k| match k {
@@ -532,7 +532,7 @@ mod clickthrough {
     #[test]
     fn only_a_stylus_proves_there_is_a_stylus() {
         use egui::TouchPhase::{End, Start};
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         assert!(!h.app.st.p.pen_detect);
         h.run(vec![touch(1, 300.0, 300.0, Start)]);
@@ -556,7 +556,7 @@ mod clickthrough {
 
     #[test]
     fn pen_draws_on_first_attempt_and_escape_is_layered() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         h.app.st.p.draw_mouse = true;
         // Start editing a Checklist block, then switch to Draw tab (must auto-arm Pen and clear focus).
@@ -710,7 +710,7 @@ mod clickthrough {
     fn render_gallery() {
         let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
         let only = std::env::var("LEAFNOTES_SHOTS_ONLY").unwrap_or_default();
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&dir).unwrap();
         let scenes = scenes();
         let configs = [
@@ -836,7 +836,7 @@ mod clickthrough {
     #[test]
     #[ignore]
     fn layout_report() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let h = device(w, hgt, ppp);
             let sheet = h.app.st.canvas.sheet;
@@ -883,7 +883,7 @@ mod clickthrough {
 
     #[test]
     fn the_canvas_keeps_its_share_of_the_screen() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for ((name, w, hgt, ppp), (floor_name, least)) in DEVICES.into_iter().zip(LAYOUT_FLOOR) {
             assert_eq!(name, floor_name);
             let h = device(w, hgt, ppp);
@@ -905,7 +905,7 @@ mod clickthrough {
     /// The golden test of the card: on a finger device, every control of every screen is at least 44 dp each way.
     #[test]
     fn every_finger_target_is_44_dp_on_every_screen() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut bad = vec![];
         for (name, w, hgt, ppp) in DEVICES {
             for (scene, step) in scenes() {
@@ -919,7 +919,7 @@ mod clickthrough {
 
     #[test]
     fn desktop_layout_is_not_the_finger_layout() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
         assert!(!h.app.st.nav.touch_ui);
         // the check is aimed at touch: it must see small mouse controls, or it would be looking at nothing
@@ -930,7 +930,7 @@ mod clickthrough {
 
     #[test]
     fn compact_chrome_follows_the_screen_and_the_setting() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // (device, phone layout expected): the Tab S11 is compact in both ways round, but never the phone layout
         for ((name, w, hgt, ppp), phone) in DEVICES.into_iter().zip([false, false, true, true]) {
             let mut h = device(w, hgt, ppp);
@@ -947,7 +947,7 @@ mod clickthrough {
 
     #[test]
     fn phone_menu_holds_what_the_title_row_has_no_room_for() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(411.0, 891.0, 2.625);
         let pages = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len();
         h.click("⋯");
@@ -972,7 +972,7 @@ mod clickthrough {
 
     #[test]
     fn phone_tab_chip_picks_the_toolbar_tab() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(411.0, 891.0, 2.625);
         assert!(!h.nodes.values().any(|(l, _)| l == "Insert"), "no tab row on a phone");
         h.click("Home ▾");
@@ -1004,7 +1004,7 @@ mod clickthrough {
 
     #[test]
     fn the_folded_toolbar_handle_keeps_clear_of_the_title_and_every_other_control() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             let handle = control(&h, "Show the toolbar").unwrap_or_else(|| panic!("{name}: no handle")).2;
@@ -1031,7 +1031,7 @@ mod clickthrough {
 
     #[test]
     fn the_toolbar_starts_folded_on_touch_screens_and_a_handle_brings_it_back() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             assert!(!h.app.st.p.ribbon_open, "{name}: folded by default");
@@ -1060,7 +1060,7 @@ mod clickthrough {
 
     #[test]
     fn compact_chrome_never_saves_its_folded_toolbar_as_the_desktop_choice() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(800.0, 1280.0, 2.0);
         assert!(!h.app.st.p.ribbon_open && h.app.st.nav.desktop_ribbon);
         h.app.st.p.compact_chrome = false;
@@ -1075,7 +1075,7 @@ mod clickthrough {
 
     #[test]
     fn the_phone_strip_has_the_common_tools_one_tap_away() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt) in [("phone-port", 411.0, 891.0), ("phone-land", 891.0, 411.0)] {
             let mut h = device(w, hgt, 2.625);
             h.app.st.p.ribbon_open = true;
@@ -1098,7 +1098,7 @@ mod clickthrough {
 
     #[test]
     fn the_phone_insert_button_puts_things_on_the_page_and_more_opens_a_sheet() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(411.0, 891.0, 2.625);
         h.app.st.p.ribbon_open = true;
         for _ in 0..3 { h.run(vec![]); }
@@ -1139,7 +1139,7 @@ mod clickthrough {
 
     #[test]
     fn the_toolbar_folds_away_after_a_pause_in_the_writing_but_never_in_the_middle_of_a_stroke() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             h.app.st.p.ribbon_open = true;
@@ -1182,7 +1182,7 @@ mod clickthrough {
 
     #[test]
     fn the_toolbar_waits_while_a_dialog_a_menu_or_the_keyboard_is_up() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         let stroke = |h: &mut Harness| {
             h.app.st.p.ribbon_open = true;
@@ -1221,7 +1221,7 @@ mod clickthrough {
 
     #[test]
     fn the_toolbar_folds_away_when_the_typing_pauses() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         h.app.st.p.ribbon_open = true;
         for _ in 0..3 { h.run(vec![]); }
@@ -1242,7 +1242,7 @@ mod clickthrough {
 
     #[test]
     fn a_real_pen_stroke_does_not_fold_the_toolbar_when_it_lifts_only_after_a_pause() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         // a stylus: touches that carry a pressure (the harness has no stylus of its own)
         h.app.st.canvas.tool = crate::Tool::Pen;
@@ -1314,7 +1314,7 @@ mod clickthrough {
 
     #[test]
     fn folding_or_unfolding_the_toolbar_never_moves_the_page() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             // at the top of the page (where it used to slide most) and scrolled down
             for scroll in [0.0, 300.0] {
@@ -1377,7 +1377,7 @@ mod clickthrough {
 
     #[test]
     fn the_ink_stays_under_the_pen_when_the_toolbar_folds_after_the_first_line() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             h.app.st.canvas.tool = crate::Tool::Pen;
@@ -1424,7 +1424,7 @@ mod clickthrough {
 
     #[test]
     fn writing_mode_in_and_out_leaves_the_toolbar_out_of_the_page_position() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut folded = device(w, hgt, ppp);
             let page = folded.app.st.canvas.sheet;
@@ -1448,7 +1448,7 @@ mod clickthrough {
 
     #[test]
     fn the_toolbar_stays_put_while_the_phone_keyboard_opens_and_closes() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(411.0, 891.0, 2.625);
         h.app.st.p.ribbon_open = true;
         h.size = egui::vec2(411.0, 400.0); // the keyboard took the screen: a "short" window
@@ -1461,7 +1461,7 @@ mod clickthrough {
 
     #[test]
     fn the_page_title_is_edited_in_the_phone_title_bar() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(411.0, 891.0, 2.625);
         h.app.st.nav.focus_id = Some(egui::Id::unique("page-title"));
         h.run(vec![]);
@@ -1475,7 +1475,7 @@ mod clickthrough {
 
     #[test]
     fn messages_float_over_the_page_instead_of_moving_it() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (_, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             let page = h.app.st.canvas.sheet;
@@ -1508,7 +1508,7 @@ mod clickthrough {
 
     #[test]
     fn a_lecture_recording_is_a_pill_that_costs_the_page_nothing() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             let (page, small) = (h.app.st.canvas.sheet, too_small(&h, MIN_TARGET).len());
@@ -1539,7 +1539,7 @@ mod clickthrough {
 
     #[test]
     fn the_pill_plays_pauses_and_scrubs() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(800.0, 1280.0, 2.0);
         lecture(&mut h, true);
         h.click("Play");
@@ -1559,7 +1559,7 @@ mod clickthrough {
 
     #[test]
     fn audio_left_on_another_page_is_the_same_pill_not_another_bar() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             let first = h.app.page().id;
@@ -1587,7 +1587,7 @@ mod clickthrough {
 
     #[test]
     fn the_desktop_layout_keeps_its_audio_bar() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
         for _ in 0..20 { h.run(vec![]); }
         let page = h.app.st.canvas.sheet;
@@ -1602,7 +1602,7 @@ mod clickthrough {
     #[ignore]
     fn lecture_shots() {
         let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&dir).unwrap();
         for (name, w, hgt, ppp) in DEVICES {
             // what the old full-width bar costs: the page's top edge with and without a recording, finger layout, compact chrome off
@@ -1631,7 +1631,7 @@ mod clickthrough {
 
     #[test]
     fn screenshots_come_out_the_size_asked_for() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("ln-shots-{}", std::process::id()));
         for (name, w, hgt, ppp) in DEVICES {
             let path = dir.join(format!("{name}.png"));
@@ -1732,7 +1732,7 @@ mod clickthrough {
 
     #[test]
     fn every_dialog_fits_the_room_on_every_device_with_and_without_the_keyboard() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut bad = vec![];
         for ((dev, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
             for (name, id, open) in dialogs() {
@@ -1818,13 +1818,13 @@ mod clickthrough {
     /// The tallest dialog content (Settings ▸ AI) with a field far down it.
     #[test]
     fn a_field_in_settings_stays_above_the_keyboard() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         focus_check(|h| h.app.st.modals.open_settings(3), "settings", |_| egui::Id::unique(("settings-field", "ai-prompts")), "Settings ▸ AI ▸ your own prompts");
     }
 
     #[test]
     fn a_field_in_the_lock_dialog_stays_above_the_keyboard() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         focus_check(|h| {
             let sid = h.app.store.notebooks[h.app.nb].sections[h.app.sec].id;
             h.app.st.modals.push(ActiveModal::LockPrompt(crate::locks::LockPrompt::for_section(sid)));
@@ -1834,7 +1834,7 @@ mod clickthrough {
     /// On a phone every button in a dialog is a 48 dp target.
     #[test]
     fn phone_dialog_actions_are_48_dp() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut small = vec![];
         for (dev, w, hgt, ppp) in [DEVICES[2], DEVICES[3]] {
             let behind: Vec<(String, egui::Rect)> = {
@@ -1869,7 +1869,7 @@ mod clickthrough {
     #[ignore]
     fn dialog_gallery() {
         let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&dir).unwrap();
         for ((dev, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
             for (name, _, open) in dialogs() {
@@ -1890,7 +1890,7 @@ mod clickthrough {
     /// scroll area has nothing to scroll, so no button of it is out of sight.
     #[test]
     fn dialogs_do_not_scroll_where_there_is_room() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut bad = vec![];
         let screens = [("laptop", 1280.0, 800.0, 1.5, false), ("window", 900.0, 700.0, 1.0, false), ("tab-land", 1280.0, 800.0, 2.0, true), ("tab-port", 800.0, 1280.0, 2.0, true)];
         for (dev, w, hgt, ppp, touch) in screens {
@@ -1939,7 +1939,7 @@ mod clickthrough {
 
     #[test]
     fn writing_mode_hides_every_bar_and_the_page_gets_the_screen() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             let (before, controls) = (h.app.st.canvas.sheet, h.controls.values().filter(|c| is_interactive(c.0)).count());
@@ -1969,7 +1969,7 @@ mod clickthrough {
 
     #[test]
     fn the_handle_brings_the_bars_back_with_a_tap_or_a_swipe() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             let before = h.app.st.canvas.sheet;
@@ -2004,7 +2004,7 @@ mod clickthrough {
 
     #[test]
     fn writing_mode_works_in_both_orientations_of_the_tablet() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         writing(&mut h);
         let land = h.app.st.canvas.sheet;
@@ -2040,7 +2040,7 @@ mod clickthrough {
 
     #[test]
     fn leaving_writing_mode_after_a_restart_brings_the_side_panes_back_on_wide_windows_only() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
         for (size, wide) in [(egui::vec2(1280.0, 800.0), true), (egui::vec2(800.0, 1280.0), false)] {
             let mut h = Harness::sized(size, Some(2.0), false);
@@ -2066,7 +2066,7 @@ mod clickthrough {
 
     #[test]
     fn esc_f11_and_the_focus_button_toggle_writing_mode_on_the_desktop() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
         for _ in 0..20 { h.run(vec![]); }
         let (page, nav) = (h.app.st.canvas.sheet, h.app.st.p.show_nav);
@@ -2096,7 +2096,7 @@ mod clickthrough {
 
     #[test]
     fn the_tablet_title_bar_has_a_writing_mode_button() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in [DEVICES[0], DEVICES[1]] {
             let mut h = device(w, hgt, ppp);
             let b = h.controls.values().find(|c| c.1 == "⛶").unwrap_or_else(|| panic!("{name}: no ⛶ button")).2;
@@ -2113,7 +2113,7 @@ mod clickthrough {
 
     #[test]
     fn a_recording_shows_as_a_red_pill_that_can_mark_and_stop() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             let (pid, id) = (h.app.page().id, crate::new_id());
@@ -2140,7 +2140,7 @@ mod clickthrough {
 
     #[test]
     fn the_playback_pill_makes_room_for_the_recording_pill() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             lecture(&mut h, false);
@@ -2169,7 +2169,7 @@ mod clickthrough {
 
     #[test]
     fn desktop_writing_mode_keeps_the_lecture_audio_as_a_pill() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
         for _ in 0..20 { h.run(vec![]); }
         lecture(&mut h, false);
@@ -2182,7 +2182,7 @@ mod clickthrough {
 
     #[test]
     fn only_warnings_float_over_the_page_in_writing_mode() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         h.app.st.say("Saved a thing.");
         assert!(h.app.status_toast(), "with the bars up every message shows");
@@ -2206,7 +2206,7 @@ mod clickthrough {
 
     #[test]
     fn writing_mode_starts_by_itself_after_a_stretch_of_writing() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         let t0 = h.t + 1.0;
         // off by default: hours of typing change nothing
@@ -2250,7 +2250,7 @@ mod clickthrough {
     #[ignore]
     fn writing_shots() {
         let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&dir).unwrap();
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
@@ -2350,7 +2350,7 @@ mod clickthrough {
     #[ignore]
     fn fields_shots() {
         let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&dir).unwrap();
         for ((name, w, hgt, ppp), kb) in DEVICES.into_iter().zip([330.0, 420.0, 300.0, 190.0]) {
             let mut h = ai_settings(w, hgt, ppp, kb);
@@ -2367,7 +2367,7 @@ mod clickthrough {
 
     #[test]
     fn a_key_is_one_tap_after_copying_on_every_device() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = ai_settings(w, hgt, ppp, 0.0);
             assert!(key_in(&h).is_empty());
@@ -2403,7 +2403,7 @@ mod clickthrough {
 
     #[test]
     fn an_empty_or_unreadable_clipboard_says_so_and_keeps_the_key() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = ai_settings(800.0, 1280.0, 2.0, 0.0);
         h.app.st.ai.set_key("api.anthropic.com", "sk-ant-keep".into());
         h.run(vec![]);
@@ -2417,7 +2417,7 @@ mod clickthrough {
 
     #[test]
     fn a_wrong_key_is_flagged_and_still_kept() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = ai_settings(800.0, 1280.0, 2.0, 0.0);
         crate::clip::TEST_CLIPBOARD.with(|c| *c.borrow_mut() = Some("sk-proj-0123456789abcdefghijklmnopqrstuvwxyz".into()));
         tap_key_button(&mut h, "📋 Paste");
@@ -2427,7 +2427,7 @@ mod clickthrough {
 
     #[test]
     fn typing_in_the_box_is_cleaned_too() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = ai_settings(800.0, 1280.0, 2.0, 0.0);
         let key_box = key_box(&h).expect("a key box");
         finger_tap(&mut h, key_box.center());
@@ -2439,7 +2439,7 @@ mod clickthrough {
 
     #[test]
     fn the_buttons_stay_in_view_with_the_keyboard_open() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // (device, keyboard height in dp): the Tab S11 has a ~420 dp keyboard in portrait, a phone ~300 in portrait, ~190 in landscape
         for ((name, w, hgt, ppp), kb) in DEVICES.into_iter().zip([330.0, 420.0, 300.0, 190.0]) {
             let mut h = ai_settings(w, hgt, ppp, kb);
@@ -2515,7 +2515,7 @@ mod clickthrough {
 
     #[test]
     fn a_share_asks_where_to_put_it_and_starts_on_the_page_that_is_open() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let here = open_page(&mut h);
         share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
@@ -2533,7 +2533,7 @@ mod clickthrough {
 
     #[test]
     fn a_link_is_added_as_a_link_block_with_its_title_on_the_page_picked() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
         pick(&mut h, "Ideas");
@@ -2555,7 +2555,7 @@ mod clickthrough {
 
     #[test]
     fn a_new_page_here_gets_the_shared_title_and_is_the_last_of_its_section() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
         pick(&mut h, "Personal");
@@ -2574,7 +2574,7 @@ mod clickthrough {
 
     #[test]
     fn the_title_of_a_new_page_can_be_changed_before_adding() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
         pick(&mut h, "＋  New page here");
@@ -2591,7 +2591,7 @@ mod clickthrough {
 
     #[test]
     fn the_last_place_a_share_went_is_preselected_next_time() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         share(&mut h, vec![shared_link("One")]);
         pick(&mut h, "Quick Notes");
@@ -2621,7 +2621,7 @@ mod clickthrough {
 
     #[test]
     fn cancel_adds_nothing_and_cleans_up_what_was_copied_for_it() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("ln-share-cancel-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut h = Harness::new();
@@ -2645,7 +2645,7 @@ mod clickthrough {
 
     #[test]
     fn a_tap_beside_the_picker_does_not_throw_the_share_away() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = device(1280.0, 800.0, 2.0);
         share(&mut h, vec![shared_link("x")]);
         tap_at(&mut h, egui::pos2(8.0, 790.0));
@@ -2655,7 +2655,7 @@ mod clickthrough {
 
     #[test]
     fn pictures_become_image_blocks_and_the_copy_in_the_cache_is_removed() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("ln-share-img-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("cache")).unwrap();
@@ -2678,7 +2678,7 @@ mod clickthrough {
 
     #[test]
     fn plain_text_is_printed_as_note_blocks_and_several_shares_arrive_in_one_picker() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = open_page(&mut h).blocks.len();
         share(&mut h, vec![Item::Text("Some notes\n\n- one\n- two".into())]);
@@ -2693,11 +2693,11 @@ mod clickthrough {
 
     #[test]
     fn a_closed_locked_section_cannot_be_picked() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         {
             let s = &mut h.app.store.notebooks[0].sections[1];
-            s.lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new() });
+            s.lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new(), kdf: None });
             s.pages = vec![s.placeholder()];
         }
         share(&mut h, vec![shared_link("x")]);
@@ -2709,10 +2709,10 @@ mod clickthrough {
 
     #[test]
     fn if_every_section_is_locked_it_says_so_instead_of_offering_nothing() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         for s in h.app.store.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()) {
-            s.lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new() });
+            s.lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new(), kdf: None });
             s.pages = vec![s.placeholder()];
         }
         share(&mut h, vec![shared_link("x")]);
@@ -2724,7 +2724,7 @@ mod clickthrough {
 
     #[test]
     fn a_destination_deleted_while_the_picker_is_open_asks_again_instead_of_losing_the_share() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         share(&mut h, vec![shared_link("x")]);
         pick(&mut h, "Ideas");
@@ -2739,7 +2739,7 @@ mod clickthrough {
 
     #[test]
     fn the_picker_comes_on_top_of_what_is_open_and_gives_it_back() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // the app was started by the share while the first-run tour is showing
         let mut h = Harness::new();
         h.app.st.modals.push(ActiveModal::Tour { step: 0, fresh: true });
@@ -2752,7 +2752,7 @@ mod clickthrough {
 
     #[test]
     fn the_picker_is_usable_with_a_finger_on_the_tablet_and_the_phone_with_the_keyboard_open() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for ((name, w, hgt, ppp), kb) in DEVICES.into_iter().zip(KEYBOARD) {
             let mut h = device(w, hgt, ppp);
             set_bars(&mut h, kb, kb);
@@ -2785,13 +2785,13 @@ mod clickthrough {
 
     #[test]
     fn the_title_field_of_the_picker_stays_above_the_keyboard() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         focus_check(picker_for_a_new_page, "share", |_| egui::Id::unique("share-title"), "Share ▸ title of the new page");
     }
 
     #[test]
     fn the_picker_keeps_its_size_and_its_buttons_in_place_while_you_choose() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, w, hgt, ppp) in DEVICES {
             let mut h = device(w, hgt, ppp);
             share(&mut h, vec![shared_link("Vec in std::vec - Rust")]);
@@ -2884,7 +2884,7 @@ mod clickthrough {
 
     #[test]
     fn a_finger_tap_on_empty_paper_starts_nothing_until_the_person_turns_it_on() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = fresh_page();
         let mut kb = Keyboard::default();
         let sheet = h.app.st.canvas.sheet;
@@ -2929,7 +2929,7 @@ mod clickthrough {
 
     #[test]
     fn a_stylus_tap_on_empty_paper_starts_a_note_only_with_finger_drawing_on() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Draw with a finger on: the pen is not picked up, and the stylus (unlike a finger) starts a note although
         // nobody switched "Click empty paper to type" on. (The second tap, while the empty note has the cursor, only drops it.)
         let taps = stylus_taps_on_a_fresh_page(true);
@@ -2942,7 +2942,7 @@ mod clickthrough {
 
     #[test]
     fn a_click_with_the_mouse_still_starts_a_note_by_default() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.clear();
         for _ in 0..5 { h.run(vec![]); }
@@ -2992,7 +2992,7 @@ mod clickthrough {
 
     #[test]
     fn a_tap_on_empty_paper_while_typing_drops_focus_and_hides_the_keyboard_and_starts_nothing() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = empty_page();
         let mut kb = Keyboard::default();
         let sheet = h.app.st.canvas.sheet;
@@ -3023,7 +3023,7 @@ mod clickthrough {
 
     #[test]
     fn after_back_a_tap_outside_ends_the_typing_and_only_a_tap_on_the_field_brings_the_keyboard_back() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = empty_page();
         let mut kb = Keyboard::default();
         let sheet = h.app.st.canvas.sheet;
@@ -3049,7 +3049,7 @@ mod clickthrough {
 
     #[test]
     fn after_back_a_finger_drag_on_the_paper_does_not_bring_the_keyboard_back() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = empty_page();
         let mut kb = Keyboard::default();
         let sheet = h.app.st.canvas.sheet;
@@ -3077,7 +3077,7 @@ mod clickthrough {
 
     #[test]
     fn a_tap_on_a_printed_pdf_page_while_typing_drops_focus_and_starts_no_note() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = empty_page();
         let mut kb = Keyboard::default();
         let sheet = h.app.st.canvas.sheet;
@@ -3103,7 +3103,7 @@ mod clickthrough {
 
     #[test]
     fn a_mouse_click_on_empty_paper_while_typing_still_starts_a_note() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         for _ in 0..30 { h.run(vec![]); }
         h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.clear();
@@ -3122,7 +3122,7 @@ mod clickthrough {
 
     #[test]
     fn switching_between_fields_never_lets_go_of_the_keyboard_and_a_tap_beside_them_does() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = ai_settings(800.0, 1280.0, 2.0, 0.0);
         reach_the_key(&mut h);
         let (server, key) = (address_box(&h).expect("the server box"), key_box(&h).expect("the key box"));

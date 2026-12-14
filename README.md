@@ -35,7 +35,7 @@ You need [Rust](https://rustup.rs). On Linux, also the ALSA headers (`libasound2
 
 ```sh
 cargo run --release
-cargo test --release
+cargo test --release --workspace   # the app and the headless core
 cargo run --release -- --screenshot shot.png   # renders a preview picture and exits
 ```
 
@@ -119,6 +119,12 @@ Your AI key, WebDAV password and Google sign-in are kept in the system keyring: 
 ## Project layout
 
 ```
+crates/leafnotes-core/   the headless core, no egui: `cargo test -p leafnotes-core`
+  src/model.rs   notebooks, pages, notes, flashcards, the data folder     src/lines.rs  list/heading prefixes
+  src/storage.rs files on disk, page history, recovery     src/vault.rs  (also `crypto`) locked sections:
+                 Argon2id + AES-256-GCM, the `kdf` header holds the version and cost of the key
+  src/sync/      sync: settings, url, merge, run, remote_{folder,dav,drive} behind a Remote trait, oauth
+  src/i18n.rs    languages (tr, tf!)     src/error.rs  VaultError, StorageError, SyncError
 src/main.rs      start-up and --screenshot
 src/lib.rs       the app struct and start-up
 src/app/         NotesApp behaviour by topic: pages, import, export, undo, save (+ sync glue),
@@ -126,13 +132,11 @@ src/app/         NotesApp behaviour by topic: pages, import, export, undo, save 
 src/chrome.rs    title bar, toolbar tabs, side panels, dialogs
 src/settings.rs  the Settings window
 src/canvas.rs    the page: paper, notes, ink, deck editor
-src/model.rs     notebooks, pages, notes, flashcards, saving
 src/rich.rs      text formatting      src/math.rs   LaTeX rendering
 src/hw.rs        offline handwriting recognition (models in assets/)
-src/sync/        sync: settings, url, merge, run, remote_{folder,dav,drive} behind a
-                 Remote trait, oauth (Google sign-in)     src/ai.rs     AI providers
+src/ai.rs       AI providers
 src/audio.rs     recording/playback   src/export.rs PDF export
-src/storage.rs   files on disk, page history     src/vault.rs, locks.rs  locked sections
+src/locks.rs     the lock/unlock windows and workers    src/saveworker.rs  background autosave
 src/safety.rs    restore, import, conflict compare   src/index.rs  search in ink and PDFs
 src/welcome.rs   tour, help, What's new, crash reports   src/updates.rs  update notice
 src/transcribe.rs  recording transcripts   src/droid.rs + src/ime.rs + android/java  Android platform parts (ImeView is the keyboard bridge)

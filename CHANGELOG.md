@@ -4,6 +4,16 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+**Locked sections record how their key was made**
+- A locked section now stores its key-derivation settings next to the encrypted pages (`kdf`: version, Argon2id memory, passes and lanes), so the cost can be raised in a later release without locking anyone out. New locks use the same settings as before (19 MiB, 2 passes, 1 lane), so apps from before this release still open them.
+- Locked sections from earlier versions open as they always did. When you unlock one, it is saved again with the new header; one made with the oldest scheme (PBKDF2) moves to Argon2id as before. Settings in a synced file that ask for absurd amounts of memory or time are refused with a message instead of being run.
+
+**Under the hood**
+- The notes model, storage, sync and the vault now live in their own crate, `leafnotes-core`, which builds and tests without the window toolkit (`cargo test -p leafnotes-core`). The app looks the same.
+- Saving, syncing and locking no longer contain calls that can abort the app (`unwrap`, `expect`, `panic!`): a failure is a typed error with the same message as before. This is enforced by the build (`clippy` denies them outside tests).
+- New tests for who may hold the sync folder and in which order, for one lock or unlock at a time, and for opening locks written by 0.4.1.
+- `tools/prune-worktrees.sh` clears the build folders of finished task worktrees, and `.worktrees/` is no longer picked up by git.
+
 **Share into Leaf Notes: you choose where it goes**
 - Sharing a link, text, a picture or a file from another app (Chrome, Gallery, Files, …) now opens an **Add to a page** sheet instead of dropping it onto the open page: pick the notebook, then the section, then a page or **New page here**, and tap Add. It starts where your last share went (the first time: the page you have open); Cancel, ✕, Back and Esc add nothing and delete the copy that was made for it.
 - A link arrives as a link block with the page title and address (Chrome sends only those, so that is all there is: the page's content is not fetched). Text that is only one address, or a title and an address, becomes a link; any other text becomes note blocks as before. Only `http` and `https` addresses become links. Pictures become image blocks; PDFs are still printed onto the page.

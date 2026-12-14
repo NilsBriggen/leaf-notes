@@ -396,7 +396,7 @@ mod tests {
             Notebook { id: 1, name: "School".into(), color: [0; 3], sections: vec![sec(10, "Maths", vec![page("Algebra"), page("Sets")]), sec(11, "Physics", vec![page("Optics")])] },
             Notebook { id: 2, name: "Private".into(), color: [0; 3], sections: vec![sec(20, "Diary", vec![page("Today")])] },
         ];
-        s.notebooks[1].sections[0].lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new() });
+        s.notebooks[1].sections[0].lock = Some(crate::model::Lock { v: 1, salt: String::new(), nonce: String::new(), data: String::new(), kdf: None });
         s.notebooks[1].sections[0].pages[0].kind = PageKind::Locked;
         s.notebooks[0].sections[1].pages.push(Page { kind: PageKind::Deck, ..Page::new("Cards") });
         s

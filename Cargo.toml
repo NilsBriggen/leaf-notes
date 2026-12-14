@@ -1,6 +1,9 @@
+[workspace]
+members = [".", "crates/leafnotes-core"]
+
 [package]
 name = "leafnotes"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2021"
 description = "Notes with pen, maths, recordings and flashcards"
 authors = ["Nils Briggen"]
@@ -15,6 +18,8 @@ name = "leafnotes"
 path = "src/main.rs"
 
 [dependencies]
+leafnotes-core = { path = "crates/leafnotes-core" }
+
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "links"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
@@ -25,10 +30,6 @@ hayro = "0.9"
 cpal = "0.18"
 lopdf = { version = "0.47", default-features = false }
 egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
-sha2 = "0.11"
-getrandom = "0.3"
-ring = "0.17"
-argon2 = "0.5"
 zeroize = { version = "1", features = ["derive"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
@@ -108,6 +109,9 @@ opt-level = 2
 # The offline handwriting recognizer does real number crunching; keep it quick even in debug builds.
 [profile.dev.package.leafnotes]
 opt-level = 2
+# Argon2id and the page merge live in the core crate: keep them quick in debug builds too.
+[profile.dev.package.leafnotes-core]
+opt-level = 2
 
 # Libraries (PDF rendering, UI) run optimized even in debug builds; printing a PDF stays quick.
 [profile.dev.package."*"]
@@ -117,3 +121,6 @@ opt-level = 2
 # (see vendor/winit/src/platform_impl/android/mod.rs, "Leaf Notes"). Remove once winit reports the tool type.
 [patch.crates-io]
 winit = { path = "vendor/winit" }
+
+[dev-dependencies]
+leafnotes-core = { path = "crates/leafnotes-core", features = ["test-support"] }

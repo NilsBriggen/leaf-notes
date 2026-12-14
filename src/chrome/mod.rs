@@ -512,7 +512,7 @@ fn draw_pen(p: &egui::Painter, tip: Pos2, scale: f32, kind: Option<PenKind>, col
 mod tests {
     #[test]
     fn dates() {
-        let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::i18n::set("en");
         assert_eq!(super::format_utc(1_793_793_555, false), "Wednesday, November 4, 2026");
         assert_eq!(super::due_day("hand in @2026-11-04 please"), Some(1_793_793_555 / 86_400));

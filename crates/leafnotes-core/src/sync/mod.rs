@@ -27,8 +27,8 @@ pub use merge::merge;
 pub use oauth::{google_finish, google_ready, google_revoke, google_start, SignIn};
 pub use run::{run, same, Outcome, PendingBase};
 pub use settings::{First, SyncSettings, Via};
-pub(crate) use merge::dedupe;
-pub(crate) use url::{is_loopback_host, is_private_lan_host, is_unencrypted_lan_url, validate_http_url};
+pub use merge::dedupe;
+pub use url::{is_loopback_host, is_private_lan_host, is_unencrypted_lan_url, validate_http_url};
 
 pub const SYNC_FILE: &str = "sync.json";
 const BASE_FILE: &str = "sync-base.json";

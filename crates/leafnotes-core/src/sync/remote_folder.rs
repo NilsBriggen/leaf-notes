@@ -133,3 +133,78 @@ impl Remote for FolderRemote {
             .map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
     }
 }
+
+/// Who may hold the sync folder, and in which order.
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ln-folder-lock-{tag}-{}", crate::model::new_id()));
+        std::fs::create_dir_all(&d).expect("temp folder");
+        d
+    }
+
+    #[test]
+    fn exclusive_and_released_on_drop() {
+        let d = tmp("excl");
+        let first = FolderLock::acquire(&d).expect("free folder");
+        assert!(d.join(".sync.lock").exists());
+        let started = std::time::Instant::now();
+        assert!(FolderLock::acquire(&d).is_err(), "a held lock is not handed out twice");
+        assert!(started.elapsed() >= Duration::from_millis(500), "it waits and retries before giving up");
+        drop(first);
+        assert!(!d.join(".sync.lock").exists(), "dropping releases the lock file");
+        drop(FolderLock::acquire(&d).expect("free again"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn hands_over_in_order() {
+        let d = tmp("order");
+        let log = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let push = |l: &Arc<Mutex<Vec<&'static str>>>, s| l.lock().unwrap_or_else(|e| e.into_inner()).push(s);
+        let held = FolderLock::acquire(&d).expect("first");
+        push(&log, "a-acquired");
+        let waiter = {
+            let (d, log) = (d.clone(), log.clone());
+            std::thread::spawn(move || {
+                let got = FolderLock::acquire(&d);
+                push(&log, "b-acquired");
+                got.map(drop)
+            })
+        };
+        // B is already waiting when A lets go: it must get in only afterwards
+        std::thread::sleep(Duration::from_millis(250));
+        push(&log, "a-released");
+        drop(held);
+        let b = waiter.join().expect("waiter thread");
+        assert!(b.is_ok(), "the waiter gets the lock once it is released: {b:?}");
+        let order = log.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(order, ["a-acquired", "a-released", "b-acquired"]);
+        assert!(!d.join(".sync.lock").exists(), "the last holder cleans up");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_stale_lock_is_taken_over_but_a_fresh_one_is_not() {
+        let d = tmp("stale");
+        // left behind by a crashed run, long ago
+        let f = std::fs::File::create(d.join(".sync.lock")).expect("lock file");
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(600)).expect("old mtime");
+        drop(f);
+        let taken = FolderLock::acquire(&d).expect("a stale lock is cleared");
+        // while it's held its file is fresh: nobody else takes it over
+        assert!(FolderLock::acquire(&d).is_err());
+        drop(taken);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn an_unusable_folder_is_an_error_not_a_panic() {
+        let d = tmp("gone").join("missing");
+        let e = FolderLock::acquire(&d).map(drop).expect_err("no folder, no lock");
+        assert!(!e.is_empty() && !d.exists(), "{e}");
+    }
+}
