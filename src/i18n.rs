@@ -14,7 +14,14 @@ static LANG: AtomicU8 = AtomicU8::new(0);
 /// Use the language from the settings ("" = the system's).
 pub fn set(code: &str) {
     let code = if code.is_empty() { system() } else { code.to_string() };
-    LANG.store(match code.get(..2) { Some("de") => 1, Some("fr") => 2, _ => 0 }, Ordering::Relaxed);
+    LANG.store(
+        match code.get(..2) {
+            Some("de") => 1,
+            Some("fr") => 2,
+            _ => 0,
+        },
+        Ordering::Relaxed,
+    );
 }
 
 /// The system's language code ("de", "fr", …), or "en".
@@ -25,19 +32,32 @@ fn system() -> String {
     {
         let mut buf = [0u16; 85];
         let n = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
-        if n > 1 { return String::from_utf16_lossy(&buf[..(n - 1) as usize]).to_lowercase(); }
+        if n > 1 {
+            return String::from_utf16_lossy(&buf[..(n - 1) as usize]).to_lowercase();
+        }
     }
     #[allow(unreachable_code)]
     // "C", "C.UTF-8" and "POSIX" say nothing about the language: look further
-    ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty() && v != "C" && !v.starts_with("C.") && v != "POSIX").unwrap_or_default().to_lowercase()
+    ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .find(|v| !v.is_empty() && v != "C" && !v.starts_with("C.") && v != "POSIX")
+        .unwrap_or_default()
+        .to_lowercase()
 }
 
 /// The interface language in use: "en", "de" or "fr".
-pub fn code() -> &'static str { ["en", "de", "fr"][LANG.load(Ordering::Relaxed) as usize] }
+pub fn code() -> &'static str {
+    ["en", "de", "fr"][LANG.load(Ordering::Relaxed) as usize]
+}
 
 /// Added to AI instructions so answers come back in the interface language.
 pub fn reply_hint() -> &'static str {
-    match code() { "de" => " Write your reply in German.", "fr" => " Write your reply in French.", _ => "" }
+    match code() {
+        "de" => " Write your reply in German.",
+        "fr" => " Write your reply in French.",
+        _ => "",
+    }
 }
 
 fn table() -> &'static HashMap<&'static str, [&'static str; 2]> {
@@ -62,8 +82,14 @@ pub fn fill(template: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
         out += &rest[..a];
         let after = &rest[a + 1..];
         match after.find('}').and_then(|z| args.iter().find(|(k, _)| *k == &after[..z]).map(|(_, v)| (z, v))) {
-            Some((z, v)) => { out += &v.to_string(); rest = &after[z + 1..]; }
-            None => { out.push('{'); rest = after; }
+            Some((z, v)) => {
+                out += &v.to_string();
+                rest = &after[z + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = after;
+            }
         }
     }
     out + rest
@@ -92,8 +118,14 @@ pub(crate) mod tests {
         assert_eq!(crate::tf!("Review due ({due_all})", due_all = 3), "Review due (3)");
         assert_eq!(fill("{a} and {b}", &[("a", &"{b}"), ("b", &2)]), "{b} and 2", "a filled-in value isn't filled again");
         // every translation keeps the {placeholders} of its English text
-        let ph = |s: &str| { let mut v: Vec<String> = s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|x| x.0.to_string())).collect(); v.sort(); v };
-        for (en, de, fr) in crate::i18n_table::TABLE { assert!(ph(en) == ph(de) && ph(en) == ph(fr), "placeholders differ: {en}"); }
+        let ph = |s: &str| {
+            let mut v: Vec<String> = s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|x| x.0.to_string())).collect();
+            v.sort();
+            v
+        };
+        for (en, de, fr) in crate::i18n_table::TABLE {
+            assert!(ph(en) == ph(de) && ph(en) == ph(fr), "placeholders differ: {en}");
+        }
     }
 
     /// Every interface text written as tr("…"), tf!("…"), .say("…") or .tip("…") has a German and
@@ -106,29 +138,47 @@ pub(crate) mod tests {
         fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
                 let p = e.path();
-                if p.is_dir() { collect_rs(&p, out); }
-                else if p.extension().is_some_and(|x| x == "rs") { out.push(p); }
+                if p.is_dir() {
+                    collect_rs(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
             }
         }
         let mut files = vec![];
         collect_rs(std::path::Path::new(dir), &mut files);
         for path in files {
             let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-            if name.starts_with("i18n") { continue; }
+            if name.starts_with("i18n") {
+                continue;
+            }
             let src = std::fs::read_to_string(&path).unwrap();
             for start in ["tr(\"", "tf!(\"", ".say(\"", ".tip(\""] {
                 for (at, _) in src.match_indices(start) {
                     // "tr(" on its own, not the end of push_str( or similar
-                    if src[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') { continue; }
+                    if src[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
                     let rest = &src[at + start.len()..];
                     // the literal up to its closing quote (skipping escaped quotes), unescaped as Rust would
                     let mut lit = String::new();
                     let mut chars = rest.chars();
                     while let Some(c) = chars.next() {
-                        match c { '"' => break, '\\' => match chars.next() { Some('n') => lit.push('\n'), Some('t') => lit.push('\t'), Some(x) => lit.push(x), None => {} }, c => lit.push(c) }
+                        match c {
+                            '"' => break,
+                            '\\' => match chars.next() {
+                                Some('n') => lit.push('\n'),
+                                Some('t') => lit.push('\t'),
+                                Some(x) => lit.push(x),
+                                None => {}
+                            },
+                            c => lit.push(c),
+                        }
                     }
                     let words = lit.split('{').map(|p| p.split_once('}').map_or(p, |x| x.1)).collect::<String>();
-                    if words.chars().any(char::is_alphabetic) && !keys.contains(lit.as_str()) { missing.push(format!("{name}: {lit}")); }
+                    if words.chars().any(char::is_alphabetic) && !keys.contains(lit.as_str()) {
+                        missing.push(format!("{name}: {lit}"));
+                    }
                 }
             }
         }

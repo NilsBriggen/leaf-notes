@@ -39,6 +39,21 @@ cargo test --release
 cargo run --release -- --screenshot shot.png   # renders a preview picture and exits
 ```
 
+`--screenshot` also takes `--size WxH` (in dp), `--ppp N` (pixels per dp) and `--touch` (finger/stylus layout);
+any of them draws without a window, so the picture is the same on every machine and needs no display. A phone and a
+Galaxy Tab S11, both ways round (`sh tools/layout-shots.sh [dir] [prefix]` draws all of them, CI uploads them as the
+`layout-shots` artifact; run it before and after a mobile-layout change and attach both sets to the PR):
+
+```sh
+cargo run --release -- --screenshot phone.png --size 411x891 --ppp 2.625 --touch   # 891x411 for landscape
+cargo run --release -- --screenshot tab.png --size 800x1280 --ppp 2 --touch        # 1280x800 for landscape
+```
+
+The layout checks (`src/headless.rs`, `LAYOUT_FLOOR`) run with `cargo test`: the writing area's share of the screen
+height and the number of finger targets under 44 dp may not get worse at those sizes. The numbers are today's state;
+mobile-layout cards tighten them toward 70 % in portrait and zero small targets. `layout_report` lists the offenders:
+`cargo test --release layout_report -- --ignored --nocapture`.
+
 CI builds with `--locked` (exactly the versions in `Cargo.lock`) and runs `cargo audit` on every push and pull request: a known vulnerability rated high or critical (or one that has no rating) fails the build and blocks a release (`tools/audit-gate.py`). It also runs `cargo deny --locked check` (`deny.toml`: advisories, licences, banned duplicates/wildcards, crate sources); an error there fails the build and blocks a release too, and every accepted exception is listed in `deny.toml` with its reason.
 
 Every night (and by hand from the Actions tab), `android-smoke.yml` builds an x86_64 APK, boots Android emulators (API 26 and 34), installs it, starts Leaf Notes, taps around and fails on a crash, a native crash, an ANR or the app not staying in front. Logcat, a screenshot and the verdict are kept as artifacts. The same check against a local emulator: `sh tools/android-smoke.sh LeafNotes.apk` (build with `cargo apk build --release --lib --target x86_64-linux-android`, then `tools/android-java.sh`).
@@ -48,8 +63,10 @@ Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk --version 0.
 ```sh
 rustup target add aarch64-linux-android
 export ANDROID_HOME=~/Android/Sdk ANDROID_NDK_ROOT=~/Android/Sdk/ndk/27.1.12297006
-sh tools/android-build.sh   # cargo apk build + the small Java part (file picker, sharing, key store), signed with the key from the environment or a local debug key (see Credentials)
+sh tools/android-build.sh   # cargo apk build + the small Java part (file picker, sharing, key store, soft-keyboard bridge), signed with the key from the environment or a local debug key (see Credentials)
 ```
+
+Pen, palm and keyboard input is tested by replaying recorded `MotionEvent` sequences in `cargo test` plus a checklist for the tablet: see [docs/input-test-protocol.md](docs/input-test-protocol.md) (`tools/adb-ime-paste.sh` drives the keyboard and paste flow over adb).
 
 ## Credentials (not in the repository)
 
@@ -63,21 +80,21 @@ Without the Google secret, the app builds fine but its Google Drive option says 
 
 ```sh
 gh secret set LEAFNOTES_GOOGLE_SECRET            # paste the GOCSPX-… value
-gh secret set ANDROID_KEYSTORE_B64 < release.keystore.b64
-gh secret set ANDROID_KEYSTORE_PASSWORD < release.keystore.pass   # the file holds just the password, no trailing newline
+gh secret set ANDROID_KEYSTORE_B64 < ~/.local/share/leafnotes-signing/leafnotes-release.keystore.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD < ~/.local/share/leafnotes-signing/leafnotes-release.keystore.pass   # the file holds just the password, no trailing newline
 ```
 
-**The Android release key is not in the repository** (neither the keystore nor its password). Make it once, keep the keystore and password in your password manager plus a backup, and never commit them (`.gitignore` covers `android/*.keystore`, `*.keystore.pass`, `*.jks`):
+**The Android release key is not in the repository** (neither the keystore nor its password). Make it once, **outside the repository**, keep the keystore and password in your password manager plus a backup, and never commit them (as a safety net, `.gitignore` ignores `*.keystore`, `*.keystore.pass`, `*.keystore.b64` and `*.jks` anywhere in the tree):
 
 ```sh
-umask 077
-head -c 36 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' > release.keystore.pass
-keytool -genkeypair -keystore release.keystore -storetype PKCS12 -storepass:file release.keystore.pass -keypass:file release.keystore.pass \
-  -alias leafnotes -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Leaf Notes, O=Leaf Notes"
-base64 -w0 release.keystore > release.keystore.b64
+sh tools/gen-release-key.sh
 ```
 
-The key must never change once users have installed an APK signed with it: Android refuses to update an app signed with a different key (the app has to be uninstalled first, so export or sync your notes). Local builds with `sh tools/android-build.sh` use a random debug key made on first run, so they can't update a CI build either; to sign locally with the release key, set `CARGO_APK_RELEASE_KEYSTORE` and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD`. To see which key an APK carries: `apksigner verify --print-certs LeafNotes.apk`. With a Windows code-signing certificate in the two Windows secrets above, CI signs the program and the installer, so Windows no longer warns about an unknown publisher.
+It writes `leafnotes-release.keystore`, `.keystore.pass` and `.keystore.b64` into `~/.local/share/leafnotes-signing` (mode 700/600; set `LEAFNOTES_SIGNING_DIR` to use another directory outside the repo). It is a plain `sh` script, so it behaves the same whether you start it from bash, fish or zsh.
+
+**If that directory already holds a `leafnotes-release.keystore*`, it is the live release key.** The script refuses to overwrite it, prints an error and touches nothing. Don't work around that: losing the password means losing the ability to update installed apps.
+
+The key must never change once users have installed an APK signed with it: Android refuses to update an app signed with a different key (the app has to be uninstalled first, so export or sync your notes). Local builds with `sh tools/android-build.sh` use a random debug key made on first run, so they can't update a CI build either; to sign locally with the release key, set `CARGO_APK_RELEASE_KEYSTORE` (path to `leafnotes-release.keystore`) and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD`. To see which key an APK carries: `apksigner verify --print-certs LeafNotes.apk`. With a Windows code-signing certificate in the two Windows secrets above, CI signs the program and the installer, so Windows no longer warns about an unknown publisher.
 
 For Google Drive, the Google Cloud project also needs the **Google Drive API** turned on. While its consent screen is in "Testing", Google ends sign-ins after 7 days; publish the app (the `drive.file` scope needs no review) to avoid that.
 
@@ -97,7 +114,7 @@ For Google Drive, the Google Cloud project also needs the **Google Drive API** t
 - `backups/`: a copy of the notes from each of the last 7 days (Settings ▸ Your data ▸ Daily backups)
 - `.lock`: held while Leaf Notes is open, so a second window doesn't save over the first
 
-Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups. The pages of locked sections are stored, synced and backed up only in encrypted form; pictures, PDFs and recordings on them are not encrypted.
+Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups. The pages of locked sections are stored, synced and backed up only in encrypted form, and so are the pictures, PDFs and recordings on them (`files/<name>_e<key id>.<ext>`, AES-256-GCM in 64 KiB chunks under a key derived from the section's). Settings ▸ Sync ▸ Sync diagnostics keeps a redacted log of sync rounds in `logs/sync.log`.
 
 Your AI key, WebDAV password and Google sign-in are kept in the system keyring: Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring, KWallet). The settings files keep an empty field. On Android they are encrypted with a key held by Android's key store. If no keyring is running on Linux, they stay in the app's own folder.
 
@@ -107,19 +124,22 @@ Your AI key, WebDAV password and Google sign-in are kept in the system keyring: 
 
 ```
 src/main.rs      start-up and --screenshot
-src/lib.rs       the app: state, saving, AI jobs, recording, sync glue
+src/lib.rs       the app struct and start-up
+src/app/         NotesApp behaviour by topic: pages, import, export, undo, save (+ sync glue),
+                 input, assistant (AI jobs), study, recording, frame (the eframe loop)
 src/chrome.rs    title bar, toolbar tabs, side panels, dialogs
 src/settings.rs  the Settings window
 src/canvas.rs    the page: paper, notes, ink, deck editor
 src/model.rs     notebooks, pages, notes, flashcards, saving
 src/rich.rs      text formatting      src/math.rs   LaTeX rendering
 src/hw.rs        offline handwriting recognition (models in assets/)
-src/sync.rs      sync and merging     src/ai.rs     AI providers
+src/sync/        sync: settings, url, merge, run, remote_{folder,dav,drive} behind a
+                 Remote trait, oauth (Google sign-in)     src/ai.rs     AI providers
 src/audio.rs     recording/playback   src/export.rs PDF export
 src/storage.rs   files on disk, page history     src/vault.rs, locks.rs  locked sections
 src/safety.rs    restore, import, conflict compare   src/index.rs  search in ink and PDFs
 src/welcome.rs   tour, help, What's new, crash reports   src/updates.rs  update notice
-src/transcribe.rs  recording transcripts   src/droid.rs + android/java  Android platform parts
+src/transcribe.rs  recording transcripts   src/droid.rs + src/ime.rs + android/java  Android platform parts (ImeView is the keyboard bridge)
 src/headless.rs  drawing without a window; click-through tests
 tools/handwriting/train.py   trains the handwriting models
 ```

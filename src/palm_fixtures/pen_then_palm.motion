@@ -1,0 +1,19 @@
+# Pen hovers and writes first, the palm settles on the glass mid-stroke.
+config grace=500 armed=0 palm_px=220
+0    HOVER_ENTER 0:stylus:400,400:0
+50   HOVER_MOVE 0:stylus:405,402:0
+100  DOWN 0:stylus:410,404:0
+    => PEN START 0
+110  MOVE 0:stylus:420,410:0
+    => PEN MOVE 0
+120  DOWN 0:finger:900,1200:70
+130  MOVE 0:finger:902,1201:75
+200  MOVE 0:stylus:440,420:0
+    => PEN MOVE 0
+250  UP 0:stylus:450,425:0
+    => PEN END 0
+260  UP 0:finger:902,1201:75
+270  HOVER_ENTER 0:stylus:450,425:0
+# a tap right after the stroke is still the hand holding the pen
+400  DOWN 1:finger:300,300:40
+420  UP 1:finger:300,300:40

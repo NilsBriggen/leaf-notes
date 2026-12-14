@@ -1,0 +1,6 @@
+# Pen tool armed: a tap shorter than the 40 ms hold is replayed as start + end when it lifts.
+config grace=500 armed=1 palm_px=220
+0    DOWN 0:finger:300,300:40
+20   UP 0:finger:300,300:40
+    => FINGER START 0
+    => FINGER END 0

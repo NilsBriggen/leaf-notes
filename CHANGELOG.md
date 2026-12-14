@@ -2,6 +2,82 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.5.0 — 2026-12-14
+
+Sync safety and encrypted attachments, plus the touch, sharing and writing-mode work below.
+
+**Pictures, PDFs and recordings in locked sections are encrypted**
+- A locked section's attachments are now encrypted on disk with the same password as its pages, one level down the same key hierarchy: password → Argon2id section key → HKDF-SHA256 file key. Locking a section encrypts the attachments it already has; anything added while it is open (pasted or imported pictures, PDFs and their printed pages, finished recordings, turned pictures) is encrypted at the next save. Sections locked with an older version get their attachments encrypted the first time they are opened.
+- The format (`LNENC` v1) is AES-256-GCM in 64 KiB chunks, each bound to its place in the file, so multi-hour recordings still stream from disk with seeking, and a changed, swapped or cut-off chunk is refused. Encrypted files carry the key's id in their name (`123_e…png`), so a PDF and its printed pages keep their shared stem.
+- Encrypted attachments sync as they are: the shared folder, WebDAV server or Google Drive never sees their contents. Plain copies left from before the lock are removed once the notes naming the encrypted copies are saved, on every device.
+- While the section is open, pictures show, recordings play and transcribe, PDFs print and export as before. "Open file" hands other apps a decrypted copy in a temporary folder that is emptied when the last locked section closes and at start (on Android, where other apps only get files through a copy in Downloads, Open stays greyed out for them). Taking the lock off a section turns its attachments back into plain files.
+
+**A safe lock for shared-folder sync (Dropbox, Syncthing, SMB)**
+- The `.sync.lock` file, judged stale by its modification time (which on a synced folder comes from another machine's clock), is replaced by a lease: `.sync.lease` with a device id, a random token, a heartbeat counter and a time-to-live. Taking it is an atomic rename followed by a read-back; the holder renews it every 10 s; a waiting device only takes over a lease it has itself watched stay unchanged for the whole 30 s, measured on its own monotonic clock. Clock differences between devices can no longer let two syncs write at once or block syncing for good. The lease is checked again right before `library.json` is written, which stays a compare-and-swap.
+- Update every device that syncs through the same folder: older versions don't know the lease.
+
+**Sync diagnostics**
+- `Settings ▸ Sync ▸ Sync diagnostics` keeps a small log of what each sync round did (provider, files up and down, retries, conflict copies, lease waits and take-overs, errors, timings) and exports it as a report to send along with a question. It rotates at 128 KB (three files at most), and every line is redacted twice: passwords, sign-ins, user names, e-mail addresses, server and folder paths, tokens and anything in quotes are replaced; note titles and text are never written to it.
+
+**Tests**
+- Property tests (`proptest`) of the merge and the sync round: random edits and syncs on two and three devices converge, merging is idempotent, which side is "this device" changes nothing about what survives, and no word anyone wrote is lost — through the merge alone and through real rounds over a shared folder.
+- The code base is formatted with `rustfmt` (`rustfmt.toml`: 160 columns), so `cargo fmt --check` can run in CI.
+
+**Share into Leaf Notes: you choose where it goes**
+- Sharing a link, text, a picture or a file from another app (Chrome, Gallery, Files, …) now opens an **Add to a page** sheet instead of dropping it onto the open page: pick the notebook, then the section, then a page or **New page here**, and tap Add. It starts where your last share went (the first time: the page you have open); Cancel, ✕, Back and Esc add nothing and delete the copy that was made for it.
+- A link arrives as a link block with the page title and address (Chrome sends only those, so that is all there is: the page's content is not fetched). Text that is only one address, or a title and an address, becomes a link; any other text becomes note blocks as before. Only `http` and `https` addresses become links. Pictures become image blocks; PDFs are still printed onto the page.
+- A new page goes last in its section and is named after what was shared (you can change the name in the sheet). Locked sections are shown with 🔒 and can't be picked; flashcard decks are not offered.
+- Works when the share starts the app and when it is already running. Several shares in a row (a few pictures) join one sheet. The sheet has 44 dp targets, doesn't move while you choose, and keeps Cancel and Add above the keyboard (on a short screen the whole sheet scrolls).
+- Test steps for the device: `docs/share-test-protocol.md`.
+
+**A tap outside a text field drops focus**
+- On a touch screen, a finger tap on empty paper no longer starts a note or opens the keyboard: "Click empty paper to type" now starts **off** on touch layouts (Android, touch screens). New notes come from the Insert tab's Text button. Switch it on in Settings ▸ Notes & pages if you like it; once you have chosen, your choice stays. With a mouse it stays on.
+- On a touch screen, tapping empty paper (or just beside a note) while you are typing now ends the typing: the cursor goes and the keyboard hides. It no longer starts a new note under your finger and keeps the keyboard up. With a mouse nothing changes.
+- After Back has hidden the keyboard, only a tap on the field itself brings it back. A tap anywhere else drops the cursor and the keyboard stays down.
+- Tests drive the real app and the keyboard rules together (tap outside, Back, tap into a field, Server → Key switching).
+
+**The toolbar no longer moves the page under the pen**
+- On touch screens the open toolbar floats over the top of the page instead of pushing it down, so when it folds after your first stroke (or the first key typed), or opens again from its handle, the page and the ink stay exactly where they were. Before, the page slid up by the height of the toolbar (about 2 cm on the Tab S11) the moment the pen lifted.
+- While it is open the toolbar covers the top of the page; scroll the page or let it fold (it does after the first stroke). The room above the page for the toolbar's handle is the same open or folded, and leaving writing mode puts the page back where it was.
+- New tests: a point on the page, and every pixel under the toolbar, keep their place when the toolbar folds, unfolds, or the keyboard hides it, on the Tab S11 and a phone in both orientations, at the top of the page and scrolled; and ink stays under the pen when the toolbar folds after a real stroke.
+
+**Dialogs and Settings fit phones and tablets, with the keyboard open**
+- Every dialog (Settings, page jump, lock, history, bin, help, tour, study, restore, and the rest) now takes the room that is really left: the screen minus the status bar, the navigation bar and the keyboard, minus 16 dp. If its content is taller it scrolls inside the dialog instead of running off the screen.
+- On phones a dialog is a full-width sheet standing on top of the keyboard (rounded at the top), with 48 dp buttons, tabs and list rows. On a tablet, like the Galaxy Tab S11 in either orientation, it stays a centred card in what the keyboard leaves. A phone on its side with the keyboard up drops Settings' title row so the page keeps its height.
+- A text field in a dialog or in Settings that you tap (or that the keyboard slides over) scrolls to the middle of its page when it isn't fully in view, so the API key, server address and password boxes are never under the keyboard.
+- The assistant pane is at most half the width of a tablet in portrait.
+- New layout tests: every dialog on the phone and tablet sizes, portrait and landscape, with and without the keyboard.
+
+**Writing mode**
+- `⛶ Focus` (View tab), the `⛶` button in the tablet title bar, `⋯ ▸ Writing mode` on phones and `F11` now hide every bar: title bar, toolbar, status bar, notebook and assistant panes, the page's breadcrumb row and the audio bar. The page fills the screen; on Android the system status and navigation bars go too (swipe from the screen's edge to see them for a moment).
+- A translucent 40 dp handle hangs at the top of the page. Tap it, or swipe down from it or from the top edge of the page, to bring everything back (the toolbar opens too on touch screens). `Esc`, Android's Back and `F11` do the same, as does anything that asks for a notebook pane (search, `Ctrl+B`).
+- Lecture audio stays as the floating pill. While a recording runs the pill is red with the running time, ⚑ (mark this moment) and ■ (stop), since the title bar's timer is hidden. Only warnings (⚠) still float over the page.
+- `Settings ▸ Appearance ▸ Writing mode by itself` starts it after 30 s, 1, 2 or 5 minutes of writing (strokes or typing; pauses under 20 s count as writing; never mid-stroke). Writing mode is remembered between sessions.
+- Turning the tablet keeps writing mode on and the handle centred on the page.
+
+**Lecture audio on touch screens**
+- Playing a recording is one small pill (32 dp: play/pause, the time and a chevron) floating over the bottom-left of the page instead of a full-width bar under the title, so it takes no room from the page. The chevron opens the scrubber, ±10 s, speed, tap-to-jump and the recording menu upwards, over the page.
+- Audio still playing from another page is the same pill with that page's title (tap it to go there) and a ✕: the mini-player bar is gone on touch screens. While recording, the one indicator is the red timer in the title bar.
+- The desktop layout is unchanged.
+
+**Toolbar on phones and tablets**
+- On touch screens the toolbar starts folded away, so the page gets the whole screen. A small ▾ handle floats at the top of the page: tap it, or swipe down from it, to bring the toolbar back (the tab chip in the title bar still works too).
+- It folds away again after your first stroke (when the pen lifts, never in the middle of one) or your first keystroke. `Settings ▸ Appearance ▸ Fold the toolbar while writing` turns that off.
+- Phones get a one-row strip of the tools you use most: type, pen, eraser, undo, insert and more. Insert lists notes, tables, pictures and equations; More slides up a sheet with every toolbar tab, and picking a tab from the title bar's chip opens that sheet too.
+- Tablets keep the full toolbar, now with a faded edge instead of sideways chevrons and a scroll bar; drag it with a finger.
+- The folded state is never saved as your desktop choice, and a keyboard opening or closing no longer opens or folds the toolbar.
+- Screenshots: `leafnotes --screenshot out.png --size 411x891 --ppp 2.625 --touch --toolbar draw --sheet` draws the unfolded toolbar and the phone sheet.
+
+**Pen & palm rejection (Android)**
+- Your resting hand no longer draws, pans, zooms or undoes: while the S Pen hovers over the screen, touches it, or did so in the last 500 ms, finger and palm touches are ignored, and fingers already down are cancelled. Contacts the system flags as palms, or that are far wider than a fingertip, are ignored too, and a new finger-down waits 40 ms while a pen tool is armed.
+- New setting `Settings ▸ Pen & input ▸ Palm rejection time` (0–1500 ms, default 500; 0 = only while the pen touches).
+- A two-finger tap right after the pen no longer counts as Undo.
+
+**Keyboard and window insets (Android)**
+- The app now draws edge to edge and gets the status bar, navigation bar, display cutout and keyboard sizes pushed by Android the moment they change, instead of asking every 0.3–1 s. The page re-fits in the same frame the keyboard opens; a keyboard that floats takes no room, and a short or split keyboard is recognised too (there is no 150 dp rule any more).
+- The keyboard is shown when a text field gets focus and hidden shortly after the last one loses it. Tapping from one field to the next, or into the field you are already typing in, no longer makes it flicker; tapping the field again after pressing Back brings it back.
+- Settings fields keep their focus when the layout around them changes.
+
 ## 0.4.1 — 2026-11-27
 
 A comprehensive UI, drawing, responsiveness, dark-mode, and localization polish pass resolving 33 visual and interaction quirks across desktop and mobile.

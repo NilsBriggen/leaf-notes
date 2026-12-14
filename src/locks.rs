@@ -1,6 +1,7 @@
 //! Password-locked sections (encryption in vault.rs). An opened section's key lives only in
 //! memory for this session; everything written to disk, synced or backed up is the sealed form.
 use crate::chrome::danger_color;
+use crate::chrome::sheet::Reveal;
 use crate::*;
 use eframe::egui::RichText;
 use zeroize::{Zeroize, Zeroizing};
@@ -35,19 +36,17 @@ fn pages_hash(pages: &[Page]) -> u64 {
 /// replace every unsealed occurrence (including inside `TrashItem::Notebook`) with the sealed form
 /// and drop its deleted pages from their bins. Unreadable files stay untouched.
 pub(crate) fn lock_in_backups(dir: &std::path::Path, sec: &Section) {
-    const FIXED: &[&str] = &[
-        "sync-base.json",
-        "library.json.backup",
-        "notebooks.json.before-split",
-        "notes.prev.json",
-    ];
+    const FIXED: &[&str] = &["sync-base.json", "library.json.backup", "notebooks.json.before-split", "notes.prev.json"];
     let named = |p: &std::path::Path| {
-        p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-            FIXED.contains(&n)
-                || (n.ends_with(".json") && (n.starts_with("before-restore-") || n.starts_with("before-sync-")))
-        })
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| FIXED.contains(&n) || (n.ends_with(".json") && (n.starts_with("before-restore-") || n.starts_with("before-sync-"))))
     };
-    let files = std::fs::read_dir(dir.join("backups")).into_iter().flatten().flatten().map(|e| e.path())
+    let files = std::fs::read_dir(dir.join("backups"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
         .chain(std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| named(p)));
     for f in files {
         let Ok(mut s) = std::fs::read(&f).map_err(|_| ()).and_then(|b| serde_json::from_slice::<Store>(&b).map_err(|_| ())) else { continue };
@@ -80,7 +79,9 @@ pub(crate) fn lock_in_backups(dir: &std::path::Path, sec: &Section) {
         let n = s.trash.len();
         s.trash.retain(|t| !matches!(&t.item, TrashItem::Page { section, .. } if *section == sec.id));
         if changed || s.trash.len() != n {
-            if let Ok(b) = serde_json::to_vec(&s) { let _ = crate::storage::write_atomic(&f, &b); }
+            if let Ok(b) = serde_json::to_vec(&s) {
+                let _ = crate::storage::write_atomic(&f, &b);
+            }
         }
     }
 }
@@ -90,10 +91,56 @@ impl NotesApp {
         self.store.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()).find(|s| s.id == id)
     }
 
+    /// The attachments folder that locking and unlocking work on (none for an in-memory app).
+    pub(crate) fn attach_dir(&self) -> Option<std::path::PathBuf> {
+        self.st.locks.files_dir.clone().or_else(|| self.st.persist.then(|| data_dir().join("files")))
+    }
+
+    /// The recording being written right now (never touched until it's finished).
+    fn busy_file(&self) -> Option<String> {
+        self.st.audio.recorder.as_ref().and_then(|(r, ..)| r.path.file_name().and_then(|n| n.to_str()).map(String::from))
+    }
+
+    /// Keep the attachment key ring in step with the locked sections open right now, so pictures,
+    /// recordings and PDFs of exactly those sections can be read.
+    pub(crate) fn sync_attachment_keys(&mut self) {
+        let keys: Vec<vault::Key> = self.st.locks.keys.values().map(|(salt, k)| attach::file_key(k, salt)).collect();
+        if keys.is_empty() && self.st.persist {
+            // the copies made for other apps go once nothing is open any more
+            attach::clear_opened();
+        }
+        attach::set_keys(self.st.locks.ring, keys);
+    }
+
+    /// Encrypt the attachments of opened locked sections that are still plain: ones added since the
+    /// last save, and (the first time a section locked by an older version is opened) the ones it had.
+    /// The pages, and undo, point at the encrypted copies; the plain ones go once that's saved.
+    fn seal_open_attachments(&mut self) {
+        if self.st.locks.keys.is_empty() {
+            return;
+        }
+        let Some(dir) = self.attach_dir() else { return };
+        let busy = self.busy_file();
+        let mut renamed = HashMap::new();
+        let keys = &self.st.locks.keys;
+        for s in self.store.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()).filter(|s| s.lock.is_some()) {
+            let Some((salt, key)) = keys.get(&s.id) else { continue };
+            renamed.extend(attach::seal_page_files(&mut s.pages, &dir, &attach::file_key(key, salt), busy.as_deref()));
+        }
+        if !renamed.is_empty() {
+            attach::rename_refs(self.st.undo.iter_mut().chain(self.st.redo.iter_mut()).map(|(_, p)| p), &renamed);
+            self.st.cache.derived_dirty = true;
+        }
+    }
+
     /// The notes as they may leave memory: opened locked sections sealed again (re-encrypted only
     /// when their pages changed). None when nothing is locked, so the live notes can be used as is.
+    /// Pictures, PDFs and recordings added to opened locked sections are encrypted first.
     pub(crate) fn sealed(&mut self) -> Option<Store> {
-        if !self.store.notebooks.iter().flat_map(|n| &n.sections).any(|s| s.lock.is_some()) { return None; }
+        if !self.store.notebooks.iter().flat_map(|n| &n.sections).any(|s| s.lock.is_some()) {
+            return None;
+        }
+        self.seal_open_attachments();
         let mut out = self.store.clone();
         for s in out.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()) {
             let Some(lock) = &s.lock else { continue };
@@ -103,7 +150,10 @@ impl NotesApp {
                 let sealed = match self.st.locks.seal_cache.get(&s.id) {
                     Some((ch, l)) if *ch == h && l.salt == *salt && l.v == vault::V_ARGON2 => l.clone(),
                     _ => match vault::seal(key, s.id, salt, &s.pages) {
-                        Ok(l) => { self.st.locks.seal_cache.insert(s.id, (h, l.clone())); l }
+                        Ok(l) => {
+                            self.st.locks.seal_cache.insert(s.id, (h, l.clone()));
+                            l
+                        }
                         Err(_) => {
                             self.st.say("⚠ A locked section couldn't be encrypted, so its latest changes aren't saved yet.");
                             self.st.dirty = true;
@@ -140,23 +190,33 @@ impl NotesApp {
                 }
             }
         }
+        self.sync_attachment_keys();
         store
     }
 
-    /// Finish locking a section once the key and sealed blob have been derived.
-    fn finish_lock_section(&mut self, id: u64, salt: String, key: vault::Key, lock: Lock) -> Result<(), String> {
+    /// Finish locking a section once the key and sealed blob have been derived. `files`: its
+    /// attachments under their encrypted names (None: as the pages name them).
+    fn finish_lock_section(&mut self, id: u64, salt: String, key: vault::Key, lock: Lock, files: Option<Vec<String>>) -> Result<(), String> {
+        let dir = self.attach_dir();
         let s = self.section_mut(id).ok_or("no such section")?;
         let mut ids: Vec<u64> = s.pages.iter().map(|p| p.id).collect();
-        s.locked_files = collect_page_files(&s.pages);
+        s.locked_files = files.unwrap_or_else(|| collect_page_files(&s.pages));
         s.lock = Some(lock);
         s.pages = vec![s.placeholder()];
         let (name, color, locked) = (s.name.clone(), s.color, s.clone());
         let nb_name = self.store.notebooks.iter().find(|n| n.sections.iter().any(|s| s.id == id)).map(|n| n.name.clone()).unwrap_or_default();
+        let fkey = attach::file_key(&key, &salt);
         for t in self.store.trash.iter_mut() {
             let TrashItem::Page { notebook, section, page } = &t.item else { continue };
-            if *section != id { continue; }
+            if *section != id {
+                continue;
+            }
             let bin_id = new_id();
-            let Ok(l) = vault::seal(&key, bin_id, &salt, std::slice::from_ref(page)) else { continue };
+            let mut page = page.clone();
+            if let Some(dir) = &dir {
+                attach::seal_page_files(std::slice::from_mut(&mut page), dir, &fkey, None);
+            }
+            let Ok(l) = vault::seal(&key, bin_id, &salt, std::slice::from_ref(&page)) else { continue };
             ids.push(page.id);
             let mut sec = Section {
                 id: bin_id,
@@ -164,16 +224,19 @@ impl NotesApp {
                 color,
                 pages: vec![],
                 lock: Some(l),
-                locked_files: collect_page_files(std::slice::from_ref(page)),
+                locked_files: collect_page_files(std::slice::from_ref(&page)),
             };
             sec.pages = vec![sec.placeholder()];
-            t.item = TrashItem::Section { notebook: *notebook, section: sec };
+            let notebook = *notebook;
+            t.item = TrashItem::Section { notebook, section: sec };
             t.label = tf!("A page from {nb} › {name} (locked)", nb = nb_name, name = name);
             t.at = None;
         }
         if self.st.persist {
             // Flush any queued background save before scrubbing disk copies so a stale write can't resurrect plaintext.
-            if let Some(w) = &self.st.save_worker { w.flush(); }
+            if let Some(w) = &self.st.save_worker {
+                w.flush();
+            }
             let dir = data_dir();
             for p in &ids {
                 let _ = std::fs::remove_file(dir.join("pages").join(format!("{p}.json")));
@@ -191,25 +254,37 @@ impl NotesApp {
     /// Encrypt a section with a new password and close it (synchronous — used in tests).
     #[cfg(test)]
     pub(crate) fn lock_section(&mut self, id: u64, password: &str) -> Result<(), String> {
-        let pages = self.section_mut(id).ok_or("no such section")?.pages.clone();
+        let mut pages = self.section_mut(id).ok_or("no such section")?.pages.clone();
         let salt = vault::new_salt()?;
         let key = vault::key(password, &salt)?;
+        let files = self.attach_dir().map(|dir| {
+            attach::seal_page_files(&mut pages, &dir, &attach::file_key(&key, &salt), None);
+            collect_page_files(&pages)
+        });
         let lock = vault::seal(&key, id, &salt, &pages)?;
-        self.finish_lock_section(id, salt, key, lock)
+        self.finish_lock_section(id, salt, key, lock, files)
     }
 
-    /// Start encrypting a section on a background thread so Argon2id never stalls the UI.
+    /// Start encrypting a section on a background thread so Argon2id never stalls the UI. Its
+    /// pictures, PDFs and recordings are encrypted there too (the plain copies go after the next save).
     pub(crate) fn start_lock_section(&mut self, id: u64, password: String) {
-        if self.st.locks.pending.is_some() { return; }
-        let Some(pages) = self.section_mut(id).map(|s| s.pages.clone()) else { return };
+        if self.st.locks.pending.is_some() {
+            return;
+        }
+        let Some(mut pages) = self.section_mut(id).map(|s| s.pages.clone()) else { return };
+        let (dir, busy) = (self.attach_dir(), self.busy_file());
         let pw = Zeroizing::new(password);
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let res = (|| {
                 let salt = vault::new_salt()?;
                 let key = vault::key(&pw, &salt)?;
+                let fkey = attach::file_key(&key, &salt);
+                if let Some(dir) = &dir {
+                    attach::seal_page_files(&mut pages, dir, &fkey, busy.as_deref());
+                }
                 let lock = vault::seal(&key, id, &salt, &pages)?;
-                Ok((salt, key, lock))
+                Ok((salt, key, lock, collect_page_files(&pages)))
             })();
             let _ = tx.send(res);
         });
@@ -252,7 +327,9 @@ impl NotesApp {
 
     /// Start decrypting a locked section on a background thread so Argon2id never stalls the UI.
     pub(crate) fn start_unlock_section(&mut self, id: u64, password: String) {
-        if self.st.locks.pending.is_some() { return; }
+        if self.st.locks.pending.is_some() {
+            return;
+        }
         let Some(lock) = self.section_mut(id).and_then(|s| s.lock.clone()) else { return };
         let pw = Zeroizing::new(password);
         let (tx, rx) = channel();
@@ -284,19 +361,17 @@ impl NotesApp {
                 }
             },
             PendingLockOp::Lock { section, rx } => match rx.try_recv() {
-                Ok(Ok((salt, key, lock))) => {
-                    match self.finish_lock_section(section, salt, key, lock) {
-                        Ok(()) => {
-                            if matches!(self.st.modals.top(), Some(ActiveModal::LockPrompt(_))) {
-                                self.st.modals.pop();
-                            }
-                            self.st.say("Section locked. Its pages are encrypted.");
+                Ok(Ok((salt, key, lock, files))) => match self.finish_lock_section(section, salt, key, lock, Some(files)) {
+                    Ok(()) => {
+                        if matches!(self.st.modals.top(), Some(ActiveModal::LockPrompt(_))) {
+                            self.st.modals.pop();
                         }
-                        Err(e) => {
-                            self.st.say(format!("⚠ {e}"));
-                        }
+                        self.st.say("Section locked. Its pages are encrypted.");
                     }
-                }
+                    Err(e) => {
+                        self.st.say(format!("⚠ {e}"));
+                    }
+                },
                 Ok(Err(e)) => {
                     self.st.say(format!("⚠ {e}"));
                 }
@@ -313,19 +388,30 @@ impl NotesApp {
 
     /// A locked section on its way to Recently deleted: sealed now, so the bin never holds its pages in plain text.
     pub(crate) fn close_for_bin(&mut self, s: &mut Section) {
-        if s.lock.is_none() { return; }
+        if s.lock.is_none() {
+            return;
+        }
         if let Some((salt, key)) = self.st.locks.keys.remove(&s.id) {
+            if let Some(dir) = self.attach_dir() {
+                attach::seal_page_files(&mut s.pages, &dir, &attach::file_key(&key, &salt), self.busy_file().as_deref());
+            }
             s.locked_files = collect_page_files(&s.pages);
-            if let Ok(l) = vault::seal(&key, s.id, &salt, &s.pages) { s.lock = Some(l); }
+            if let Ok(l) = vault::seal(&key, s.id, &salt, &s.pages) {
+                s.lock = Some(l);
+            }
             self.st.locks.seal_cache.remove(&s.id);
+            self.sync_attachment_keys();
         }
         s.pages = vec![s.placeholder()];
     }
 
     /// A page deleted from an opened locked section, as a one-page locked section with the same password.
     #[allow(clippy::result_large_err)]
-    pub(crate) fn sealed_page_for_bin(&mut self, from: &Section, page: Page) -> Result<Section, Page> {
+    pub(crate) fn sealed_page_for_bin(&mut self, from: &Section, mut page: Page) -> Result<Section, Page> {
         let (Some(_), Some((salt, key))) = (&from.lock, self.st.locks.keys.get(&from.id)) else { return Err(page) };
+        if let Some(dir) = self.attach_dir() {
+            attach::seal_page_files(std::slice::from_mut(&mut page), &dir, &attach::file_key(key, salt), self.busy_file().as_deref());
+        }
         let bin_id = new_id();
         let Ok(l) = vault::seal(key, bin_id, salt, std::slice::from_ref(&page)) else { return Err(page) };
         let mut s = Section {
@@ -343,8 +429,7 @@ impl NotesApp {
     /// Close an opened locked section again.
     pub(crate) fn relock(&mut self, id: u64) {
         if let Some(sealed) = self.sealed() {
-            let found = sealed.notebooks.iter().flat_map(|n| &n.sections).find(|s| s.id == id)
-                .map(|s| (s.lock.clone(), s.locked_files.clone()));
+            let found = sealed.notebooks.iter().flat_map(|n| &n.sections).find(|s| s.id == id).map(|s| (s.lock.clone(), s.locked_files.clone()));
             if let (Some((Some(lock), lf)), Some(s)) = (found, self.section_mut(id)) {
                 s.lock = Some(lock);
                 s.locked_files = lf;
@@ -356,10 +441,17 @@ impl NotesApp {
         self.after_lock_change();
     }
 
-    /// Take the lock off an opened section (its pages become ordinary pages again).
+    /// Take the lock off an opened section (its pages become ordinary pages again, and so do their
+    /// pictures, PDFs and recordings: plain copies under the plain names).
     pub(crate) fn remove_lock(&mut self, id: u64) {
-        if !self.st.locks.keys.contains_key(&id) { return; }
+        if !self.st.locks.keys.contains_key(&id) {
+            return;
+        }
+        let dir = self.attach_dir();
         if let Some(s) = self.section_mut(id) {
+            if let Some(dir) = &dir {
+                attach::unseal_page_files(&mut s.pages, dir);
+            }
             s.lock = None;
             s.locked_files.clear();
         }
@@ -370,6 +462,7 @@ impl NotesApp {
 
     fn after_lock_change(&mut self) {
         crate::sync::dedupe(&mut self.store);
+        self.sync_attachment_keys();
         self.st.canvas.selected.clear();
         self.st.canvas.editing = None;
         self.st.undo.clear();
@@ -387,51 +480,71 @@ impl NotesApp {
 
     /// New pages can't go into a closed locked section.
     pub(crate) fn section_open_for_writing(&mut self) -> bool {
-        if self.section().sealed() { self.st.say("Unlock this section first."); false } else { true }
+        if self.section().sealed() {
+            self.st.say("Unlock this section first.");
+            false
+        } else {
+            true
+        }
     }
 
     pub(crate) fn lock_window(&mut self, ctx: &egui::Context, mut lp: LockPrompt) -> Option<LockPrompt> {
         let busy = matches!(self.st.locks.pending, Some(PendingLockOp::Lock { .. }));
         let (mut go, mut cancel) = (false, false);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        let max_modal_h = (ctx.content_rect().height() - 60.0 - self.st.bars[0] - self.st.bars[1]).max(180.0);
-        let modal = egui::Modal::new(egui::Id::unique("lock-section")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 420.0));
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            ui.spacing_mut().scroll.bar_width = 5.0;
-            egui::ScrollArea::vertical().id_salt("lock-outer").max_height(max_modal_h).show(ui, |ui| {
-                ui.label(RichText::new(tr("Lock this section")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
-                ui.add_space(6.0);
-                ui.label(tr("Its pages are encrypted with this password. You'll need it to open them, also on your other devices."));
-                ui.label(RichText::new(tr("If you forget the password, these pages can't be recovered. Nobody can reset it.")).color(danger_color(ui)));
-                ui.label(RichText::new(tr("Pictures, PDFs and recordings on these pages are not encrypted.")).weak());
-                ui.add_space(8.0);
-                let pw_id = egui::Id::unique(("lock-pw", lp.section));
-                let again_id = egui::Id::unique(("lock-again", lp.section));
-                ui.add_enabled_ui(!busy, |ui| {
-                    let r1 = ui.add(egui::TextEdit::singleline(&mut lp.pw).id(pw_id).password(true).hint_text(tr("Password")).desired_width(f32::INFINITY));
-                    let r2 = ui.add(egui::TextEdit::singleline(&mut lp.again).id(again_id).password(true).hint_text(tr("The same password again")).desired_width(f32::INFINITY));
-                    if ui.memory(|m| m.focused().is_none()) {
-                        r1.request_focus();
+        let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
+        let modal =
+            crate::chrome::sheet::modal(ctx, fit, egui::Id::unique("lock-section"), crate::chrome::sheet::Spec::new(420.0).no_scroll(), |ui, max_modal_h| {
+                egui::ScrollArea::vertical().id_salt("lock-outer").max_height(max_modal_h).auto_shrink([false, true]).show(ui, |ui| {
+                    ui.label(RichText::new(tr("Lock this section")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
+                    ui.add_space(6.0);
+                    ui.label(tr("Its pages are encrypted with this password. You'll need it to open them, also on your other devices."));
+                    ui.label(RichText::new(tr("If you forget the password, these pages can't be recovered. Nobody can reset it.")).color(danger_color(ui)));
+                    ui.label(RichText::new(tr("Pictures, PDFs and recordings on these pages are encrypted with it too.")).weak());
+                    ui.add_space(8.0);
+                    let pw_id = egui::Id::unique(("lock-pw", lp.section));
+                    let again_id = egui::Id::unique(("lock-again", lp.section));
+                    ui.add_enabled_ui(!busy, |ui| {
+                        let r1 = ui
+                            .add(egui::TextEdit::singleline(&mut lp.pw).id(pw_id).password(true).hint_text(tr("Password")).desired_width(f32::INFINITY))
+                            .reveal();
+                        let r2 = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut lp.again)
+                                    .id(again_id)
+                                    .password(true)
+                                    .hint_text(tr("The same password again"))
+                                    .desired_width(f32::INFINITY),
+                            )
+                            .reveal();
+                        if ui.memory(|m| m.focused().is_none()) {
+                            r1.request_focus();
+                        }
+                        if (r1.has_focus() || r2.has_focus() || r1.lost_focus() || r2.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            go = true;
+                        }
+                    });
+                    if !lp.error.is_empty() {
+                        ui.label(RichText::new(&lp.error).color(danger_color(ui)));
                     }
-                    if (r1.has_focus() || r2.has_focus() || r1.lost_focus() || r2.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        go = true;
-                    }
-                });
-                if !lp.error.is_empty() { ui.label(RichText::new(&lp.error).color(danger_color(ui))); }
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    if busy {
-                        ui.spinner();
-                        ui.label(tr("Encrypting…"));
-                    } else {
-                        if ui.add(egui::Button::new(RichText::new(tr("🔒  Lock")).color(Color32::WHITE)).fill(accent_base())).clicked() { go = true; }
-                        if ui.button(tr("Cancel")).clicked() { cancel = true; }
-                    }
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if busy {
+                            ui.spinner();
+                            ui.label(tr("Encrypting…"));
+                        } else {
+                            if ui.add(crate::touch::button(RichText::new(tr("🔒  Lock")).color(Color32::WHITE)).fill(accent_base())).clicked() {
+                                go = true;
+                            }
+                            if ui.button(tr("Cancel")).clicked() {
+                                cancel = true;
+                            }
+                        }
+                    });
                 });
             });
-        });
-        if !busy && (cancel || modal.should_close()) { return None; }
+        if !busy && (cancel || modal.should_close()) {
+            return None;
+        }
         if !busy && go {
             lp.error = if lp.pw.chars().count() < 6 {
                 tr("Use at least 6 characters.").into()
@@ -450,11 +563,7 @@ impl NotesApp {
     }
 }
 
-fn unlock_worker(
-    section_id: u64,
-    lock: &Lock,
-    password: &str,
-) -> Result<(String, vault::Key, Vec<Page>, Option<Lock>), String> {
+fn unlock_worker(section_id: u64, lock: &Lock, password: &str) -> Result<(String, vault::Key, Vec<Page>, Option<Lock>), String> {
     let key = vault::derive_key(password, &lock.salt, lock.v)?;
     let pages = vault::open(&key, section_id, lock).map_err(|_| tr("Wrong password.").to_string())?;
     if lock.v == vault::V_PBKDF2 {
@@ -470,6 +579,79 @@ fn unlock_worker(
 
 #[cfg(test)]
 mod tests {
+    use crate::model::{block, Kind, Recording};
+
+    /// Pictures, PDFs and recordings of a locked section are encrypted on disk with the section's key,
+    /// readable only while it's open, and plain again once the lock comes off.
+    #[test]
+    fn locked_section_attachments_are_encrypted_on_disk() {
+        let dir = std::env::temp_dir().join(format!("ln-lockfiles-{}", crate::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = crate::safety::tests::app();
+        app.st.locks.files_dir = Some(dir.clone());
+        let pic = b"\x89PNG secret picture".to_vec();
+        std::fs::write(dir.join("11.png"), &pic).unwrap();
+        std::fs::write(dir.join("12.pdf"), b"%PDF secret handout").unwrap();
+        std::fs::write(dir.join("13.wav"), b"RIFF secret lecture").unwrap();
+        let sec = app.store.notebooks[0].sections[0].id;
+        {
+            let p = &mut app.store.notebooks[0].sections[0].pages[0];
+            p.blocks.push(block(0.0, 0.0, 100.0, Kind::Image { file: "11.png".into() }));
+            p.blocks.push(block(0.0, 0.0, 100.0, Kind::File { file: "12.pdf".into(), name: "Handout.pdf".into(), size: 19 }));
+            p.recordings.push(Recording { id: 77, file: "13.wav".into(), start: 0.0, secs: 1.0 });
+        }
+        app.lock_section(sec, "hunter22").unwrap();
+        let s = app.store.notebooks[0].sections[0].clone();
+        assert_eq!(s.locked_files.len(), 3);
+        for f in &s.locked_files {
+            assert!(crate::attach::is_sealed_name(f), "{f}");
+            let raw = std::fs::read(dir.join(f)).unwrap();
+            assert!(!String::from_utf8_lossy(&raw).contains("secret"), "{f} is encrypted on disk");
+            assert!(crate::attach::read(&dir.join(f)).is_err(), "nothing opens {f} while the section is locked");
+        }
+        // what the save cleans up once the notes naming the encrypted copies are on disk
+        assert_eq!(crate::storage::remove_stale_plaintexts(dir.parent().unwrap(), &app.store), 0, "another folder: nothing");
+        let home = dir.join("home");
+        std::fs::create_dir_all(home.join("files")).unwrap();
+        for f in ["11.png", "12.pdf", "13.wav"] {
+            std::fs::copy(dir.join(f), home.join("files").join(f)).unwrap();
+        }
+        assert_eq!(crate::storage::gc_local_files(&app.store, &home, None, 0), 0, "the clean-up keeps them until the save");
+        assert_eq!(crate::storage::remove_stale_plaintexts(&home, &app.store), 3, "the plain copies go");
+
+        // opened: readable through the key ring, and new attachments get encrypted on save
+        app.unlock_section(sec, "hunter22").unwrap();
+        let open = &app.store.notebooks[0].sections[0].pages[0];
+        let png = open.blocks.iter().find_map(|b| if let Kind::Image { file } = &b.kind { Some(file.clone()) } else { None }).unwrap();
+        assert_eq!(crate::attach::read(&dir.join(&png)).unwrap(), pic);
+        std::fs::write(dir.join("14.png"), b"new secret").unwrap();
+        app.store.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 100.0, Kind::Image { file: "14.png".into() }));
+        let sealed = app.sealed().unwrap();
+        let files = &sealed.notebooks[0].sections[0].locked_files;
+        assert_eq!(files.len(), 4);
+        assert!(files.iter().all(|f| crate::attach::is_sealed_name(f)), "{files:?}");
+        assert!(!serde_json::to_string(&sealed).unwrap().contains("\"14.png\""), "the plain name is gone");
+        // a page deleted from it takes its encrypted files along, still readable with the same password
+        let Ok(bin) = app.sealed_page_for_bin(&app.store.notebooks[0].sections[0].clone(), app.store.notebooks[0].sections[0].pages[0].clone()) else {
+            panic!("kept locked")
+        };
+        assert!(bin.locked_files.iter().all(|f| crate::attach::is_sealed_name(f)));
+
+        // relocked: unreadable again
+        app.relock(sec);
+        assert!(crate::attach::read(&dir.join(&png)).is_err());
+
+        // the lock comes off: plain files under plain names
+        app.unlock_section(sec, "hunter22").unwrap();
+        app.remove_lock(sec);
+        let mut names = crate::model::collect_page_files(&app.store.notebooks[0].sections[0].pages);
+        names.sort();
+        assert_eq!(names, ["11.png", "12.pdf", "13.wav", "14.png"]);
+        assert_eq!(std::fs::read(dir.join("11.png")).unwrap(), pic);
+        assert_eq!(std::fs::read(dir.join("14.png")).unwrap(), b"new secret");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn locked_sections_never_leave_memory_in_plain_text() {
         let mut app = crate::safety::tests::app();
@@ -554,7 +736,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ln-lockbk-{}", crate::new_id()));
         std::fs::create_dir_all(dir.join("backups")).unwrap();
         let mut old = app.store.clone();
-        old.trash.push(crate::Trashed { label: "x".into(), deleted: 1, item: crate::TrashItem::Page { notebook: 0, section: sec.id, page: sec.pages[0].clone() }, at: None });
+        old.trash.push(crate::Trashed {
+            label: "x".into(),
+            deleted: 1,
+            item: crate::TrashItem::Page { notebook: 0, section: sec.id, page: sec.pages[0].clone() },
+            at: None,
+        });
         old.trash.push(crate::Trashed { label: "nb".into(), deleted: 2, item: crate::TrashItem::Notebook(app.store.notebooks[0].clone()), at: None });
         let bytes = serde_json::to_vec(&old).unwrap();
         let targets = [
@@ -566,7 +753,9 @@ mod tests {
             "notebooks.json.before-split",
             "notes.prev.json",
         ];
-        for f in targets { std::fs::write(dir.join(f), &bytes).unwrap(); }
+        for f in targets {
+            std::fs::write(dir.join(f), &bytes).unwrap();
+        }
         std::fs::write(dir.join("backups/broken.json"), b"{").unwrap();
         app.lock_section(sec.id, "hunter22").unwrap();
         super::lock_in_backups(&dir, &app.store.notebooks[0].sections[0]);
@@ -606,7 +795,9 @@ mod tests {
         app.lock_section(target, "hunter22").unwrap();
         (app.nb, app.sec, app.pg) = (0, 0, 0);
         let n = app.store.trash.len();
-        if let crate::TrashItem::Page { section, .. } = &mut app.store.trash[n - 1].item { *section = target; }
+        if let crate::TrashItem::Page { section, .. } = &mut app.store.trash[n - 1].item {
+            *section = target;
+        }
         app.restore(n - 1);
         assert_eq!(app.store.trash.len(), n, "stays in the bin");
         assert!(app.store.notebooks[0].sections[0].sealed() && app.store.notebooks[0].sections[0].pages.len() == 1);

@@ -21,8 +21,12 @@ pub enum Loaded {
     Store(Store, Vec<String>),
 }
 
-fn page_path(dir: &Path, id: u64) -> PathBuf { dir.join("pages").join(format!("{id}.json")) }
-fn history_path(dir: &Path, id: u64) -> PathBuf { dir.join("history").join(format!("{id}.jsonl")) }
+fn page_path(dir: &Path, id: u64) -> PathBuf {
+    dir.join("pages").join(format!("{id}.json"))
+}
+fn history_path(dir: &Path, id: u64) -> PathBuf {
+    dir.join("history").join(format!("{id}.jsonl"))
+}
 
 /// Set owner-only permissions (0o600) on Unix for private attachments and reports.
 pub(crate) fn set_private_perms(path: &Path) {
@@ -54,18 +58,36 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.sync_all()?;
         std::fs::rename(&tmp, path)
     })();
-    if done.is_err() { let _ = std::fs::remove_file(&tmp); }
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
     done?;
     #[cfg(unix)]
-    if let Ok(d) = std::fs::File::open(dir) { let _ = d.sync_all(); }
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
     Ok(())
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> { serde_json::from_slice(&std::fs::read(path).ok()?).ok() }
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
 
 /// A page without its content (what `library.json` keeps).
 fn stub(p: &Page) -> Page {
-    Page { id: p.id, title: p.title.clone(), created: p.created, level: p.level, paper: p.paper, blocks: vec![], strokes: vec![], recordings: vec![], kind: p.kind, cards: vec![], other_of: p.other_of }
+    Page {
+        id: p.id,
+        title: p.title.clone(),
+        created: p.created,
+        level: p.level,
+        paper: p.paper,
+        blocks: vec![],
+        strokes: vec![],
+        recordings: vec![],
+        kind: p.kind,
+        cards: vec![],
+        other_of: p.other_of,
+    }
 }
 
 /// Load the notes. An unreadable or missing library falls back to its backup, then to the page
@@ -78,9 +100,7 @@ pub fn load(dir: &Path) -> Result<Loaded, String> {
         let mut store: Store = match read_json(&lib).or_else(|| read_json(&backup)) {
             Some(s) => s,
             // Only treat as empty/recoverable when NEITHER library nor backup holds non-empty corrupt data.
-            None if std::fs::metadata(&lib).map_or(true, |m| m.len() == 0)
-                && std::fs::metadata(&backup).map_or(true, |m| m.len() == 0) =>
-            {
+            None if std::fs::metadata(&lib).map_or(true, |m| m.len() == 0) && std::fs::metadata(&backup).map_or(true, |m| m.len() == 0) => {
                 return Ok(recover_pages(dir, &Default::default()).map_or(Loaded::Fresh, |s| Loaded::Store(s, vec![])));
             }
             None => return Err(format!("{} is damaged and has no readable backup.", lib.display())),
@@ -95,7 +115,9 @@ pub fn load(dir: &Path) -> Result<Loaded, String> {
                 }
                 _ => {
                     // keep the damaged bytes for repair by hand; the empty page saved in their place must not overwrite them
-                    if path.exists() { let _ = std::fs::rename(&path, path.with_extension("json.damaged")); }
+                    if path.exists() {
+                        let _ = std::fs::rename(&path, path.with_extension("json.damaged"));
+                    }
                     damaged.push(p.title.clone());
                 }
             }
@@ -103,12 +125,15 @@ pub fn load(dir: &Path) -> Result<Loaded, String> {
         // page files the library doesn't list (it came from the backup, or lost them): gathered, never deleted
         let mut known: std::collections::HashSet<u64> = store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.id).collect();
         known.extend(trashed_page_ids(&store));
-        if let Some(found) = recover_pages(dir, &known) { store.notebooks.extend(found.notebooks); }
+        if let Some(found) = recover_pages(dir, &known) {
+            store.notebooks.extend(found.notebooks);
+        }
         return Ok(Loaded::Store(store, damaged));
     }
     let old = dir.join(OLD_STORE);
     if old.exists() {
-        let store: Store = read_json(&old).or_else(|| read_json(&dir.join(format!("{OLD_STORE}.backup"))))
+        let store: Store = read_json(&old)
+            .or_else(|| read_json(&dir.join(format!("{OLD_STORE}.backup"))))
             .ok_or_else(|| format!("{} is damaged and has no readable backup.", old.display()))?;
         return Ok(Loaded::Store(store, vec![]));
     }
@@ -122,27 +147,44 @@ pub(crate) fn all_page_ids(store: &Store) -> std::collections::HashSet<u64> {
 
 /// Pages waiting in Recently deleted (their content is in the library, so their old files may go).
 fn trashed_page_ids(store: &Store) -> Vec<u64> {
-    store.trash.iter().flat_map(|t| match &t.item {
-        TrashItem::Page { page, .. } => vec![page.id],
-        TrashItem::Section { section, .. } => section.pages.iter().map(|p| p.id).collect(),
-        TrashItem::Notebook(n) => n.sections.iter().flat_map(|s| &s.pages).map(|p| p.id).collect(),
-    }).collect()
+    store
+        .trash
+        .iter()
+        .flat_map(|t| match &t.item {
+            TrashItem::Page { page, .. } => vec![page.id],
+            TrashItem::Section { section, .. } => section.pages.iter().map(|p| p.id).collect(),
+            TrashItem::Notebook(n) => n.sections.iter().flat_map(|s| &s.pages).map(|p| p.id).collect(),
+        })
+        .collect()
 }
 
 /// Every readable page file not in `known`, gathered into one notebook (when the list of notebooks lost them).
 fn recover_pages(dir: &Path, known: &std::collections::HashSet<u64>) -> Option<Store> {
-    let mut pages: Vec<Page> = std::fs::read_dir(dir.join("pages")).ok()?.flatten()
+    let mut pages: Vec<Page> = std::fs::read_dir(dir.join("pages"))
+        .ok()?
+        .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         // a known page's file (its id is its name) isn't read a second time
         .filter(|e| e.path().file_stem().and_then(|n| n.to_str()).and_then(|n| n.parse::<u64>().ok()).is_none_or(|id| !known.contains(&id)))
-        .filter_map(|e| read_json::<Page>(&e.path())).filter(|p| !known.contains(&p.id)).collect();
-    if pages.is_empty() { return None; }
+        .filter_map(|e| read_json::<Page>(&e.path()))
+        .filter(|p| !known.contains(&p.id))
+        .collect();
+    if pages.is_empty() {
+        return None;
+    }
     pages.sort_by_key(|p| p.created);
-    let section = Section { id: new_id(), name: crate::i18n::tr("Recovered pages").into(), color: crate::model::PALETTE[1], pages, lock: None, locked_files: vec![] };
-    Some(Store { notebooks: vec![Notebook { id: new_id(), name: crate::i18n::tr("Recovered notes").into(), color: crate::model::PALETTE[0], sections: vec![section] }], trash: vec![], study: Default::default() })
+    let section =
+        Section { id: new_id(), name: crate::i18n::tr("Recovered pages").into(), color: crate::model::PALETTE[1], pages, lock: None, locked_files: vec![] };
+    Some(Store {
+        notebooks: vec![Notebook { id: new_id(), name: crate::i18n::tr("Recovered notes").into(), color: crate::model::PALETTE[0], sections: vec![section] }],
+        trash: vec![],
+        study: Default::default(),
+    })
 }
 
-fn hash(b: &[u8]) -> u64 { b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3)) }
+fn hash(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
+}
 
 /// A quick fingerprint of a page: everything but the inside of its ink strokes (their count, ends
 /// and looks are in). Ink only changes on the page in front, which is always fully compared.
@@ -153,7 +195,11 @@ fn quick_sig(p: &Page) -> u64 {
     for s in &p.strokes {
         add(s.id);
         add(s.points.len() as u64);
-        for q in s.points.first().into_iter().chain(s.points.last()) { for v in q { add(v.to_bits() as u64); } }
+        for q in s.points.first().into_iter().chain(s.points.last()) {
+            for v in q {
+                add(v.to_bits() as u64);
+            }
+        }
         add(u32::from_be_bytes(s.color) as u64);
         add(s.width.to_bits() as u64);
     }
@@ -173,7 +219,9 @@ pub struct Saver {
 }
 
 impl Saver {
-    pub fn save(&mut self, dir: &Path, store: &Store) -> std::io::Result<()> { self.save_with(dir, store, None) }
+    pub fn save(&mut self, dir: &Path, store: &Store) -> std::io::Result<()> {
+        self.save_with(dir, store, None)
+    }
 
     /// With `front`: a quick save. That page is compared in full; the others only by their quick
     /// fingerprint, which saves turning every page of a big library into text a few times a minute.
@@ -190,15 +238,22 @@ impl Saver {
         for p in store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages) {
             seen.insert(p.id);
             let sig = quick_sig(p);
-            if self.started && front.is_some_and(|f| f != p.id) && self.sigs.get(&p.id) == Some(&sig) { continue; }
+            if self.started && front.is_some_and(|f| f != p.id) && self.sigs.get(&p.id) == Some(&sig) {
+                continue;
+            }
             self.sigs.insert(p.id, sig);
             let bytes = serde_json::to_vec(p)?;
             let h = hash(&bytes);
-            if self.written.get(&p.id) == Some(&h) { continue; }
+            if self.written.get(&p.id) == Some(&h) {
+                continue;
+            }
             let path = page_path(dir, p.id);
             // the first save of a session can't know what's on disk: compare before rewriting
             let old = std::fs::read(&path).ok();
-            if old.as_deref() == Some(&bytes[..]) { self.written.insert(p.id, h); continue; }
+            if old.as_deref() == Some(&bytes[..]) {
+                self.written.insert(p.id, h);
+                continue;
+            }
             if let Some(old) = old.filter(|_| self.history_at.get(&p.id).is_none_or(|t| now.saturating_sub(*t) >= HISTORY_EVERY)) {
                 self.add_history(dir, p.id, now, &old);
             }
@@ -206,24 +261,38 @@ impl Saver {
             self.written.insert(p.id, h);
         }
         let library = Store {
-            notebooks: store.notebooks.iter().map(|n| Notebook { sections: n.sections.iter().map(|s| Section { pages: s.pages.iter().map(stub).collect(), ..s.clone_meta() }).collect(), ..n.clone_meta() }).collect(),
+            notebooks: store
+                .notebooks
+                .iter()
+                .map(|n| Notebook {
+                    sections: n.sections.iter().map(|s| Section { pages: s.pages.iter().map(stub).collect(), ..s.clone_meta() }).collect(),
+                    ..n.clone_meta()
+                })
+                .collect(),
             trash: store.trash.clone(),
             study: store.study.clone(),
         };
         let bytes = serde_json::to_vec(&library)?;
         let h = hash(&bytes);
-        if h != self.library || !self.started { write_atomic(&dir.join(LIBRARY), &bytes)?; self.library = h; }
+        if h != self.library || !self.started {
+            write_atomic(&dir.join(LIBRARY), &bytes)?;
+            self.library = h;
+        }
         if !self.started {
             self.started = true;
             // the old single file has been split up: keep it next to the new files as a backup
             let old = dir.join(OLD_STORE);
-            if old.exists() { let _ = std::fs::rename(&old, dir.join(format!("{OLD_STORE}.before-split"))); }
+            if old.exists() {
+                let _ = std::fs::rename(&old, dir.join(format!("{OLD_STORE}.before-split")));
+            }
             // page files of deleted pages (they live on in the library's Recently deleted). Any other
             // unknown page file is left alone: loading gathers those into Recovered pages.
             let trashed: std::collections::HashSet<u64> = trashed_page_ids(store).into_iter().collect();
             for e in std::fs::read_dir(dir.join("pages")).into_iter().flatten().flatten() {
                 let id = e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).and_then(|n| n.parse::<u64>().ok());
-                if id.is_some_and(|id| !seen.contains(&id) && trashed.contains(&id)) { let _ = std::fs::remove_file(e.path()); }
+                if id.is_some_and(|id| !seen.contains(&id) && trashed.contains(&id)) {
+                    let _ = std::fs::remove_file(e.path());
+                }
             }
         } else {
             // a page restored later (undo delete, the bin) must be written again even if unchanged
@@ -249,14 +318,25 @@ impl Saver {
 /// Earlier versions of a page, newest first: (when it was replaced, the page then).
 pub fn history(dir: &Path, id: u64) -> Vec<(u64, Page)> {
     #[derive(serde::Deserialize)]
-    struct Entry { t: u64, page: Page }
-    let mut v: Vec<(u64, Page)> = std::fs::read_to_string(history_path(dir, id)).unwrap_or_default().lines()
-        .filter_map(|l| serde_json::from_str::<Entry>(l).ok()).map(|e| (e.t, e.page)).collect();
+    struct Entry {
+        t: u64,
+        page: Page,
+    }
+    let mut v: Vec<(u64, Page)> = std::fs::read_to_string(history_path(dir, id))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Entry>(l).ok())
+        .map(|e| (e.t, e.page))
+        .collect();
     v.reverse();
     v
 }
 
-impl Notebook { pub(crate) fn clone_meta(&self) -> Notebook { Notebook { id: self.id, name: self.name.clone(), color: self.color, sections: vec![] } } }
+impl Notebook {
+    pub(crate) fn clone_meta(&self) -> Notebook {
+        Notebook { id: self.id, name: self.name.clone(), color: self.color, sections: vec![] }
+    }
+}
 impl Section {
     pub(crate) fn clone_meta(&self) -> Section {
         Section { id: self.id, name: self.name.clone(), color: self.color, pages: vec![], lock: self.lock.clone(), locked_files: self.locked_files.clone() }
@@ -296,7 +376,9 @@ impl SaveWorker {
             let mut saver = Saver::default();
             while let Ok(msg) = rx.recv() {
                 match msg {
-                    WorkerMsg::Flush(ack) => { let _ = ack.send(()); }
+                    WorkerMsg::Flush(ack) => {
+                        let _ = ack.send(());
+                    }
                     WorkerMsg::Save(mut job) => {
                         // Coalesce any queued Save jobs if multiple arrived while busy; keep Flush barriers in order.
                         let mut flushes = vec![];
@@ -307,14 +389,16 @@ impl SaveWorker {
                                     let full = job.front.is_none() || newer.front.is_none();
                                     let bk = newer.backup_name.take().or(job.backup_name.take());
                                     job = newer;
-                                    if full { job.front = None; }
+                                    if full {
+                                        job.front = None;
+                                    }
                                     job.backup_name = bk;
                                 }
                                 WorkerMsg::Flush(ack) => flushes.push(ack),
                             }
                         }
                         let mut ai = job.ai;
-                        ai.api_key = crate::keys::store("ai-key", &ai.api_key);
+                        ai.seal_keys();
                         let mut sy = job.sync;
                         sy.password = crate::keys::store("webdav-password", &sy.password);
                         sy.google_token = crate::keys::store("google-token", &sy.google_token);
@@ -324,22 +408,35 @@ impl SaveWorker {
                             .and_then(|_| crate::model::save("prefs.json", &job.prefs))
                             .and_then(|_| crate::model::save(crate::sync::SYNC_FILE, &sy));
                         match r {
-                            Err(e) => { let _ = err_tx.send(e.to_string()); }
+                            Err(e) => {
+                                let _ = err_tx.send(e.to_string());
+                            }
                             Ok(()) => {
+                                remove_stale_plaintexts(&job.dir, &job.store);
                                 if let Some(name) = job.backup_name {
                                     let bdir = job.dir.join("backups");
                                     if let Ok(b) = serde_json::to_vec(&job.store) {
                                         if write_atomic(&bdir.join(format!("{name}.json")), &b).is_ok() {
                                             let _ = bk_tx.send(now_secs());
-                                            let mut old: Vec<_> = std::fs::read_dir(&bdir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+                                            let mut old: Vec<_> = std::fs::read_dir(&bdir)
+                                                .into_iter()
+                                                .flatten()
+                                                .flatten()
+                                                .map(|e| e.path())
+                                                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                                                .collect();
                                             old.sort();
-                                            for p in old.iter().rev().skip(7) { let _ = std::fs::remove_file(p); }
+                                            for p in old.iter().rev().skip(7) {
+                                                let _ = std::fs::remove_file(p);
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                        for ack in flushes { let _ = ack.send(()); }
+                        for ack in flushes {
+                            let _ = ack.send(());
+                        }
                     }
                 }
             }
@@ -353,13 +450,17 @@ impl SaveWorker {
 
     pub(crate) fn poll_error(&self) -> Option<String> {
         let mut last = None;
-        while let Ok(e) = self.err_rx.try_recv() { last = Some(e); }
+        while let Ok(e) = self.err_rx.try_recv() {
+            last = Some(e);
+        }
         last
     }
 
     pub(crate) fn poll_backup_done(&self) -> Option<u64> {
         let mut last = None;
-        while let Ok(t) = self.backup_ok_rx.try_recv() { last = Some(t); }
+        while let Ok(t) = self.backup_ok_rx.try_recv() {
+            last = Some(t);
+        }
         last
     }
 
@@ -372,25 +473,62 @@ impl SaveWorker {
     }
 }
 
+/// Plain copies of attachments that a locked section now keeps encrypted (see attach.rs), removed
+/// once `store`, which names only the encrypted copies, is saved. Also catches plain copies that
+/// came from another device before the section was locked there. Returns how many went.
+pub(crate) fn remove_stale_plaintexts(dir: &Path, store: &Store) -> usize {
+    fn add(s: &Section, out: &mut Vec<String>) {
+        if s.lock.is_some() {
+            out.extend(s.locked_files.iter().filter(|f| crate::attach::is_sealed_name(f)).cloned());
+        }
+    }
+    let mut sealed = vec![];
+    for s in store.notebooks.iter().flat_map(|n| &n.sections) {
+        add(s, &mut sealed);
+    }
+    for t in &store.trash {
+        match &t.item {
+            TrashItem::Section { section, .. } => add(section, &mut sealed),
+            TrashItem::Notebook(n) => n.sections.iter().for_each(|s| add(s, &mut sealed)),
+            TrashItem::Page { .. } => {}
+        }
+    }
+    if sealed.is_empty() {
+        return 0;
+    }
+    let referenced = store_files(store);
+    crate::attach::stale_plaintexts(&sealed, &referenced).iter().filter(|f| std::fs::remove_file(dir.join("files").join(f)).is_ok()).count()
+}
+
 /// Every attachment filename referenced anywhere inside `store`: open pages, `Section::locked_files`
 /// manifests (both live and trashed), and trashed open pages.
 pub fn store_files(store: &Store) -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
     let add_section = |out: &mut std::collections::HashSet<String>, s: &Section| {
-        for f in collect_page_files(&s.pages) { out.insert(f); }
-        for f in &s.locked_files { out.insert(f.clone()); }
+        for f in collect_page_files(&s.pages) {
+            out.insert(f);
+        }
+        for f in &s.locked_files {
+            out.insert(f.clone());
+        }
     };
     for n in &store.notebooks {
-        for s in &n.sections { add_section(&mut out, s); }
+        for s in &n.sections {
+            add_section(&mut out, s);
+        }
     }
     for t in &store.trash {
         match &t.item {
             TrashItem::Page { page, .. } => {
-                for f in collect_page_files(std::slice::from_ref(page)) { out.insert(f); }
+                for f in collect_page_files(std::slice::from_ref(page)) {
+                    out.insert(f);
+                }
             }
             TrashItem::Section { section, .. } => add_section(&mut out, section),
             TrashItem::Notebook(n) => {
-                for s in &n.sections { add_section(&mut out, s); }
+                for s in &n.sections {
+                    add_section(&mut out, s);
+                }
             }
         }
     }
@@ -402,7 +540,9 @@ pub fn store_files(store: &Store) -> std::collections::HashSet<String> {
 /// migrated so we can never delete an attachment referenced inside an opaque ciphertext blob.
 pub fn has_unmanifested_locked_section(store: &Store) -> bool {
     let check = |s: &Section| s.sealed() && s.lock.as_ref().is_some_and(|l| l.v == 0) && s.locked_files.is_empty();
-    if store.notebooks.iter().flat_map(|n| &n.sections).any(check) { return true; }
+    if store.notebooks.iter().flat_map(|n| &n.sections).any(check) {
+        return true;
+    }
     store.trash.iter().any(|t| match &t.item {
         TrashItem::Section { section, .. } => check(section),
         TrashItem::Notebook(n) => n.sections.iter().any(check),
@@ -414,14 +554,20 @@ pub fn has_unmanifested_locked_section(store: &Store) -> bool {
 /// referenced by local `history/*.jsonl` snapshots plus an optional in-progress recording filename.
 pub fn live_files(store: &Store, dir: &Path, active_rec_file: Option<&str>) -> std::collections::HashSet<String> {
     let mut out = store_files(store);
-    if let Some(f) = active_rec_file { out.insert(f.to_string()); }
+    if let Some(f) = active_rec_file {
+        out.insert(f.to_string());
+    }
     #[derive(serde::Deserialize)]
-    struct Entry { page: Page }
+    struct Entry {
+        page: Page,
+    }
     for e in std::fs::read_dir(dir.join("history")).into_iter().flatten().flatten() {
         let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
         for line in text.lines() {
             if let Ok(ent) = serde_json::from_str::<Entry>(line) {
-                for f in collect_page_files(std::slice::from_ref(&ent.page)) { out.insert(f); }
+                for f in collect_page_files(std::slice::from_ref(&ent.page)) {
+                    out.insert(f);
+                }
             }
         }
     }
@@ -432,23 +578,37 @@ pub fn live_files(store: &Store, dir: &Path, active_rec_file: Option<&str>) -> s
 /// Preserves closed locked sections (`locked_files`), page history, temp/part files, dotfiles, and
 /// files newer than `min_age_secs`. Does nothing if any legacy unmanifested locked section exists.
 pub fn gc_local_files(store: &Store, dir: &Path, active_rec_file: Option<&str>, min_age_secs: u64) -> usize {
-    if has_unmanifested_locked_section(store) { return 0; }
-    let live = live_files(store, dir, active_rec_file);
+    if has_unmanifested_locked_section(store) {
+        return 0;
+    }
+    let mut live = live_files(store, dir, active_rec_file);
+    // the plain original of a freshly encrypted attachment stays until the notes naming the encrypted
+    // copy are saved (`remove_stale_plaintexts` then removes it): a crash in between must find it
+    let originals: Vec<String> = live.iter().filter(|f| crate::attach::is_sealed_name(f)).map(|f| crate::attach::plain_name(f)).collect();
+    live.extend(originals);
     let now = std::time::SystemTime::now();
     let mut removed = 0;
     for e in std::fs::read_dir(dir.join("files")).into_iter().flatten().flatten() {
-        if !e.file_type().is_ok_and(|t| t.is_file()) { continue; }
-        let Some(name) = e.file_name().to_str().map(String::from) else { continue };
-        if !safe_name(&name) || name.ends_with(".part") || name.ends_with(".tmp") { continue; }
-        if live.contains(&name) { continue; }
-        if min_age_secs > 0 {
-            let fresh = e.metadata().ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| now.duration_since(t).ok())
-                .is_none_or(|age| age.as_secs() < min_age_secs);
-            if fresh { continue; }
+        if !e.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
         }
-        if std::fs::remove_file(e.path()).is_ok() { removed += 1; }
+        let Some(name) = e.file_name().to_str().map(String::from) else { continue };
+        if !safe_name(&name) || name.ends_with(".part") || name.ends_with(".tmp") {
+            continue;
+        }
+        if live.contains(&name) {
+            continue;
+        }
+        if min_age_secs > 0 {
+            let fresh =
+                e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| now.duration_since(t).ok()).is_none_or(|age| age.as_secs() < min_age_secs);
+            if fresh {
+                continue;
+            }
+        }
+        if std::fs::remove_file(e.path()).is_ok() {
+            removed += 1;
+        }
     }
     removed
 }
@@ -456,8 +616,14 @@ pub fn gc_local_files(store: &Store, dir: &Path, active_rec_file: Option<&str>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn tmp() -> PathBuf { let d = std::env::temp_dir().join(format!("ln-store-{}", new_id())); std::fs::create_dir_all(&d).unwrap(); d }
-    fn titles(s: &Store) -> Vec<String> { s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.title.clone()).collect() }
+    fn tmp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ln-store-{}", new_id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn titles(s: &Store) -> Vec<String> {
+        s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.title.clone()).collect()
+    }
 
     #[test]
     fn empty_library_file_recovers() {
@@ -468,7 +634,10 @@ mod tests {
         // with page files next to it: they come back
         let p = Page::new("Kept");
         write_atomic(&page_path(&d, p.id), &serde_json::to_vec(&p).unwrap()).unwrap();
-        match load(&d) { Ok(Loaded::Store(s, _)) => assert_eq!(titles(&s), vec!["Kept".to_string()]), _ => panic!("pages not recovered") }
+        match load(&d) {
+            Ok(Loaded::Store(s, _)) => assert_eq!(titles(&s), vec!["Kept".to_string()]),
+            _ => panic!("pages not recovered"),
+        }
         // a library with real but unreadable content is still never treated as empty
         std::fs::write(d.join(LIBRARY), b"{ not json").unwrap();
         assert!(load(&d).is_err());
@@ -546,7 +715,10 @@ mod tests {
         let Ok(Loaded::Store(again, _)) = load(&d) else { panic!() };
         assert_eq!(titles(&again).iter().filter(|t| *t == "Made after the backup").count(), 1);
         #[cfg(unix)]
-        { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(d.join(LIBRARY)).unwrap().permissions().mode() & 0o777, 0o600); }
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(d.join(LIBRARY)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -626,5 +798,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    fn same(a: &Store, b: &Store) -> bool { serde_json::to_string(a).unwrap() == serde_json::to_string(b).unwrap() }
+    fn same(a: &Store, b: &Store) -> bool {
+        serde_json::to_string(a).unwrap() == serde_json::to_string(b).unwrap()
+    }
 }

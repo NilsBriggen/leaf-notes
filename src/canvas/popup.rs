@@ -27,9 +27,7 @@ pub(crate) enum Act {
 }
 
 pub(crate) fn popup_query(ctx: &egui::Context, id: egui::Id, text: &str, pp: &Popup) -> String {
-    let cur = egui::text_edit::TextEditState::load(ctx, id)
-        .and_then(|s| s.cursor.char_range())
-        .map_or(text.chars().count(), |r| r.primary.index.0);
+    let cur = egui::text_edit::TextEditState::load(ctx, id).and_then(|s| s.cursor.char_range()).map_or(text.chars().count(), |r| r.primary.index.0);
     let from = pp.start + if pp.kind == PopKind::Slash { 1 } else { 2 };
     text.chars().skip(from).take(cur.saturating_sub(from)).collect()
 }
@@ -203,24 +201,20 @@ pub(crate) fn popup_ui(
                 } else {
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     ui.spacing_mut().scroll.bar_width = 5.0;
-                    egui::ScrollArea::vertical()
-                        .id_salt(("popup-scroll", block_id))
-                        .max_height(max_scroll_h)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            for (i, (label, icon, _)) in items.iter().enumerate() {
-                                let r = ui.add(
-                                    egui::Button::new(RichText::new(tf!("{icon}   {label}", icon = icon, label = tr(label))).size(13.5))
-                                        .truncate()
-                                        .selected(i == sel)
-                                        .frame_when_inactive(false)
-                                        .min_size(Vec2::new(ui.available_width(), 28.0)),
-                                );
-                                if r.clicked() {
-                                    picked = Some(i);
-                                }
+                    egui::ScrollArea::vertical().id_salt(("popup-scroll", block_id)).max_height(max_scroll_h).auto_shrink([false, true]).show(ui, |ui| {
+                        for (i, (label, icon, _)) in items.iter().enumerate() {
+                            let r = ui.add(
+                                crate::touch::button(RichText::new(tf!("{icon}   {label}", icon = icon, label = tr(label))).size(13.5))
+                                    .truncate()
+                                    .selected(i == sel)
+                                    .frame_when_inactive(false)
+                                    .min_tap(Vec2::new(ui.available_width(), 28.0)),
+                            );
+                            if r.clicked() {
+                                picked = Some(i);
                             }
-                        });
+                        }
+                    });
                 }
                 if !st.nav.touch_ui {
                     ui.label(RichText::new(tr("↑↓ to choose · Enter to insert · Esc to close")).size(10.5).weak());
@@ -229,12 +223,7 @@ pub(crate) fn popup_ui(
         })
         .response;
 
-    let pointer_in_popup = ctx.input(|i| {
-        i.pointer
-            .interact_pos()
-            .or_else(|| i.pointer.press_origin())
-            .is_some_and(|p| area_resp.rect.expand(4.0).contains(p))
-    });
+    let pointer_in_popup = ctx.input(|i| i.pointer.interact_pos().or_else(|| i.pointer.press_origin()).is_some_and(|p| area_resp.rect.expand(4.0).contains(p)));
     let interacting = picked.is_some() || area_resp.hovered() || pointer_in_popup;
     if !out.response.has_focus() && !out.response.lost_focus() && !interacting {
         st.canvas.popup = None;

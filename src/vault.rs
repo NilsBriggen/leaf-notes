@@ -28,6 +28,10 @@ impl Key {
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+    /// A key derived further down the hierarchy (attachment file keys, see attach.rs).
+    pub(crate) fn from_bytes(b: [u8; 32]) -> Key {
+        Key(b)
+    }
 }
 
 fn b64() -> base64::engine::GeneralPurpose {
@@ -55,21 +59,13 @@ pub fn derive_key(password: &str, salt_b64: &str, v: u8) -> Result<Key, String> 
     let mut k = [0u8; 32];
     match v {
         V_PBKDF2 => {
-            ring::pbkdf2::derive(
-                ring::pbkdf2::PBKDF2_HMAC_SHA256,
-                NonZeroU32::new(PBKDF2_ROUNDS).expect("non-zero"),
-                &salt,
-                password.as_bytes(),
-                &mut k,
-            );
+            ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, NonZeroU32::new(PBKDF2_ROUNDS).expect("non-zero"), &salt, password.as_bytes(), &mut k);
             Ok(Key(k))
         }
         V_ARGON2 => {
-            let params = Params::new(ARGON2_M_KIB, ARGON2_T_COST, ARGON2_P_COST, Some(32))
-                .map_err(|e| e.to_string())?;
+            let params = Params::new(ARGON2_M_KIB, ARGON2_T_COST, ARGON2_P_COST, Some(32)).map_err(|e| e.to_string())?;
             let a2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-            a2.hash_password_into(password.as_bytes(), &salt, &mut k)
-                .map_err(|e| e.to_string())?;
+            a2.hash_password_into(password.as_bytes(), &salt, &mut k).map_err(|e| e.to_string())?;
             Ok(Key(k))
         }
         _ => Err("This locked section was encrypted by a newer version of Leaf Notes.".into()),
@@ -90,22 +86,10 @@ pub fn new_salt() -> Result<String, String> {
 pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lock, String> {
     let mut data = Zeroizing::new(serde_json::to_vec(pages).map_err(|e| e.to_string())?);
     let nonce = random::<12>()?;
-    let k = LessSafeKey::new(
-        UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?,
-    );
+    let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
     let aad = aad_v1(section_id, salt, V_ARGON2);
-    k.seal_in_place_append_tag(
-        Nonce::assume_unique_for_key(nonce),
-        Aad::from(&aad),
-        &mut *data,
-    )
-    .map_err(|_| "encryption failed".to_string())?;
-    Ok(Lock {
-        v: V_ARGON2,
-        salt: salt.to_string(),
-        nonce: b64().encode(nonce),
-        data: b64().encode(&*data),
-    })
+    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&aad), &mut *data).map_err(|_| "encryption failed".to_string())?;
+    Ok(Lock { v: V_ARGON2, salt: salt.to_string(), nonce: b64().encode(nonce), data: b64().encode(&*data) })
 }
 
 /// Legacy `v = 0` seal (used only in tests to verify migration from older vaults).
@@ -113,21 +97,9 @@ pub fn seal(key: &Key, section_id: u64, salt: &str, pages: &[Page]) -> Result<Lo
 pub fn seal_v0_for_test(key: &Key, salt: &str, pages: &[Page]) -> Result<Lock, String> {
     let mut data = Zeroizing::new(serde_json::to_vec(pages).map_err(|e| e.to_string())?);
     let nonce = random::<12>()?;
-    let k = LessSafeKey::new(
-        UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?,
-    );
-    k.seal_in_place_append_tag(
-        Nonce::assume_unique_for_key(nonce),
-        Aad::empty(),
-        &mut *data,
-    )
-    .map_err(|_| "encryption failed".to_string())?;
-    Ok(Lock {
-        v: V_PBKDF2,
-        salt: salt.to_string(),
-        nonce: b64().encode(nonce),
-        data: b64().encode(&*data),
-    })
+    let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key".to_string())?);
+    k.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut *data).map_err(|_| "encryption failed".to_string())?;
+    Ok(Lock { v: V_PBKDF2, salt: salt.to_string(), nonce: b64().encode(nonce), data: b64().encode(&*data) })
 }
 
 /// Decrypt a locked section (supports `v = 0` legacy and `v = 1` Argon2id+AAD).
@@ -135,25 +107,11 @@ pub fn open(key: &Key, section_id: u64, lock: &Lock) -> Result<Vec<Page>, String
     if lock.v > V_ARGON2 {
         return Err("This locked section was encrypted by a newer version of Leaf Notes.".into());
     }
-    let nonce: [u8; 12] = b64()
-        .decode(&lock.nonce)
-        .ok()
-        .and_then(|n| n.try_into().ok())
-        .ok_or("damaged lock")?;
+    let nonce: [u8; 12] = b64().decode(&lock.nonce).ok().and_then(|n| n.try_into().ok()).ok_or("damaged lock")?;
     let mut data = Zeroizing::new(b64().decode(&lock.data).map_err(|_| "damaged lock")?);
     let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key.as_bytes()).map_err(|_| "bad key")?);
-    let aad_buf = if lock.v == V_ARGON2 {
-        aad_v1(section_id, &lock.salt, lock.v)
-    } else {
-        Vec::new()
-    };
-    let plain = k
-        .open_in_place(
-            Nonce::assume_unique_for_key(nonce),
-            Aad::from(&aad_buf[..]),
-            &mut data,
-        )
-        .map_err(|_| "wrong password".to_string())?;
+    let aad_buf = if lock.v == V_ARGON2 { aad_v1(section_id, &lock.salt, lock.v) } else { Vec::new() };
+    let plain = k.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(&aad_buf[..]), &mut data).map_err(|_| "wrong password".to_string())?;
     // Authenticated but not pages: say "damaged", never echo serde's message (it can quote the plaintext).
     serde_json::from_slice(plain).map_err(|_| "damaged lock".to_string())
 }
@@ -168,35 +126,19 @@ mod tests {
         let pages = vec![Page::new("Diary"), Page::new("Plans")];
         let lock = seal(&k, 42, &salt, &pages).unwrap();
         assert_eq!(lock.v, V_ARGON2);
-        assert!(
-            !lock.data.contains("Diary"),
-            "nothing readable in the saved form"
-        );
+        assert!(!lock.data.contains("Diary"), "nothing readable in the saved form");
         let back = open(&k, 42, &lock).unwrap();
-        assert_eq!(
-            back.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(),
-            ["Diary", "Plans"]
-        );
+        assert_eq!(back.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Diary", "Plans"]);
         assert!(open(&key("wrong", &salt).unwrap(), 42, &lock).is_err());
         // AAD binds section_id and salt: moving ciphertext to another section or altering salt fails authentication.
-        assert!(
-            open(&k, 99, &lock).is_err(),
-            "section_id mismatch must fail AAD"
-        );
+        assert!(open(&k, 99, &lock).is_err(), "section_id mismatch must fail AAD");
         let mut bad_salt = lock.clone();
         bad_salt.salt = new_salt().unwrap();
-        assert!(
-            open(&k, 42, &bad_salt).is_err(),
-            "salt mismatch must fail AAD"
-        );
+        assert!(open(&k, 42, &bad_salt).is_err(), "salt mismatch must fail AAD");
         let mut broken = lock.clone();
         broken.data.replace_range(4..8, "AAAA");
         assert!(open(&k, 42, &broken).is_err(), "tampering is detected");
-        assert_ne!(
-            seal(&k, 42, &salt, &pages).unwrap().nonce,
-            lock.nonce,
-            "a fresh nonce each time"
-        );
+        assert_ne!(seal(&k, 42, &salt, &pages).unwrap().nonce, lock.nonce, "a fresh nonce each time");
     }
 
     #[test]
@@ -240,10 +182,7 @@ mod tests {
             Ok(pages) => panic!("{what}: opened ({} page(s)) but must fail", pages.len()),
             Err(e) => {
                 assert!(!e.contains(SECRET), "{what}: error leaks plaintext: {e}");
-                assert!(
-                    ["wrong password", "damaged lock", NEWER].contains(&e.as_str()),
-                    "{what}: unexpected error {e:?}"
-                );
+                assert!(["wrong password", "damaged lock", NEWER].contains(&e.as_str()), "{what}: unexpected error {e:?}");
             }
         }
     }
@@ -254,10 +193,7 @@ mod tests {
     }
 
     fn with_data(lock: &Lock, data: &[u8]) -> Lock {
-        Lock {
-            data: b64().encode(data),
-            ..lock.clone()
-        }
+        Lock { data: b64().encode(data), ..lock.clone() }
     }
 
     fn raw(field: &str) -> Vec<u8> {
@@ -296,24 +232,12 @@ mod tests {
         // Known PBKDF2-HMAC property, kept here so it stays a documented fact, not a surprise: HMAC zero-pads
         // keys shorter than its 64-byte block, so `pw` and `pw\0` derive the same v0 key. Legacy v0 vaults are
         // re-sealed as v1 on their first unlock, which ends this.
-        assert!(
-            unlock(nul, SID, &l0).is_ok(),
-            "PBKDF2-HMAC equivalence changed: revisit this test"
-        );
+        assert!(unlock(nul, SID, &l0).is_ok(), "PBKDF2-HMAC equivalence changed: revisit this test");
         // the right password under the other KDF is a different key too
-        assert_fails_closed(
-            open(&derive_key(PW, &l1.salt, V_PBKDF2).unwrap(), SID, &l1),
-            "v1 with PBKDF2 key",
-        );
-        assert_fails_closed(
-            open(&derive_key(PW, &l0.salt, V_ARGON2).unwrap(), SID, &l0),
-            "v0 with Argon2 key",
-        );
+        assert_fails_closed(open(&derive_key(PW, &l1.salt, V_PBKDF2).unwrap(), SID, &l1), "v1 with PBKDF2 key");
+        assert_fails_closed(open(&derive_key(PW, &l0.salt, V_ARGON2).unwrap(), SID, &l0), "v0 with Argon2 key");
         // a key for another salt (same password) doesn't open it either
-        assert_fails_closed(
-            open(&key(PW, &new_salt().unwrap()).unwrap(), SID, &l1),
-            "v1 with other salt's key",
-        );
+        assert_fails_closed(open(&key(PW, &new_salt().unwrap()).unwrap(), SID, &l1), "v1 with other salt's key");
     }
 
     #[test]
@@ -325,10 +249,7 @@ mod tests {
                 for bit in 0..8 {
                     let mut d = data.clone();
                     d[i] ^= 1 << bit;
-                    assert_fails_closed(
-                        open(&k, SID, &with_data(&lock, &d)),
-                        &format!("v{} byte {i} bit {bit}", lock.v),
-                    );
+                    assert_fails_closed(open(&k, SID, &with_data(&lock, &d)), &format!("v{} byte {i} bit {bit}", lock.v));
                 }
             }
             let mut longer = data.clone();
@@ -347,16 +268,10 @@ mod tests {
             for i in 0..nonce.len() {
                 let mut n = nonce.clone();
                 n[i] ^= 0x01;
-                let l = Lock {
-                    nonce: b64().encode(&n),
-                    ..lock.clone()
-                };
+                let l = Lock { nonce: b64().encode(&n), ..lock.clone() };
                 assert_fails_closed(open(&k, SID, &l), &format!("v{} nonce byte {i}", lock.v));
             }
-            let other = Lock {
-                nonce: b64().encode(random::<12>().unwrap()),
-                ..lock.clone()
-            };
+            let other = Lock { nonce: b64().encode(random::<12>().unwrap()), ..lock.clone() };
             assert_fails_closed(open(&k, SID, &other), "fresh random nonce");
         }
     }
@@ -369,46 +284,20 @@ mod tests {
             assert_fails_closed(open(&k, sid, &lock), &format!("section id {sid}"));
         }
         // salt is bound as stored text: a different salt, or the same bytes written differently, fails
-        let salt_variants = [
-            new_salt().unwrap(),
-            format!("{} ", lock.salt),
-            lock.salt.trim_end_matches('=').to_string(),
-            lock.salt.to_lowercase(),
-            String::new(),
-        ];
+        let salt_variants =
+            [new_salt().unwrap(), format!("{} ", lock.salt), lock.salt.trim_end_matches('=').to_string(), lock.salt.to_lowercase(), String::new()];
         for salt in salt_variants {
             if salt == lock.salt {
                 continue;
             }
-            assert_fails_closed(
-                open(
-                    &k,
-                    SID,
-                    &Lock {
-                        salt: salt.clone(),
-                        ..lock.clone()
-                    },
-                ),
-                &format!("salt {salt:?}"),
-            );
+            assert_fails_closed(open(&k, SID, &Lock { salt: salt.clone(), ..lock.clone() }), &format!("salt {salt:?}"));
         }
         // the same ciphertext sealed for section SID can't be replayed into section SID+1 even with a
         // matching salt: seal a second section under the same key and swap the bodies
         let other = seal(&k, SID + 1, &lock.salt, &[Page::new("other")]).unwrap();
-        let spliced = Lock {
-            data: other.data.clone(),
-            nonce: other.nonce.clone(),
-            ..lock.clone()
-        };
-        assert_eq!(
-            open(&k, SID + 1, &spliced).unwrap()[0].title,
-            "other",
-            "control: valid where it was sealed"
-        );
-        assert_fails_closed(
-            open(&k, SID, &spliced),
-            "ciphertext spliced from another section",
-        );
+        let spliced = Lock { data: other.data.clone(), nonce: other.nonce.clone(), ..lock.clone() };
+        assert_eq!(open(&k, SID + 1, &spliced).unwrap()[0].title, "other", "control: valid where it was sealed");
+        assert_fails_closed(open(&k, SID, &spliced), "ciphertext spliced from another section");
     }
 
     #[test]
@@ -416,75 +305,25 @@ mod tests {
         for (k, lock) in [v1_fixture(), v0_fixture()] {
             let data = raw(&lock.data);
             for n in 0..data.len() {
-                assert_fails_closed(
-                    open(&k, SID, &with_data(&lock, &data[..n])),
-                    &format!("data cut to {n} bytes"),
-                );
+                assert_fails_closed(open(&k, SID, &with_data(&lock, &data[..n])), &format!("data cut to {n} bytes"));
             }
             // tag stripped / only the tag left
-            assert_fails_closed(
-                open(&k, SID, &with_data(&lock, &data[..data.len() - 16])),
-                "no tag",
-            );
-            assert_fails_closed(
-                open(&k, SID, &with_data(&lock, &data[data.len() - 16..])),
-                "only the tag",
-            );
+            assert_fails_closed(open(&k, SID, &with_data(&lock, &data[..data.len() - 16])), "no tag");
+            assert_fails_closed(open(&k, SID, &with_data(&lock, &data[data.len() - 16..])), "only the tag");
             let nonce = raw(&lock.nonce);
             for n in 0..nonce.len() {
-                let l = Lock {
-                    nonce: b64().encode(&nonce[..n]),
-                    ..lock.clone()
-                };
-                assert_eq!(
-                    open(&k, SID, &l).err().unwrap(),
-                    "damaged lock",
-                    "nonce cut to {n} bytes"
-                );
+                let l = Lock { nonce: b64().encode(&nonce[..n]), ..lock.clone() };
+                assert_eq!(open(&k, SID, &l).err().unwrap(), "damaged lock", "nonce cut to {n} bytes");
             }
             let mut long_nonce = nonce.clone();
             long_nonce.push(0);
-            let l = Lock {
-                nonce: b64().encode(&long_nonce),
-                ..lock.clone()
-            };
-            assert_eq!(
-                open(&k, SID, &l).err().unwrap(),
-                "damaged lock",
-                "13-byte nonce"
-            );
+            let l = Lock { nonce: b64().encode(&long_nonce), ..lock.clone() };
+            assert_eq!(open(&k, SID, &l).err().unwrap(), "damaged lock", "13-byte nonce");
             // base64 itself cut mid-quantum or otherwise invalid
-            for bad in [
-                &lock.data[..lock.data.len() - 1],
-                "!!!!",
-                "A",
-                &lock.data[1..],
-            ] {
-                assert_fails_closed(
-                    open(
-                        &k,
-                        SID,
-                        &Lock {
-                            data: bad.to_string(),
-                            ..lock.clone()
-                        },
-                    ),
-                    &format!("data b64 {bad:?}"),
-                );
+            for bad in [&lock.data[..lock.data.len() - 1], "!!!!", "A", &lock.data[1..]] {
+                assert_fails_closed(open(&k, SID, &Lock { data: bad.to_string(), ..lock.clone() }), &format!("data b64 {bad:?}"));
             }
-            assert_eq!(
-                open(
-                    &k,
-                    SID,
-                    &Lock {
-                        nonce: "%%%%".into(),
-                        ..lock.clone()
-                    }
-                )
-                .err()
-                .unwrap(),
-                "damaged lock"
-            );
+            assert_eq!(open(&k, SID, &Lock { nonce: "%%%%".into(), ..lock.clone() }).err().unwrap(), "damaged lock");
         }
     }
 
@@ -494,30 +333,21 @@ mod tests {
         let (_, lock) = v1_fixture();
         let json = serde_json::to_string(&lock).unwrap();
         for n in 0..json.len() {
-            assert!(
-                serde_json::from_str::<Lock>(&json[..n]).is_err(),
-                "prefix of {n} bytes parsed"
-            );
+            assert!(serde_json::from_str::<Lock>(&json[..n]).is_err(), "prefix of {n} bytes parsed");
         }
         assert_eq!(serde_json::from_str::<Lock>(&json).unwrap(), lock);
         // a lock missing a required field doesn't parse either
         for field in ["salt", "nonce", "data"] {
             let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
             v.as_object_mut().unwrap().remove(field);
-            assert!(
-                serde_json::from_value::<Lock>(v).is_err(),
-                "lock without {field} parsed"
-            );
+            assert!(serde_json::from_value::<Lock>(v).is_err(), "lock without {field} parsed");
         }
     }
 
     #[test]
     fn downgrade_from_v1_to_v0_is_rejected() {
         let (k, lock) = v1_fixture();
-        let down = Lock {
-            v: V_PBKDF2,
-            ..lock.clone()
-        };
+        let down = Lock { v: V_PBKDF2, ..lock.clone() };
         // what unlocking does: derive the key the (forged) label asks for -> PBKDF2 key, empty AAD
         assert_fails_closed(unlock(PW, SID, &down), "v relabelled 0, key per label");
         // even holding the real Argon2 key: the AAD bound v = 1, so an empty AAD fails authentication
@@ -542,11 +372,7 @@ mod tests {
         for v in [2u8, 3, 0x7f, 0x80, u8::MAX] {
             let l = Lock { v, ..lock.clone() };
             assert_eq!(open(&k, SID, &l).err().unwrap(), NEWER, "v = {v}");
-            assert_eq!(
-                derive_key(PW, &lock.salt, v).err().as_deref(),
-                Some(NEWER),
-                "derive_key v = {v}"
-            );
+            assert_eq!(derive_key(PW, &lock.salt, v).err().as_deref(), Some(NEWER), "derive_key v = {v}");
         }
     }
 
@@ -558,17 +384,8 @@ mod tests {
         let mut body = format!("{{\"not pages\": \"{SECRET}\"}}").into_bytes();
         let lk = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, k.as_bytes()).unwrap());
         let aad = aad_v1(SID, &lock.salt, V_ARGON2);
-        lk.seal_in_place_append_tag(
-            Nonce::assume_unique_for_key(nonce),
-            Aad::from(&aad),
-            &mut body,
-        )
-        .unwrap();
-        let l = Lock {
-            nonce: b64().encode(nonce),
-            data: b64().encode(&body),
-            ..lock
-        };
+        lk.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&aad), &mut body).unwrap();
+        let l = Lock { nonce: b64().encode(nonce), data: b64().encode(&body), ..lock };
         assert_eq!(open(&k, SID, &l).err().unwrap(), "damaged lock");
     }
 }

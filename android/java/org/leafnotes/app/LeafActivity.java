@@ -4,20 +4,28 @@ import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.view.DisplayCutout;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.Toast;
 
 import java.io.File;
@@ -30,6 +38,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -48,9 +58,33 @@ public class LeafActivity extends NativeActivity {
     private Uri photo;
     /** Files that arrived (picked or shared), as "kind|displayName|path", collected by the Rust side. */
     private final ConcurrentLinkedQueue<String> incoming = new ConcurrentLinkedQueue<>();
+    /** The soft keyboard's InputConnection (NativeActivity has none). */
+    private ImeView ime;
+
+    /** A text field is being edited: show the keyboard. secret: an API key or password; restart: a different field. */
+    public void imeShow(final boolean secret, final boolean restart) {
+        runOnUiThread(new Runnable() { public void run() { if (ime != null) ime.show(secret, restart); } });
+    }
+
+    /** No text field is being edited: hide the keyboard. */
+    public void imeHide() {
+        runOnUiThread(new Runnable() { public void run() { if (ime != null) ime.hide(); } });
+    }
+
+    /** The cursor was moved by hand: the keyboard starts a fresh word. */
+    public void imeMoved() {
+        runOnUiThread(new Runnable() { public void run() { if (ime != null) ime.moved(); } });
+    }
+
+    /** What the keyboard did since the last call (JSON, "" when nothing). */
+    public String imeTake() { return ime == null ? "" : ime.take(); }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        edgeToEdge();
+        // the keyboard talks to this view (see ImeView); it is invisible and only takes focus while a text field is edited
+        ime = new ImeView(this);
+        addContentView(ime, new ViewGroup.LayoutParams(1, 1));
         tidyInbox();
         if (state != null) photo = state.getParcelable("photo");
         takeShared(getIntent());
@@ -142,9 +176,16 @@ public class LeafActivity extends NativeActivity {
             } }).start();
             else if (text != null) {
                 try {
+                    // first line: what the other app calls it (Chrome: the page title), then the text itself
+                    String subject = it.getStringExtra(Intent.EXTRA_SUBJECT);
+                    if (subject == null || subject.trim().isEmpty()) {
+                        CharSequence title = it.getCharSequenceExtra(Intent.EXTRA_TITLE);
+                        subject = title == null ? "" : title.toString();
+                    }
+                    subject = subject.replace('\r', ' ').replace('\n', ' ').trim();
                     File f = new File(inbox(), System.nanoTime() + "-shared.txt");
-                    try (OutputStream o = new FileOutputStream(f)) { o.write(text.getBytes("UTF-8")); }
-                    incoming.add("9|shared.txt|" + f.getAbsolutePath());
+                    try (OutputStream o = new FileOutputStream(f)) { o.write((subject + "\n" + text).getBytes("UTF-8")); }
+                    incoming.add("10|shared.txt|" + f.getAbsolutePath());
                 } catch (Exception e) { /* nothing arrives */ }
             }
         } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
@@ -205,22 +246,128 @@ public class LeafActivity extends NativeActivity {
         }
     }
 
-    /** System bar + IME + display cutout insets as [top, bottom, left, right] in pixels. */
+    // ---- edge-to-edge drawing and window insets ----
+    // The window is drawn under the system bars, the cutout and the keyboard. Every change of the insets is pushed to the
+    // Rust side (src/insets.rs), which wakes the app: the next frame lays out with it. Nothing is polled on the native side.
+
+    /** The latest insets as {top, bottom, left, right, ime, imeVisible (0/1)}; null until the system has dispatched any.
+     *  top..right: system bars + display cutout (not the keyboard); ime: how far the keyboard reaches up from the bottom edge
+     *  (0 for a floating keyboard, which takes no room). */
+    private volatile int[] lastInsets;
+    /** Android 8 to 10: the system UI flags in force (layout flags + light bars). */
+    private int sysUi;
+
     @SuppressWarnings("deprecation")
-    public int[] getSystemBarInsets() {
-        View decor = getWindow() == null ? null : getWindow().getDecorView();
-        WindowInsets wi = decor == null ? null : decor.getRootWindowInsets();
-        if (wi == null) return new int[]{0, 0, 0, 0};
-        if (Build.VERSION.SDK_INT >= 30) {
-            Insets ins = wi.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
-            return new int[]{ins.top, ins.bottom, ins.left, ins.right};
+    private void edgeToEdge() {
+        final Window w = getWindow();
+        // The keyboard is an inset, not a reason to move the window around. (Before Android 11 this is also what makes the
+        // system count the keyboard in the window insets at all: the fallback when WindowInsets.Type.ime() isn't there.)
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) { w.setStatusBarContrastEnforced(false); w.setNavigationBarContrastEnforced(false); }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
         }
-        return new int[]{
-            wi.getSystemWindowInsetTop(),
-            wi.getSystemWindowInsetBottom(),
-            wi.getSystemWindowInsetLeft(),
-            wi.getSystemWindowInsetRight()
-        };
+        View decor = w.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+        else decor.setSystemUiVisibility(sysUi = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets wi) {
+                pushInsets(wi);
+                return wi; // not consumed, and not applied as padding: the app draws under the bars itself
+            }
+        });
+        decor.requestApplyInsets();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int[] computeInsets(WindowInsets wi) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets bars = wi.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets ime = wi.getInsets(WindowInsets.Type.ime());
+            return new int[]{bars.top, bars.bottom, bars.left, bars.right, ime.bottom, wi.isVisible(WindowInsets.Type.ime()) ? 1 : 0};
+        }
+        // Android 8 to 10: with adjustResize the keyboard is part of the system window insets but not of the stable ones
+        int top = wi.getSystemWindowInsetTop(), left = wi.getSystemWindowInsetLeft(), right = wi.getSystemWindowInsetRight();
+        int bottom = wi.getStableInsetBottom(), ime = Math.max(0, wi.getSystemWindowInsetBottom() - wi.getStableInsetBottom());
+        if (Build.VERSION.SDK_INT >= 28) {
+            DisplayCutout dc = wi.getDisplayCutout();
+            if (dc != null) {
+                top = Math.max(top, dc.getSafeInsetTop()); bottom = Math.max(bottom, dc.getSafeInsetBottom());
+                left = Math.max(left, dc.getSafeInsetLeft()); right = Math.max(right, dc.getSafeInsetRight());
+            }
+        }
+        return new int[]{top, bottom, left, right, ime, ime > 0 ? 1 : 0};
+    }
+
+    private void pushInsets(WindowInsets wi) {
+        int[] v = computeInsets(wi);
+        lastInsets = v;
+        try { ImeView.nativeInsets(v[0], v[1], v[2], v[3], v[4], v[5] != 0); }
+        catch (UnsatisfiedLinkError e) { /* the Rust library isn't up yet: it asks once with getInsets() */ }
+    }
+
+    /** The latest insets (see lastInsets), or null before the system has dispatched any. */
+    public int[] getInsets() { return lastInsets; }
+
+    /** The app draws the bars' background: dark icons for a light page, light icons for a dark page. */
+    @SuppressWarnings("deprecation")
+    public void barsLight(final boolean light) {
+        runOnUiThread(new Runnable() { public void run() {
+            View decor = getWindow().getDecorView();
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController c = decor.getWindowInsetsController();
+                int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                if (c != null) c.setSystemBarsAppearance(light ? both : 0, both);
+                return;
+            }
+            int flags = (Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0) | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            sysUi = light ? (sysUi | flags) : (sysUi & ~flags);
+            decor.setSystemUiVisibility(sysUi);
+        }});
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        View decor = getWindow().getDecorView();
+        if (decor != null) decor.requestApplyInsets(); // whatever changed while the app was away is dispatched (and pushed) again
+    }
+
+    /** Writing mode asked for the system bars to go (or come back). */
+    private boolean immersive;
+
+    /** Hide the status and navigation bars (a swipe from the edge shows them for a moment), or show them again.
+     *  The window is edge to edge either way, so the insets that follow make the app lay out over the whole screen. */
+    public void immersive(final boolean on) {
+        runOnUiThread(new Runnable() { public void run() { immersive = on; applyImmersive(); } });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyImmersive() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = decor.getWindowInsetsController();
+            if (c == null) return;
+            if (immersive) {
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                c.hide(WindowInsets.Type.systemBars());
+            } else {
+                c.show(WindowInsets.Type.systemBars());
+            }
+            return;
+        }
+        int flags = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        sysUi = immersive ? (sysUi | flags) : (sysUi & ~flags);
+        decor.setSystemUiVisibility(sysUi);
+    }
+
+    /** The system takes immersive mode away when the window loses focus (a dialog, the share sheet): put it back. */
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && immersive) applyImmersive();
     }
 
     /** A copy of the file in Downloads/Leaf Notes, which other apps may read (null if that failed).
@@ -310,6 +457,40 @@ public class LeafActivity extends NativeActivity {
             Intent i = new Intent(LeafActivity.this, RecordService.class);
             try { if (on) startForegroundService(i); else stopService(i); }
             catch (Exception e) { if (on) toast("Recording may stop when the screen turns off."); }
+        }});
+    }
+
+    // ---- clipboard (the native side has none on Android; see src/clip.rs) ----
+
+    /** The clipboard's text; "" when it is empty or holds something that isn't text; null when it couldn't be read.
+     *  ClipboardManager is used on the UI thread; the native render thread waits for it (briefly). */
+    public String getClipboardText() {
+        final String[] out = new String[1];
+        final CountDownLatch done = new CountDownLatch(1);
+        Runnable read = new Runnable() { public void run() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                ClipData d = cm == null ? null : cm.getPrimaryClip();
+                if (d == null || d.getItemCount() == 0 || d.getDescription() == null || !d.getDescription().hasMimeType("text/*")) out[0] = "";
+                else { CharSequence t = d.getItemAt(0).coerceToText(LeafActivity.this); out[0] = t == null ? "" : t.toString(); }
+            } catch (Exception e) { out[0] = null; /* e.g. Android refuses the read */ }
+            finally { done.countDown(); }
+        }};
+        if (Looper.myLooper() == Looper.getMainLooper()) read.run();
+        else {
+            runOnUiThread(read);
+            try { if (!done.await(1500, TimeUnit.MILLISECONDS)) return null; } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        }
+        return out[0];
+    }
+
+    /** Put text on the clipboard. */
+    public void setClipboardText(final String text) {
+        runOnUiThread(new Runnable() { public void run() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Leaf Notes", text));
+            } catch (Exception e) { /* too large for the system, or refused: the in-app copy still works */ }
         }});
     }
 

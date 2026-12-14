@@ -1,0 +1,12 @@
+# Pen tool armed: finger-downs wait 40 ms, then the undo tap still gets through when no pen shows up.
+config grace=500 armed=1 palm_px=220
+0    DOWN 0:finger:300,300:40
+5    POINTER_DOWN idx=1 0:finger:300,300:40 1:finger:500,300:40
+39   tick
+45   tick
+    => FINGER START 0
+    => FINGER START 1
+80   POINTER_UP idx=1 0:finger:300,300:40 1:finger:500,300:40
+    => FINGER END 1
+85   UP 0:finger:300,300:40
+    => FINGER END 0

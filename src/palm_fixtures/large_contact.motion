@@ -1,0 +1,10 @@
+# Contact size: exactly palm_px is a finger, anything larger is a palm; a finger that grows is cancelled.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:finger:300,300:220
+    => FINGER START 0
+10   MOVE 0:finger:300,300:230
+    => FINGER CANCEL 0
+20   MOVE 0:finger:300,300:40
+30   UP 0:finger:300,300:40
+40   DOWN 0:finger:300,300:221
+50   UP 0:finger:300,300:221

@@ -33,13 +33,35 @@ pub(crate) fn map_lower_span(text: &str, low_start: usize, low_end: usize) -> (u
 pub(crate) fn clean_snippet(t: &str) -> String {
     let mut s = t.replace('\n', " ");
     for (cmd, sym) in [
-        (r"\sum", "∑"), (r"\int", "∫"), (r"\infty", "∞"), (r"\pi", "π"),
-        (r"\alpha", "α"), (r"\beta", "β"), (r"\gamma", "γ"), (r"\theta", "θ"),
-        (r"\omega", "ω"), (r"\lambda", "λ"), (r"\sigma", "σ"), (r"\Delta", "Δ"),
-        (r"\cdot", "·"), (r"\times", "×"), (r"\pm", "±"), (r"\le", "≤"), (r"\ge", "≥"),
-        (r"\ne", "≠"), (r"\approx", "≈"), (r"\to", "→"), (r"\Rightarrow", "⇒"),
-        (r"\frac", " "), (r"\sqrt", "√"), (r"\left", ""), (r"\right", ""),
-        (r"\begin{cases}", " "), (r"\end{cases}", " "), (r"\begin{pmatrix}", " "), (r"\end{pmatrix}", " "),
+        (r"\sum", "∑"),
+        (r"\int", "∫"),
+        (r"\infty", "∞"),
+        (r"\pi", "π"),
+        (r"\alpha", "α"),
+        (r"\beta", "β"),
+        (r"\gamma", "γ"),
+        (r"\theta", "θ"),
+        (r"\omega", "ω"),
+        (r"\lambda", "λ"),
+        (r"\sigma", "σ"),
+        (r"\Delta", "Δ"),
+        (r"\cdot", "·"),
+        (r"\times", "×"),
+        (r"\pm", "±"),
+        (r"\le", "≤"),
+        (r"\ge", "≥"),
+        (r"\ne", "≠"),
+        (r"\approx", "≈"),
+        (r"\to", "→"),
+        (r"\Rightarrow", "⇒"),
+        (r"\frac", " "),
+        (r"\sqrt", "√"),
+        (r"\left", ""),
+        (r"\right", ""),
+        (r"\begin{cases}", " "),
+        (r"\end{cases}", " "),
+        (r"\begin{pmatrix}", " "),
+        (r"\end{pmatrix}", " "),
     ] {
         if s.contains(cmd) {
             s = s.replace(cmd, sym);
@@ -79,13 +101,17 @@ impl NotesApp {
                         match &bl.kind {
                             Kind::Checklist { items } => {
                                 for (i, (d, t)) in items.iter().enumerate() {
-                                    if !t.trim().is_empty() && !d { out.push(((a, b, c), title.clone(), bl.id, i, t.clone(), *d)); }
+                                    if !t.trim().is_empty() && !d {
+                                        out.push(((a, b, c), title.clone(), bl.id, i, t.clone(), *d));
+                                    }
                                 }
                             }
                             Kind::Text { text, .. } => {
                                 for (i, l) in text.lines().enumerate() {
                                     if let (rich::LineKind::Check(false), plen) = rich::classify(l) {
-                                        if !l[plen..].trim().is_empty() { out.push(((a, b, c), title.clone(), bl.id, i, l[plen..].to_string(), false)); }
+                                        if !l[plen..].trim().is_empty() {
+                                            out.push(((a, b, c), title.clone(), bl.id, i, l[plen..].to_string(), false));
+                                        }
                                     }
                                 }
                             }
@@ -105,7 +131,9 @@ impl NotesApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("All tasks")).font(rich::serif(18.0)).color(ui.visuals().strong_text_color()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Back to pages").clicked() { self.st.nav.tasks = false; }
+                if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Back to pages").clicked() {
+                    self.st.nav.tasks = false;
+                }
             });
         });
         ui.label(RichText::new(tr("Open to-dos from every notebook. Tick them off here.")).size(11.5).weak());
@@ -124,17 +152,31 @@ impl NotesApp {
             for (at, title, bid, idx, text, _) in &tasks {
                 if last_page != Some(*at) {
                     ui.add_space(6.0);
-                    if ui.add(egui::Label::new(RichText::new(title).size(12.0).color(accent(ui))).sense(Sense::click())).tip("Open this page").clicked() { go = Some(*at); }
+                    if ui.add(egui::Label::new(RichText::new(title).size(12.0).color(accent(ui))).sense(Sense::click())).tip("Open this page").clicked() {
+                        go = Some(*at);
+                    }
                     last_page = Some(*at);
                 }
                 ui.horizontal(|ui| {
                     let mut d = false;
-                    if ui.checkbox(&mut d, "").changed() { tick = Some((*at, *bid, *idx)); }
-                    if let Some(day) = due_day(text) {
-                        let (label, col) = if day < today { (tr("overdue"), danger_color(ui)) } else if day == today { (tr("today"), accent(ui)) } else { ("", ui.visuals().weak_text_color()) };
-                        if !label.is_empty() { ui.label(RichText::new(label).size(11.0).color(col)); }
+                    if ui.checkbox(&mut d, "").changed() {
+                        tick = Some((*at, *bid, *idx));
                     }
-                    if ui.add(egui::Label::new(RichText::new(text).size(13.5)).wrap().sense(Sense::click())).tip("Open this page").clicked() { go = Some(*at); }
+                    if let Some(day) = due_day(text) {
+                        let (label, col) = if day < today {
+                            (tr("overdue"), danger_color(ui))
+                        } else if day == today {
+                            (tr("today"), accent(ui))
+                        } else {
+                            ("", ui.visuals().weak_text_color())
+                        };
+                        if !label.is_empty() {
+                            ui.label(RichText::new(label).size(11.0).color(col));
+                        }
+                    }
+                    if ui.add(egui::Label::new(RichText::new(text).size(13.5)).wrap().sense(Sense::click())).tip("Open this page").clicked() {
+                        go = Some(*at);
+                    }
                 });
             }
         });
@@ -144,9 +186,14 @@ impl NotesApp {
             if let Some(bl) = page.blocks.iter_mut().find(|bl| bl.id == bid) {
                 match &mut bl.kind {
                     _ if idx == usize::MAX => bl.tag = Tag::Done,
-                    Kind::Checklist { items } => if let Some(it) = items.get_mut(idx) { it.0 = true; },
+                    Kind::Checklist { items } => {
+                        if let Some(it) = items.get_mut(idx) {
+                            it.0 = true;
+                        }
+                    }
                     Kind::Text { text, .. } => {
-                        let lines: Vec<String> = text.lines().enumerate().map(|(i, l)| if i == idx { l.replacen("[ ]", "[x]", 1) } else { l.to_string() }).collect();
+                        let lines: Vec<String> =
+                            text.lines().enumerate().map(|(i, l)| if i == idx { l.replacen("[ ]", "[x]", 1) } else { l.to_string() }).collect();
                         *text = lines.join("\n");
                     }
                     _ => {}
@@ -164,9 +211,17 @@ impl NotesApp {
 
     pub(crate) fn search_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr(if self.st.nav.tag_filter.is_some() && self.st.nav.search.trim().is_empty() && !self.st.nav.search_open { "Tags" } else { "Search" })).size(15.0).strong());
+            ui.label(
+                RichText::new(tr(if self.st.nav.tag_filter.is_some() && self.st.nav.search.trim().is_empty() && !self.st.nav.search_open {
+                    "Tags"
+                } else {
+                    "Search"
+                }))
+                .size(15.0)
+                .strong(),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                     self.st.nav.search.clear();
                     self.st.nav.tag_filter = None;
                     self.st.nav.search_open = false;
@@ -185,7 +240,7 @@ impl NotesApp {
             ui.add_space(4.0);
         }
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+            ui.spacing_mut().item_spacing = Vec2::splat(crate::touch::gap(4.0));
             for (t, label) in [
                 (None, tr("All")),
                 (Some(Tag::None), tr("Any tag")),
@@ -193,16 +248,16 @@ impl NotesApp {
                 (Some(Tag::Important), tr("★ Important")),
                 (Some(Tag::Question), tr("? Question")),
             ] {
-                if ui.add(egui::Button::new(RichText::new(label).size(12.0)).selected(self.st.nav.tag_filter == t).corner_radius(10)).clicked() {
+                if ui.add(crate::touch::button(RichText::new(label).size(12.0)).selected(self.st.nav.tag_filter == t).corner_radius(10)).clicked() {
                     self.st.nav.tag_filter = t;
                 }
             }
         });
         // Wrapped scope chips so German / French labels never clip on narrow panels.
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+            ui.spacing_mut().item_spacing = Vec2::splat(crate::touch::gap(4.0));
             for (k, label) in [(0u8, "Everywhere"), (1, "This notebook"), (2, "This section")] {
-                if ui.add(egui::Button::new(RichText::new(tr(label)).size(11.5)).selected(self.st.nav.search_scope == k).corner_radius(10)).clicked() {
+                if ui.add(crate::touch::button(RichText::new(tr(label)).size(11.5)).selected(self.st.nav.search_scope == k).corner_radius(10)).clicked() {
                     self.st.nav.search_scope = k;
                     self.st.cache.search_cache = None;
                 }
@@ -212,7 +267,11 @@ impl NotesApp {
         let q = self.st.nav.search.trim().to_lowercase();
         let filter = self.st.nav.tag_filter;
         let (scope, here) = (self.st.nav.search_scope, (self.nb, self.sec));
-        let in_scope = move |ni: usize, si: usize| match scope { 1 => ni == here.0, 2 => (ni, si) == here, _ => true };
+        let in_scope = move |ni: usize, si: usize| match scope {
+            1 => ni == here.0,
+            2 => (ni, si) == here,
+            _ => true,
+        };
         let acc = accent(ui);
         let mark = if ui.visuals().dark_mode { Color32::from_rgba_unmultiplied(234, 179, 8, 125) } else { Color32::from_rgb(255, 236, 140) };
         let mut go = None;
@@ -226,7 +285,10 @@ impl NotesApp {
                 for (si, s) in n.sections.iter().enumerate().filter(|(si, _)| in_scope(ni, *si)) {
                     for (pi, p) in s.pages.iter().enumerate() {
                         let mut text = p.plain_text();
-                        if let Some(extra) = self.st.index.text(p.id) { text.push('\n'); text.push_str(extra); }
+                        if let Some(extra) = self.st.index.text(p.id) {
+                            text.push('\n');
+                            text.push_str(extra);
+                        }
                         let lower = text.to_lowercase();
                         let Some((low_at, low_end, exact)) = crate::index::fuzzy_find(&lower, &q) else { continue };
                         let (at, end) = map_lower_span(&text, low_at, low_end);
@@ -257,24 +319,43 @@ impl NotesApp {
                                     t => b.tag == t,
                                 };
                                 let text = b.kind.summary();
-                                if !tag_ok || (!q.is_empty() && !text.to_lowercase().contains(&q)) { continue; }
+                                if !tag_ok || (!q.is_empty() && !text.to_lowercase().contains(&q)) {
+                                    continue;
+                                }
                                 found += 1;
                                 ui.horizontal(|ui| {
                                     match b.tag {
                                         Tag::Todo | Tag::Done => {
                                             let mut d = b.tag == Tag::Done;
-                                            if ui.checkbox(&mut d, "").changed() { toggle = Some((p.id, b.id)); }
+                                            if ui.checkbox(&mut d, "").changed() {
+                                                toggle = Some((p.id, b.id));
+                                            }
                                         }
-                                        Tag::Important => { ui.label(RichText::new("★").color(Color32::from_rgb(234, 179, 8))); }
-                                        Tag::Question => { ui.label(RichText::new("?").strong().color(Color32::from_rgb(124, 58, 237))); }
+                                        Tag::Important => {
+                                            ui.label(RichText::new("★").color(Color32::from_rgb(234, 179, 8)));
+                                        }
+                                        Tag::Question => {
+                                            ui.label(RichText::new("?").strong().color(Color32::from_rgb(124, 58, 237)));
+                                        }
                                         Tag::None => {}
                                     }
-                                    let label = if text.chars().count() > 60 { format!("{}…", text.chars().take(60).collect::<String>()) } else { text.clone() };
-                                    let r = ui.add(egui::Label::new({
-                                        let t = RichText::new(label).size(13.0);
-                                        if b.tag == Tag::Done { t.strikethrough() } else { t }
-                                    }).sense(Sense::click()).wrap());
-                                    if r.tip(format!("{} › {} › {}", n.name, s.name, p.title)).clicked() { go = Some((ni, si, pi)); }
+                                    let label =
+                                        if text.chars().count() > 60 { format!("{}…", text.chars().take(60).collect::<String>()) } else { text.clone() };
+                                    let r = ui.add(
+                                        egui::Label::new({
+                                            let t = RichText::new(label).size(13.0);
+                                            if b.tag == Tag::Done {
+                                                t.strikethrough()
+                                            } else {
+                                                t
+                                            }
+                                        })
+                                        .sense(Sense::click())
+                                        .wrap(),
+                                    );
+                                    if r.tip(format!("{} › {} › {}", n.name, s.name, p.title)).clicked() {
+                                        go = Some((ni, si, pi));
+                                    }
                                 });
                             }
                         }
@@ -285,10 +366,22 @@ impl NotesApp {
                 let (at, end) = ((*at).min(text.len()), (*end).min(text.len()));
                 found += 1;
                 let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 58.0), Sense::click());
-                if r.hovered() { ui.painter().rect_filled(rect, 6.0, ui.visuals().widgets.hovered.weak_bg_fill); }
+                if r.hovered() {
+                    ui.painter().rect_filled(rect, 6.0, ui.visuals().widgets.hovered.weak_bg_fill);
+                }
                 let painter = ui.painter_at(rect.shrink(4.0));
                 let strong = ui.visuals().strong_text_color();
-                painter.galley(rect.min + Vec2::new(8.0, 6.0), one_line(&painter, if title.is_empty() { tr("Untitled page") } else { title.as_str() }, FontId::proportional(14.0), strong, rect.width() - 16.0), strong);
+                painter.galley(
+                    rect.min + Vec2::new(8.0, 6.0),
+                    one_line(
+                        &painter,
+                        if title.is_empty() { tr("Untitled page") } else { title.as_str() },
+                        FontId::proportional(14.0),
+                        strong,
+                        rect.width() - 16.0,
+                    ),
+                    strong,
+                );
                 painter.galley(rect.min + Vec2::new(8.0, 24.0), one_line(&painter, path, FontId::proportional(10.5), acc, rect.width() - 16.0), acc);
                 let mut start = text.get(..at).unwrap_or("").char_indices().rev().nth(24).map_or(0, |(i, _)| i);
                 if start > 0 {
@@ -312,11 +405,15 @@ impl NotesApp {
                     let g = painter.layout_job(job);
                     painter.galley(rect.min + Vec2::new(8.0, 39.0), g, weak);
                 }
-                if r.clicked() { go = Some(*at_page); }
+                if r.clicked() {
+                    go = Some(*at_page);
+                }
             }
             if found == 0 {
                 ui.add_space(20.0);
-                ui.vertical_centered(|ui| ui.label(RichText::new(tr(if filter.is_some() { "No tagged notes yet.\nTag a note from the Home tab." } else { "No matches." })).weak()));
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new(tr(if filter.is_some() { "No tagged notes yet.\nTag a note from the Home tab." } else { "No matches." })).weak())
+                });
             }
         });
         if let Some(c) = taken_cache {

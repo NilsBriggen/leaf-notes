@@ -1,0 +1,18 @@
+# Android 13+ marks a pointer it gave up on with FLAG_CANCELED on its POINTER_UP / UP.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:finger:300,300:40
+    => FINGER START 0
+10   POINTER_DOWN idx=1 0:finger:300,300:40 1:finger:700,1100:60
+    => FINGER START 1
+20   POINTER_UP idx=1 canceled 0:finger:300,300:40 1:finger:700,1100:60
+    => FINGER CANCEL 1
+30   UP 0:finger:300,300:40
+    => FINGER END 0
+# a plain tap is fine
+100  DOWN 2:finger:300,300:40
+    => FINGER START 2
+110  UP 2:finger:300,300:40
+    => FINGER END 2
+# but a DOWN carrying the flag is dropped, and so is its UP
+200  DOWN canceled 3:finger:300,300:40
+210  UP canceled 3:finger:300,300:40

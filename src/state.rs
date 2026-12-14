@@ -51,24 +51,54 @@ pub(crate) enum BgJobKind {
 /// Opening a sub-dialog from inside Settings (e.g. Trash, Shortcuts, Restore)
 /// pushes on top; Esc / Android Back pops one layer back to the previous modal.
 pub(crate) enum ActiveModal {
-    Settings { tab: u8 },
-    SyncAsk { pages: usize },
-    History { page: u64, versions: Vec<(u64, Page)>, sel: usize },
-    Compare { orig: u64, copy: u64 },
+    Settings {
+        tab: u8,
+    },
+    SyncAsk {
+        pages: usize,
+    },
+    History {
+        page: u64,
+        versions: Vec<(u64, Page)>,
+        sel: usize,
+    },
+    Compare {
+        orig: u64,
+        copy: u64,
+    },
     LockPrompt(locks::LockPrompt),
-    Tour { step: u8, fresh: bool },
+    Tour {
+        step: u8,
+        fresh: bool,
+    },
     News,
     Help,
-    Crash { path: PathBuf, text: String },
-    Switcher { query: String, sel: usize },
+    Crash {
+        path: PathBuf,
+        text: String,
+    },
+    Switcher {
+        query: String,
+        sel: usize,
+    },
     Study(chrome::Study),
     MicPrompt,
-    RestoreAsk { path: PathBuf, parsed: Option<Store> },
+    RestoreAsk {
+        path: PathBuf,
+        parsed: Option<Store>,
+    },
     InkReview(InkReview),
-    TranscribeAsk { rec_id: u64 },
-    DropPdf { path: PathBuf },
+    TranscribeAsk {
+        rec_id: u64,
+    },
+    DropPdf {
+        path: PathBuf,
+    },
     Trash,
     Shortcuts,
+    /// Something was shared into the app: where should it go?
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    Share(crate::share::ShareDraft),
 }
 
 impl ActiveModal {
@@ -92,6 +122,7 @@ impl ActiveModal {
             Self::DropPdf { .. } => 15,
             Self::Trash => 16,
             Self::Shortcuts => 17,
+            Self::Share(_) => 18,
         }
     }
 
@@ -107,12 +138,18 @@ pub(crate) struct ModalStack {
 }
 
 impl ModalStack {
-    pub(crate) fn is_empty(&self) -> bool { self.stack.is_empty() }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.stack.is_empty()
+    }
 
     #[allow(dead_code)]
-    pub(crate) fn top(&self) -> Option<&ActiveModal> { self.stack.last() }
+    pub(crate) fn top(&self) -> Option<&ActiveModal> {
+        self.stack.last()
+    }
 
-    pub(crate) fn pop(&mut self) -> Option<ActiveModal> { self.stack.pop() }
+    pub(crate) fn pop(&mut self) -> Option<ActiveModal> {
+        self.stack.pop()
+    }
 
     /// Push a modal on top; if the same modal kind is already in the stack, replace/bring it to top.
     pub(crate) fn push(&mut self, modal: ActiveModal) {
@@ -168,6 +205,12 @@ impl ModalStack {
         self.stack.iter().any(|m| matches!(m, ActiveModal::Trash))
     }
 
+    /// The share dialog's draft, if it is open (anything shared meanwhile joins it).
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn share_mut(&mut self) -> Option<&mut crate::share::ShareDraft> {
+        self.stack.iter_mut().find_map(|m| if let ActiveModal::Share(d) = m { Some(d) } else { None })
+    }
+
     pub(crate) fn has_shortcuts(&self) -> bool {
         self.stack.iter().any(|m| matches!(m, ActiveModal::Shortcuts))
     }
@@ -204,16 +247,33 @@ pub(crate) struct CanvasState {
     pub force: Option<f32>,
     pub frame_force: Option<f32>,
     pub editing: Option<u64>,
+    /// Touch layout, and some text field had keyboard focus when this frame began (before a tap in the frame could let
+    /// go of it). A tap on empty paper in such a frame only ends the typing and hides the keyboard; it does not start
+    /// a new note (that takes the next tap). With a mouse, clicking empty paper while typing still starts a note.
+    pub typing_at_start: bool,
     /// Size of the page area last frame (to notice the on-screen keyboard taking room).
     pub canvas_avail: Vec2,
     /// Typing a note with the on-screen keyboard up: the toolbar and page header step aside.
     pub typing_kb: bool,
+    /// A text note was typed into this frame (the compact toolbar folds away on the first keystroke).
+    pub typed: bool,
     /// Where a press on a selection's buttons began (touch forgets it by the time the finger lifts).
     pub sel_press: Option<Pos2>,
     /// Fingers on the screen now (where each started), and the current touch gesture:
     /// (began, most fingers, any moved, when the first finger lifted).
     pub fingers: HashMap<u64, Pos2>,
+    /// Kind of every contact on the screen, and the shield that keeps fingers out of a pen stroke.
+    pub pointers: crate::pointers::Pointers,
     pub gesture: (f64, usize, bool, f64),
+    /// Where each finger of the current gesture landed, when the last one did, and whether
+    /// every landing so far was a plain tap candidate (on the page, nothing open, pen away).
+    pub gesture_pts: Vec<Pos2>,
+    pub gesture_last_down: f64,
+    pub gesture_ok: bool,
+    /// The page area as drawn last frame (None when the page isn't showing).
+    pub rect: Option<egui::Rect>,
+    /// When a finger tap last undid (or redid, true) something, for the toast's button.
+    pub tap_undone: Option<(f64, bool)>,
     /// Each page's zoom.
     pub scales: HashMap<u64, f32>,
     /// Tool to restore after erasing with stylus eraser end or side button.
@@ -231,6 +291,8 @@ pub(crate) struct CanvasState {
     pub status_is_sel: bool,
     /// Saved canvas zoom before opening Nav on narrow (`600..1000 px`) viewports, restored on close.
     pub pre_nav_scale: Option<(u64, f32)>,
+    /// Where the page's writing area was drawn last frame (points); the layout tests read it.
+    pub sheet: egui::Rect,
     pub mouse_hint: bool,
     /// Visible part of each page's canvas (zoom and pan), in page coordinates.
     pub views: HashMap<u64, egui::Rect>,
@@ -279,11 +341,19 @@ impl Default for CanvasState {
             force: None,
             frame_force: None,
             editing: None,
+            typing_at_start: false,
             canvas_avail: Vec2::ZERO,
             typing_kb: false,
+            typed: false,
             sel_press: None,
             fingers: HashMap::new(),
+            pointers: Default::default(),
             gesture: (0.0, 0, false, 0.0),
+            gesture_pts: vec![],
+            gesture_last_down: 0.0,
+            gesture_ok: false,
+            rect: None,
+            tap_undone: None,
             scales: HashMap::new(),
             tool_before_erase: None,
             restore_tool: false,
@@ -294,6 +364,7 @@ impl Default for CanvasState {
             ink_pass: false,
             status_is_sel: false,
             pre_nav_scale: None,
+            sheet: egui::Rect::NOTHING,
             mouse_hint: false,
             views: HashMap::new(),
             pan: Vec2::ZERO,
@@ -328,6 +399,25 @@ pub(crate) struct NavState {
     pub short: bool,
     /// Last input was touch: bigger buttons and spacing.
     pub touch_ui: bool,
+    /// Compact chrome: one slim title row and no status bar (touch screens and short windows, unless turned off in Settings).
+    pub compact: bool,
+    /// Compact chrome on a screen under 600 dp wide: the page title and the page actions live in the title bar.
+    pub phone: bool,
+    /// Compact chrome was on last frame (to notice it switching, which folds or restores the toolbar).
+    pub was_compact: bool,
+    /// What `ribbon_open` was on the desktop layout: compact chrome starts the toolbar folded and never saves that.
+    pub desktop_ribbon: bool,
+    /// The phone's "More" bottom sheet (every toolbar tab) is open.
+    pub ribbon_sheet: bool,
+    /// A stroke was being drawn last frame (the toolbar folds away when it ends, never mid-stroke).
+    pub was_inking: bool,
+    /// Writing mode: the side panels as they were before it hid them (restored when it ends).
+    pub wm_saved: Option<(bool, bool)>,
+    /// Writing mode by itself: when the current stretch of writing began, and when it last showed signs of life.
+    pub write_since: Option<f64>,
+    pub write_last: f64,
+    /// A page action picked in the title bar's menu, carried out after the page is drawn.
+    pub page_action: Option<crate::canvas::PageAction>,
     /// The all-tasks list is showing in the page column.
     pub tasks: bool,
     pub search: String,
@@ -362,6 +452,16 @@ impl Default for NavState {
             narrow: false,
             short: false,
             touch_ui: false,
+            compact: false,
+            phone: false,
+            was_compact: false,
+            desktop_ribbon: true,
+            ribbon_sheet: false,
+            was_inking: false,
+            wm_saved: None,
+            write_since: None,
+            write_last: 0.0,
+            page_action: None,
             tasks: false,
             search: String::new(),
             search_open: false,
@@ -411,10 +511,16 @@ pub(crate) struct JobsState {
 }
 
 impl JobsState {
-    pub(crate) fn ai_busy(&self) -> bool { !self.ai_jobs.is_empty() }
-    pub(crate) fn bg_busy(&self) -> bool { !self.bg_jobs.is_empty() }
+    pub(crate) fn ai_busy(&self) -> bool {
+        !self.ai_jobs.is_empty()
+    }
+    pub(crate) fn bg_busy(&self) -> bool {
+        !self.bg_jobs.is_empty()
+    }
     pub(crate) fn cancel_ai(&mut self) {
-        for j in &self.ai_jobs { j.cancel.store(true, Ordering::Relaxed); }
+        for j in &self.ai_jobs {
+            j.cancel.store(true, Ordering::Relaxed);
+        }
         self.ai_jobs.clear();
     }
 }
@@ -436,6 +542,10 @@ pub(crate) struct AudioState {
     pub jump: Option<f64>,
     pub recordings_span: Option<(f64, f64)>,
     pub fade_after: Option<(f64, f64, f64)>,
+    /// Touch layout: the audio pill is opened up (scrubber, skip, speed, more).
+    pub pill_open: bool,
+    /// Touch layout: how far up from the bottom of the page the audio pill reaches, in dp (messages float above it).
+    pub pill_lift: f32,
 }
 
 impl Default for AudioState {
@@ -451,6 +561,8 @@ impl Default for AudioState {
             jump: None,
             recordings_span: None,
             fade_after: None,
+            pill_open: false,
+            pill_lift: 0.0,
         }
     }
 }
@@ -492,7 +604,7 @@ impl SyncState {
 }
 
 pub(crate) type UnlockOutcome = Result<(String, vault::Key, Vec<Page>, Option<Lock>), String>;
-pub(crate) type LockOutcome = Result<(String, vault::Key, Lock), String>;
+pub(crate) type LockOutcome = Result<(String, vault::Key, Lock, Vec<String>), String>;
 
 /// Background Argon2id lock / unlock operation so key derivation never stalls the UI thread.
 pub(crate) enum PendingLockOp {
@@ -503,7 +615,7 @@ pub(crate) enum PendingLockOp {
     },
     Lock {
         section: u64,
-        /// `(salt, key, sealed_lock)`
+        /// `(salt, key, sealed_lock, attachment names after encrypting them)`
         rx: Receiver<LockOutcome>,
     },
 }
@@ -519,6 +631,10 @@ pub(crate) struct LockState {
     pub pending: Option<PendingLockOp>,
     /// When the person last did something (opened locked sections close after idle timeout).
     pub last_input: f64,
+    /// This window's entry in the attachment key ring (attach.rs).
+    pub ring: u64,
+    /// Attachments folder for an app that isn't saved to the data folder (tests).
+    pub files_dir: Option<PathBuf>,
 }
 
 impl LockState {
@@ -530,6 +646,8 @@ impl LockState {
             unlock_err: String::new(),
             pending: None,
             last_input: now_f(),
+            ring: new_id(),
+            files_dir: None,
         }
     }
 }
@@ -537,6 +655,7 @@ impl LockState {
 impl Drop for LockState {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.unlock_pw);
+        crate::attach::set_keys(self.ring, []);
     }
 }
 
@@ -554,7 +673,7 @@ impl ImageLoader {
         std::thread::spawn(move || {
             while let Ok((file, path)) = req_rx.recv() {
                 let ci = (|| -> Option<egui::ColorImage> {
-                    let mut img = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+                    let mut img = crate::attach::image(&path)?;
                     if img.width().max(img.height()) > 4096 {
                         img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
                     }
@@ -646,13 +765,13 @@ impl CacheState {
         const VRAM_BUDGET: usize = if cfg!(target_os = "android") { 64 * 1024 * 1024 } else { 128 * 1024 * 1024 };
         let mut total: usize = self.textures.values().map(|(_, b, _)| *b).sum();
         if total > VRAM_BUDGET {
-            let mut order: Vec<(String, f64, usize)> = self.textures.iter()
-                .filter(|(_, (_, b, used))| *b > 0 && now - *used >= 1.0)
-                .map(|(k, (_, b, used))| (k.clone(), *used, *b))
-                .collect();
+            let mut order: Vec<(String, f64, usize)> =
+                self.textures.iter().filter(|(_, (_, b, used))| *b > 0 && now - *used >= 1.0).map(|(k, (_, b, used))| (k.clone(), *used, *b)).collect();
             order.sort_by(|a, b| a.1.total_cmp(&b.1));
             for (k, _, b) in order {
-                if total <= VRAM_BUDGET { break; }
+                if total <= VRAM_BUDGET {
+                    break;
+                }
                 self.textures.remove(&k);
                 total = total.saturating_sub(b);
             }
@@ -693,22 +812,25 @@ pub(crate) struct St {
     /// Held while this window owns the data folder (see `instance_lock`).
     #[allow(dead_code)]
     pub instance: Option<std::fs::File>,
-    /// Android's status and navigation bars (top, bottom, left, right) in points.
+    /// Android's status and navigation bars, display cutout and soft keyboard (top, bottom, left, right) in points.
     pub bars: [f32; 4],
+    /// How tall the soft keyboard is, in points (0: none, or one that floats and takes no room). Always 0 off Android.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    pub bars_at: f64,
+    pub kb: f32,
     /// When the Android file picker was opened.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub picking_since: f64,
-    /// Since when nothing wants the keyboard on Android.
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    pub kb_idle_since: Option<f64>,
     pub opened_args: bool,
     pub theme_dirty: bool,
     pub persist: bool,
 }
 
 impl St {
+    /// Whether a tap on empty paper starts a note right now (see `Prefs::click_to_type`).
+    pub(crate) fn click_to_type(&self) -> bool {
+        self.p.click_to_type(self.nav.touch_ui, self.canvas.input == Input::Pen)
+    }
+
     /// Remember the page before a change so Undo can bring it back.
     pub(crate) fn snap(&mut self, page: &Page) {
         if self.undo.iter().rev().find(|(id, _)| *id == page.id).is_some_and(|(_, p)| same_page(p, page)) {
@@ -717,7 +839,9 @@ impl St {
             return;
         }
         self.undo.push((page.id, page.clone()));
-        if self.undo.len() > 80 { self.undo.remove(0); }
+        if self.undo.len() > 80 {
+            self.undo.remove(0);
+        }
         self.redo.clear();
         self.dirty = true;
         self.cache.derived_dirty = true;
@@ -740,7 +864,9 @@ impl St {
 
     /// The chosen pen (there is always at least one).
     pub(crate) fn pen(&mut self) -> &mut Pen {
-        if self.p.pens.is_empty() { self.p.pens = default_pens(); }
+        if self.p.pens.is_empty() {
+            self.p.pens = default_pens();
+        }
         self.p.pen = self.p.pen.min(self.p.pens.len() - 1);
         &mut self.p.pens[self.p.pen]
     }

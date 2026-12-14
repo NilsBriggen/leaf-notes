@@ -1,4 +1,5 @@
 //! The Settings window: appearance, pen & input, notes & pages, AI, your data and sync.
+use crate::chrome::sheet::Reveal;
 use crate::chrome::{ago, danger_color, heading, one_line, row, row_below, toggle};
 use crate::state::{ActiveModal, AiJobKind};
 use crate::*;
@@ -9,39 +10,56 @@ impl NotesApp {
     pub(crate) fn settings_window(&mut self, ctx: &egui::Context, settings_tab: &mut u8) -> bool {
         let mut open = true;
         let mut test = false;
+        let (mut diag_export, mut diag_clear) = (false, false);
         #[allow(unused_mut)]
         let (mut restore, mut import, mut backup_to): (Option<std::path::PathBuf>, Vec<std::path::PathBuf>, Option<std::path::PathBuf>) = (None, vec![], None);
         #[cfg_attr(target_os = "android", allow(unused_mut))]
         let mut pdfs: Vec<std::path::PathBuf> = vec![];
         let before = self.st.p.clone();
         let narrow = ctx.content_rect().width() < 640.0;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(if narrow { 12 } else { 22 })).corner_radius(18);
-        let modal = egui::Modal::new(egui::Id::unique("settings")).frame(frame).show(ctx, |ui| {
-            let size = Vec2::new(
-                if narrow { (ctx.content_rect().width() - 32.0).max(240.0) } else { (ctx.content_rect().width() - 80.0).clamp(560.0, 800.0) },
-                (ctx.content_rect().height() - 108.0 - self.st.bars[0] - self.st.bars[1]).clamp(160.0, 560.0),
-            );
-            ui.set_width(size.x);
-            ui.set_max_width(size.x);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("Settings")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
+        // keys, passwords and addresses get finger-sized boxes and buttons on a touch screen
+        let touch = self.st.nav.touch_ui;
+        let fit = chrome::sheet::Fit::of(ctx, &self.st);
+        let spec = chrome::sheet::Spec::new(if narrow { f32::MAX } else { (fit.room.width() - 80.0).clamp(560.0, 800.0) })
+            .margin(if narrow { 12 } else { 22 })
+            .no_scroll();
+        let modal = chrome::sheet::modal(ctx, fit, egui::Id::unique("settings"), spec, |ui, max_h| {
+            // everything below the title scrolls on its own; what's left of the room after the title row is its height.
+            // With the keyboard up on a phone on its side there is next to no room: no title row then, the close
+            // button leads the tabs instead and the page gets all the height.
+            let tight = max_h < 240.0;
+            let head = if tight {
+                4.0
+            } else if fit.phone {
+                92.0
+            } else {
+                58.0
+            };
+            let size = Vec2::new(fit.width(&spec), (max_h - head).clamp(40.0, 560.0));
+            if !tight {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("Settings")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                            open = false;
+                        }
+                    });
                 });
-            });
-            ui.add_space(10.0);
+                ui.add_space(10.0);
+            }
             ui.horizontal_top(|ui| {
                 ui.set_height(size.y);
-                let side_w = if narrow { 40.0 } else { 182.0 };
+                let side_w = if narrow { if fit.phone { 52.0 } else { 40.0 } } else { 182.0 };
                 ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                 ui.spacing_mut().scroll.bar_width = 5.0;
                 let mut draw_tabs = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
                         ui.set_width(side_w);
                         ui.set_max_width(side_w);
+                        if tight && ui.add_sized([if narrow { side_w - 2.0 } else { side_w - 4.0 }, chrome::sheet::PHONE_ACTION], crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
                         for (i, (icon, name)) in [("🎨", "Appearance"), ("✏", "Pen & input"), ("¶", "Notes & pages"), ("✦", "AI"), ("💾", "Your data"), ("🔄", "Sync")].iter().enumerate() {
                             let sel = *settings_tab == i as u8;
-                            let (rect, r) = ui.allocate_exact_size(Vec2::new(if narrow { 38.0 } else { side_w - 4.0 }, if narrow { 40.0 } else { 34.0 }), Sense::click());
+                            let (rect, r) = ui.allocate_exact_size(Vec2::new(if narrow { side_w - 2.0 } else { side_w - 4.0 }, if fit.phone { chrome::sheet::PHONE_ACTION } else if narrow { crate::touch::tap(40.0) } else { crate::touch::tap(34.0) }), Sense::click());
                             if sel || r.hovered() {
                                 ui.painter().rect_filled(rect, 8.0, if sel { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.hovered.weak_bg_fill });
                             }
@@ -86,7 +104,7 @@ impl NotesApp {
                             });
                             row_below(ui, "Accent colour", "Used for the toolbar, selections and highlights.", |ui| {
                                 for (name, c) in crate::ACCENTS {
-                                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(crate::touch::tap(26.0)), Sense::click());
                                     ui.painter().circle_filled(r.center(), 11.0, c3(c));
                                     if p.accent == c { ui.painter().circle_stroke(r.center(), 13.0, EStroke::new(2.0, ui.visuals().strong_text_color())); }
                                     if resp.tip(name).clicked() { p.accent = c; }
@@ -110,7 +128,17 @@ impl NotesApp {
                             row(ui, "High contrast", "Full-strength text and stronger borders, easier to read.", |ui| { toggle(ui, &mut p.high_contrast); });
                             row(ui, "Serif headings", "Page titles and headings in a book-style typeface.", |ui| { toggle(ui, &mut p.serif); });
                             row(ui, "Show the assistant pane", "The AI pane on the right of the page.", |ui| { toggle(ui, &mut p.show_ai); });
-                            row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
+                            if self.st.nav.compact {
+                                row(ui, "Fold the toolbar while writing", "The toolbar folds away after your first stroke or keystroke; the little handle at the top of the page (or the tab chip) brings it back.", |ui| { toggle(ui, &mut p.ribbon_autohide); });
+                            } else {
+                                row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
+                            }
+                            row(ui, "Compact layout on touch screens", "One slim title row and no status bar, so the page gets the room. Off: the full layout with the tab row and the status bar.", |ui| { toggle(ui, &mut p.compact_chrome); });
+                            row_below(ui, "Writing mode by itself", "Hides every bar after you have been writing for a while, so the page fills the screen. The handle at the top of the page (or Esc) brings them back. The ⛶ button starts it any time.", |ui| {
+                                for (secs, name) in [(0u32, "Never"), (30, "After 30 seconds"), (60, "After 1 minute"), (120, "After 2 minutes"), (300, "After 5 minutes")] {
+                                    ui.selectable_value(&mut p.writing_auto_secs, secs, tr(name));
+                                }
+                            });
                         }
                         1 => {
                             heading(ui, "Pen & input");
@@ -118,6 +146,9 @@ impl NotesApp {
                             #[cfg(not(target_os = "android"))]
                             row(ui, "Draw with the mouse or trackpad", "On Linux, drawing tablets act like a mouse — switch this on to draw with them.", |ui| { toggle(ui, &mut p.draw_mouse); });
                             row(ui, "Draw with a finger", "Some phones report finger pressure like a pen; on those, fingers may still draw.", |ui| { toggle(ui, &mut p.draw_finger); });
+                            row(ui, "Tap to undo and redo", "Tap the page with two fingers to undo, with three to redo. Never fires over menus, dialogs or while typing, or right after the pen.", |ui| { toggle(ui, &mut p.tap_undo); });
+                            #[cfg(target_os = "android")]
+                            row(ui, "Palm rejection time", "How long after the pen was last near the screen touches by your hand are ignored. Longer = safer for a resting palm; 0 = only while the pen touches.", |ui| { ui.add(egui::Slider::new(&mut p.palm_grace_ms, 0..=1500).step_by(50.0).suffix(" ms")); });
                             row(ui, "Pressure-sensitive lines", "Press harder for thicker ink (fountain pen, pencil). Off: even lines.", |ui| { toggle(ui, &mut p.pressure); });
                             row(ui, "Smoothing", "Irons out shaky lines; higher values trail the pen slightly.", |ui| { ui.add(egui::Slider::new(&mut p.stabilizer, 0.0..=1.0).show_value(false)); });
                             row_below(ui, "Hold still to snap shapes", "Draw a line, box or circle and keep the pen still at the end: it turns into a perfect one.", |ui| {
@@ -142,7 +173,11 @@ impl NotesApp {
                             row_below(ui, "Paper for new pages", "Change any page's paper in View ▸ Paper.", |ui| {
                                 for (v, _, l) in PAPERS { ui.selectable_value(&mut p.new_paper, v, tr(l)); }
                             });
-                            row(ui, "Click empty paper to type", "Off: add notes from the Insert tab only.", |ui| { toggle(ui, &mut p.click_to_type); });
+                            row(ui, "Click empty paper to type", "Off: add notes from the Insert tab only.", |ui| {
+                                // shows what a tap does now; touching it makes the choice the person's own
+                                let mut on = p.click_to_type(touch, false);
+                                if toggle(ui, &mut on).changed() { p.click_to_type_choice = Some(on); }
+                            });
                             row(ui, "Continue lists", "Enter after a list item starts the next one.", |ui| { toggle(ui, &mut p.auto_lists); });
                         }
                         3 => {
@@ -150,7 +185,7 @@ impl NotesApp {
                             let a = &mut self.st.ai;
                             ui.label(RichText::new(tr("Pick a service, paste your key. Your key stays on this device and is sent only to the server below.")).weak());
                             ui.horizontal_wrapped(|ui| {
-                                if ui.button(tr("Anthropic")).clicked() { *a = ai::AiSettings { api_key: a.api_key.clone(), ..Default::default() }; }
+                                if ui.button(tr("Anthropic")).clicked() { *a = ai::AiSettings { keys: std::mem::take(&mut a.keys), ..Default::default() }; }
                                 if ui.button(tr("OpenAI")).clicked() { a.provider = ai::Provider::OpenAiCompatible; a.base_url = "https://api.openai.com/v1".into(); a.model = "gpt-4o".into(); a.transcribe_model = "whisper-1".into(); }
                                 if ui.button(tr("OpenRouter")).clicked() { a.provider = ai::Provider::OpenAiCompatible; a.base_url = "https://openrouter.ai/api/v1".into(); a.model = "anthropic/claude-sonnet-5.5".into(); a.transcribe_model = "whisper-1".into(); }
                                 if ui.button(tr("Ollama (on this computer)")).clicked() { a.provider = ai::Provider::OpenAiCompatible; a.base_url = "http://localhost:11434/v1".into(); a.model = "llama3.2-vision".into(); }
@@ -160,11 +195,11 @@ impl NotesApp {
                             });
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new(tr("Get a key:")).size(12.0).weak());
-                                ui.hyperlink_to(RichText::new("Anthropic").size(12.0), "https://console.anthropic.com/settings/keys");
-                                ui.hyperlink_to(RichText::new("OpenAI").size(12.0), "https://platform.openai.com/api-keys");
-                                ui.hyperlink_to(RichText::new("Groq").size(12.0), "https://console.groq.com/keys");
+                                crate::touch::link_to(ui, RichText::new("Anthropic").size(12.0), "https://console.anthropic.com/settings/keys");
+                                crate::touch::link_to(ui, RichText::new("OpenAI").size(12.0), "https://platform.openai.com/api-keys");
+                                crate::touch::link_to(ui, RichText::new("Groq").size(12.0), "https://console.groq.com/keys");
                                 ui.label(RichText::new(tr("· or run one free on this computer with")).size(12.0).weak());
-                                ui.hyperlink_to(RichText::new("Ollama").size(12.0), "https://ollama.com");
+                                crate::touch::link_to(ui, RichText::new("Ollama").size(12.0), "https://ollama.com");
                             });
                             egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -175,14 +210,14 @@ impl NotesApp {
                                         ui.radio_value(&mut a.provider, ai::Provider::OpenAiCompatible, tr("OpenAI-compatible"));
                                     });
                                     ui.label(RichText::new(tr("Server address")).size(12.5).weak());
-                                    ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(f32::INFINITY));
+                                    fields::secret_field(ui, &mut a.base_url, &fields::Field::new("ai-url", fields::Kind::Url, f32::INFINITY, touch));
                                     ui.label(RichText::new(tr("API key")).size(12.5).weak());
-                                    ui.add(egui::TextEdit::singleline(&mut a.api_key).password(true).hint_text(tr("paste your key")).desired_width(f32::INFINITY));
+                                    key_field(ui, a, f32::INFINITY, touch);
                                     ui.label(RichText::new(tr("Model")).size(12.5).weak());
-                                    ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(f32::INFINITY));
+                                    add_edit(ui, text_field("ai-model", &mut a.model).desired_width(f32::INFINITY));
                                     if a.provider == ai::Provider::OpenAiCompatible {
                                         ui.label(RichText::new(tr("Speech to text")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut a.transcribe_model).desired_width(f32::INFINITY)).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)");
+                                        add_edit(ui, text_field("ai-stt-model", &mut a.transcribe_model).desired_width(f32::INFINITY)).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)");
                                     }
                                 } else {
                                     egui::Grid::new("ai_grid").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
@@ -192,11 +227,11 @@ impl NotesApp {
                                             ui.radio_value(&mut a.provider, ai::Provider::OpenAiCompatible, tr("OpenAI-compatible"));
                                         });
                                         ui.end_row();
-                                        ui.label(tr("Server address")); ui.add(egui::TextEdit::singleline(&mut a.base_url).desired_width(ui.available_width().min(300.0))); ui.end_row();
-                                        ui.label(tr("API key")); ui.add(egui::TextEdit::singleline(&mut a.api_key).password(true).hint_text(tr("paste your key")).desired_width(ui.available_width().min(300.0))); ui.end_row();
-                                        ui.label(tr("Model")); ui.add(egui::TextEdit::singleline(&mut a.model).desired_width(ui.available_width().min(300.0))); ui.end_row();
+                                        ui.label(tr("Server address")); fields::secret_field(ui, &mut a.base_url, &fields::Field::new("ai-url", fields::Kind::Url, ui.available_width().min(300.0), touch)); ui.end_row();
+                                        ui.label(tr("API key")); key_field(ui, a, ui.available_width().min(300.0), touch); ui.end_row();
+                                        ui.label(tr("Model")); add_edit(ui, text_field("ai-model", &mut a.model).desired_width(ui.available_width().min(300.0))); ui.end_row();
                                         if a.provider == ai::Provider::OpenAiCompatible {
-                                            ui.label(tr("Speech to text")); ui.add(egui::TextEdit::singleline(&mut a.transcribe_model).desired_width(ui.available_width().min(300.0))).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)"); ui.end_row();
+                                            ui.label(tr("Speech to text")); add_edit(ui, text_field("ai-stt-model", &mut a.transcribe_model).desired_width(ui.available_width().min(300.0))).tip("Used to turn recordings into text, e.g. whisper-1 (OpenAI) or whisper-large-v3 (Groq)"); ui.end_row();
                                         }
                                     });
                                 }
@@ -210,7 +245,7 @@ impl NotesApp {
                             }
                             ui.label(RichText::new(tf!("Your key is kept in {place}.", place = crate::keys::place())).size(11.5).weak());
                             row_below(ui, "Your own prompts", "One per line; each becomes a button in the assistant (e.g. “Make 5 exam questions from this page”).", |ui| {
-                                ui.add(egui::TextEdit::multiline(&mut p.prompts).desired_rows(3).desired_width(f32::INFINITY));
+                                add_edit(ui, egui::TextEdit::multiline(&mut p.prompts).id(field_id("ai-prompts")).desired_rows(3).desired_width(f32::INFINITY));
                             });
                             row(ui, "Use this AI for handwriting", "Off: the built-in recognizer reads handwriting offline. On: sent to your AI (better for cursive; needs a model that reads images).", |ui| { toggle(ui, &mut p.ink_ai); });
                             ui.horizontal_wrapped(|ui| {
@@ -238,7 +273,7 @@ impl NotesApp {
                             });
                             match s.via {
                                 sync::Via::Folder => row_below(ui, "Folder", "A folder that Dropbox, OneDrive, Google Drive, iCloud or Syncthing keeps in sync. Leaf Notes puts a LeafNotes folder inside it.", |ui| {
-                                    ui.add(egui::TextEdit::singleline(&mut s.folder).hint_text(tr("e.g. /home/you/Dropbox")).desired_width(ui.available_width().min(320.0)));
+                                    add_edit(ui, text_field("sync-folder", &mut s.folder).hint_text(tr("e.g. /home/you/Dropbox")).desired_width(ui.available_width().min(320.0)));
                                     #[cfg(not(target_os = "android"))]
                                     if ui.button(tr("Choose…")).clicked() { if let Some(d) = rfd::FileDialog::new().pick_folder() { s.folder = d.display().to_string(); } }
                                 }),
@@ -246,16 +281,16 @@ impl NotesApp {
                                     ui.label(RichText::new(tr("Works with Nextcloud, ownCloud, Koofr, Box and most NAS boxes. Nextcloud: https://your-cloud/remote.php/dav/files/USERNAME/ with an app password (Settings ▸ Security).")).size(12.0).weak());
                                     if ui.available_width() < 360.0 {
                                         ui.label(RichText::new(tr("Server address")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut s.url).hint_text(tr("https://")).desired_width(f32::INFINITY));
+                                        fields::secret_field(ui, &mut s.url, &fields::Field::new("dav-url", fields::Kind::Url, f32::INFINITY, touch).hint(tr("https://")));
                                         ui.label(RichText::new(tr("User name")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut s.user).desired_width(f32::INFINITY));
+                                        add_edit(ui, text_field("dav-user", &mut s.user).desired_width(f32::INFINITY));
                                         ui.label(RichText::new(tr("Password")).size(12.5).weak());
-                                        ui.add(egui::TextEdit::singleline(&mut s.password).password(true).desired_width(f32::INFINITY));
+                                        fields::secret_field(ui, &mut s.password, &fields::Field::new("dav-password", fields::Kind::Password, f32::INFINITY, touch));
                                     } else {
                                         egui::Grid::new("dav_grid").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
-                                            ui.label(tr("Server address")); ui.add(egui::TextEdit::singleline(&mut s.url).hint_text(tr("https://")).desired_width(ui.available_width().min(320.0))); ui.end_row();
-                                            ui.label(tr("User name")); ui.add(egui::TextEdit::singleline(&mut s.user).desired_width(ui.available_width().min(320.0))); ui.end_row();
-                                            ui.label(tr("Password")); ui.add(egui::TextEdit::singleline(&mut s.password).password(true).desired_width(ui.available_width().min(320.0))); ui.end_row();
+                                            ui.label(tr("Server address")); fields::secret_field(ui, &mut s.url, &fields::Field::new("dav-url", fields::Kind::Url, ui.available_width().min(320.0), touch).hint(tr("https://"))); ui.end_row();
+                                            ui.label(tr("User name")); add_edit(ui, text_field("dav-user", &mut s.user).desired_width(ui.available_width().min(320.0))); ui.end_row();
+                                            ui.label(tr("Password")); fields::secret_field(ui, &mut s.password, &fields::Field::new("dav-password", fields::Kind::Password, ui.available_width().min(320.0), touch)); ui.end_row();
                                         });
                                     }
                                     if sync::is_unencrypted_lan_url(&s.url) || s.allow_lan_http {
@@ -279,13 +314,13 @@ impl NotesApp {
                                                 });
                                                 ui.horizontal_wrapped(|ui| {
                                                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                                                    ui.hyperlink_to(tr("Open the page again"), url);
+                                                    crate::touch::link_to(ui, tr("Open the page again"), url);
                                                     if ui.button(tr("Cancel")).clicked() { g_cancel = true; }
                                                 });
                                                 ui.label(RichText::new(tr("Browser stuck on a page that won't load after signing in? Copy its address and paste it here:")).size(12.0).weak());
-                                                ui.horizontal_wrapped(|ui| {
-                                                    let field = ui.add(egui::TextEdit::singleline(&mut self.st.sync_st.google_paste).hint_text("http://127.0.0.1:…").desired_width(ui.available_width().min(320.0)));
-                                                    let go = ui.button(tr("Finish")).clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                                                ui.vertical(|ui| {
+                                                    let field = fields::secret_field(ui, &mut self.st.sync_st.google_paste, &fields::Field::new("google-paste", fields::Kind::Url, ui.available_width().min(320.0), touch).hint("http://127.0.0.1:…"));
+                                                    let go = ui.add(egui::Button::new(tr("Finish")).min_size(Vec2::new(0.0, if touch { 44.0 } else { 0.0 }))).clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                                                     if go && !self.st.sync_st.google_paste.trim().is_empty() {
                                                         if self.st.sync_st.google_paste.contains("code=") {
                                                             let _ = paste.send(std::mem::take(&mut self.st.sync_st.google_paste));
@@ -297,8 +332,8 @@ impl NotesApp {
                                             }
                                             None => {
                                                 ui.horizontal_wrapped(|ui| {
-                                                    if ui.add(egui::Button::new(RichText::new(tr("Sign in with Google")).color(Color32::WHITE)).fill(accent_base()).corner_radius(8)).clicked() { g_start = true; }
-                                                    ui.hyperlink_to(RichText::new(tr("Privacy policy")).size(12.0), "https://leafnotes.briggen.dev/privacy");
+                                                    if ui.add(crate::touch::button(RichText::new(tr("Sign in with Google")).color(Color32::WHITE)).fill(accent_base()).corner_radius(8)).clicked() { g_start = true; }
+                                                    crate::touch::link_to(ui, RichText::new(tr("Privacy policy")).size(12.0), "https://leafnotes.briggen.dev/privacy");
                                                 });
                                             }
                                         }
@@ -320,7 +355,7 @@ impl NotesApp {
                                 ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
                                     let first = self.st.sync_st.ok == 0;
-                                    let b = if first { egui::Button::new(RichText::new(tr("Connect")).color(Color32::WHITE)).fill(accent_base()) } else { egui::Button::new(tr("Sync now")) };
+                                    let b = if first { crate::touch::button(RichText::new(tr("Connect")).color(Color32::WHITE)).fill(accent_base()) } else { crate::touch::button(tr("Sync now")) };
                                     if ui.add_enabled(self.st.sync_st.rx.is_none(), b).clicked() { self.st.sync_st.now = true; }
                                     if self.st.sync_st.rx.is_some() { ui.spinner(); ui.label(tr("Syncing…")); }
                                     else if !self.st.sync_st.err.is_empty() { ui.label(RichText::new(format!("⚠ {}", self.st.sync_st.err)).color(danger_color(ui))); }
@@ -332,6 +367,12 @@ impl NotesApp {
                                     egui::ComboBox::from_id_salt("rec-limit").selected_text(if s.max_recording_mb == 0 { tr("Always sync").to_string() } else { tf!("Over {n} MB stay here", n = s.max_recording_mb) }).show_ui(ui, |ui| {
                                         for n in [0u32, 25, 100, 250] { ui.selectable_value(&mut s.max_recording_mb, n, if n == 0 { tr("Always sync").to_string() } else { tf!("Over {n} MB stay here", n = n) }); }
                                     });
+                                });
+                            }
+                            if self.st.sync_st.settings.via != sync::Via::Off || crate::diag::log_path(&data_dir()).exists() {
+                                row_below(ui, "Sync diagnostics", "A log of what syncing did, without passwords, sign-ins, addresses or note text. Send the report along when syncing misbehaves.", |ui| {
+                                    if ui.button(tr("Export report…")).clicked() { diag_export = true; }
+                                    if ui.button(tr("Clear log")).clicked() { diag_clear = true; }
                                 });
                             }
                             if g_start {
@@ -419,8 +460,8 @@ impl NotesApp {
                                 if ui.button(tr("Show")).clicked() { self.st.modals.push(ActiveModal::Shortcuts); }
                             });
                             row_below(ui, "Privacy and terms", &tf!("Notes stay on your devices; secrets are kept in {place}. Leaf Notes is free software under the GPL-3.0.", place = crate::keys::place()), |ui| {
-                                ui.hyperlink_to(tr("Terms"), "https://leafnotes.briggen.dev/terms");
-                                ui.hyperlink_to(tr("Privacy policy"), "https://leafnotes.briggen.dev/privacy");
+                                crate::touch::link_to(ui, tr("Terms"), "https://leafnotes.briggen.dev/terms");
+                                crate::touch::link_to(ui, tr("Privacy policy"), "https://leafnotes.briggen.dev/privacy");
                             });
                             row(ui, "Reset settings", "Appearance, pen, writing and view settings go back to how they started. Your notes, pens, favourites, AI and sync settings stay.", |ui| {
                                 let sure_id = egui::Id::unique("reset-sure");
@@ -441,52 +482,104 @@ impl NotesApp {
                 }));
             });
         });
-        if modal.should_close() { open = false; }
-        if test { self.test_ai(); }
-        if let Some(f) = restore { self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None }); }
+        if modal.should_close() {
+            open = false;
+        }
+        if test {
+            self.test_ai();
+        }
+        if diag_export {
+            self.export_sync_report();
+        }
+        if diag_clear {
+            crate::diag::clear(&data_dir());
+            self.st.say("Sync log cleared.");
+        }
+        if let Some(f) = restore {
+            self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None });
+        }
         if let Some(path) = backup_to {
             let r = self.write_backup(&path);
-            if r.is_ok() { crate::shared(&path); }
-            self.st.say(match r { Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)), Err(e) => tf!("⚠ Backup failed: {e}", e = e) });
+            if r.is_ok() {
+                crate::shared(&path);
+            }
+            self.st.say(match r {
+                Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)),
+                Err(e) => tf!("⚠ Backup failed: {e}", e = e),
+            });
         }
-        if !import.is_empty() { self.import_markdown(import); }
-        if !pdfs.is_empty() { self.import_pdfs(pdfs); }
+        if !import.is_empty() {
+            self.import_markdown(import);
+        }
+        if !pdfs.is_empty() {
+            self.import_pdfs(pdfs);
+        }
         if self.st.p != before {
             apply_prefs(ctx, &self.st.p);
             self.st.dirty = true;
         }
-        if !open { self.st.dirty = true; }
+        if !open {
+            self.st.dirty = true;
+        }
         open
     }
 
     /// The first sync with a place that already has notes: combine, or take the synced notes.
     pub(crate) fn sync_ask_window(&mut self, ctx: &egui::Context, pages: usize) -> bool {
         let mut choice = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22)).corner_radius(18);
-        egui::Modal::new(egui::Id::unique("sync-ask")).frame(frame).show(ctx, |ui| {
-            ui.set_width(crate::fit_w(ui.ctx(), 460.0));
+        let fit = chrome::sheet::Fit::of(ctx, &self.st);
+        chrome::sheet::modal(ctx, fit, egui::Id::unique("sync-ask"), chrome::sheet::Spec::new(460.0), |ui, _| {
             ui.label(RichText::new(tr("Join your synced notes")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
             ui.add_space(6.0);
             ui.label(tf!("The sync location already has notes ({pages} pages), and this device has its own. How should this device join?", pages = pages));
             ui.add_space(12.0);
-            if ui.add(egui::Button::new(RichText::new(tr("Combine both")).size(14.0).color(Color32::WHITE)).fill(accent_base()).min_size(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::Merge)); }
+            if ui
+                .add(
+                    crate::touch::button(RichText::new(tr("Combine both")).size(14.0).color(Color32::WHITE))
+                        .fill(accent_base())
+                        .min_tap(Vec2::new(ui.available_width(), 36.0))
+                        .corner_radius(10),
+                )
+                .clicked()
+            {
+                choice = Some(Some(sync::First::Merge));
+            }
             ui.label(RichText::new(tr("Every notebook from both sides, on every device")).size(11.5).weak());
             ui.add_space(6.0);
-            if ui.add(egui::Button::new(RichText::new(tr("Use only the synced notes")).size(14.0)).min_size(Vec2::new(ui.available_width(), 36.0)).corner_radius(10)).clicked() { choice = Some(Some(sync::First::UseShared)); }
+            if ui
+                .add(
+                    crate::touch::button(RichText::new(tr("Use only the synced notes")).size(14.0))
+                        .min_tap(Vec2::new(ui.available_width(), 36.0))
+                        .corner_radius(10),
+                )
+                .clicked()
+            {
+                choice = Some(Some(sync::First::UseShared));
+            }
             ui.label(RichText::new(tr("This device's current notes are saved to a backup file first")).size(11.5).weak());
             ui.add_space(6.0);
-            if ui.add(egui::Button::new(tr("Not now — turn sync off")).frame_when_inactive(false)).clicked() { choice = Some(None); }
+            if ui.add(crate::touch::button(tr("Not now — turn sync off")).frame_when_inactive(false)).clicked() {
+                choice = Some(None);
+            }
         });
         let Some(c) = choice else { return true };
         match c {
-            None => { self.st.sync_st.settings.via = sync::Via::Off; self.st.dirty = true; self.st.say("Sync is off."); }
+            None => {
+                self.st.sync_st.settings.via = sync::Via::Off;
+                self.st.dirty = true;
+                self.st.say("Sync is off.");
+            }
             Some(first) => {
                 if first == sync::First::UseShared {
                     let path = data_dir().join(format!("before-sync-{}.json", now_secs()));
                     let notes = self.sealed().unwrap_or_else(|| self.store.clone());
-                    match serde_json::to_vec(&notes).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string())) {
+                    match serde_json::to_vec(&notes).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()))
+                    {
                         Ok(()) => self.st.say(tf!("This device's notes were saved to {path}", path = path.display())),
-                        Err(e) => { self.st.say(tf!("⚠ Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e)); return false; }
+                        Err(e) => {
+                            self.st.say(tf!("⚠ Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e));
+                            return false;
+                        }
                     }
                 }
                 self.start_sync(Some(first));
@@ -499,19 +592,77 @@ impl NotesApp {
 /// "Recordings 1.1 GB · Pictures 80 MB · …" for the files folder and the notes themselves (cached a few seconds).
 fn storage_summary(dir: &std::path::Path) -> String {
     thread_local! { static CACHE: std::cell::RefCell<(f64, String)> = const { std::cell::RefCell::new((-100.0, String::new())) }; }
-    if let Some(s) = CACHE.with(|c| { let c = c.borrow(); (now_f() - c.0 < 5.0).then(|| c.1.clone()) }) { return s; }
+    if let Some(s) = CACHE.with(|c| {
+        let c = c.borrow();
+        (now_f() - c.0 < 5.0).then(|| c.1.clone())
+    }) {
+        return s;
+    }
     let mut sizes = [0u64; 4];
     for e in std::fs::read_dir(dir.join("files")).into_iter().flatten().flatten() {
         let len = e.metadata().map(|m| m.len()).unwrap_or(0);
         let name = e.file_name().to_string_lossy().to_lowercase();
-        let k = if name.ends_with(".wav") || name.ends_with(".wav.part") { 0 } else if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|x| name.ends_with(x)) { 1 } else { 2 };
+        let k = if name.ends_with(".wav") || name.ends_with(".wav.part") {
+            0
+        } else if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|x| name.ends_with(x)) {
+            1
+        } else {
+            2
+        };
         sizes[k] += len;
     }
     for sub in ["pages", "history"] {
-        for e in std::fs::read_dir(dir.join(sub)).into_iter().flatten().flatten() { sizes[3] += e.metadata().map(|m| m.len()).unwrap_or(0); }
+        for e in std::fs::read_dir(dir.join(sub)).into_iter().flatten().flatten() {
+            sizes[3] += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
     }
-    let mb = |b: u64| if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{:.0} MB", (b as f64 / (1u64 << 20) as f64).ceil()) };
-    let s = tf!("Recordings {a} · Pictures {b} · PDFs and files {c} · Notes and history {d}", a = mb(sizes[0]), b = mb(sizes[1]), c = mb(sizes[2]), d = mb(sizes[3]));
+    let mb =
+        |b: u64| if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{:.0} MB", (b as f64 / (1u64 << 20) as f64).ceil()) };
+    let s = tf!(
+        "Recordings {a} · Pictures {b} · PDFs and files {c} · Notes and history {d}",
+        a = mb(sizes[0]),
+        b = mb(sizes[1]),
+        c = mb(sizes[2]),
+        d = mb(sizes[3])
+    );
     CACHE.with(|c| *c.borrow_mut() = (now_f(), s.clone()));
     s
+}
+
+/// The key box. A key belongs to the server named in the address, so it follows the address: pick
+/// another service and this box shows (and edits) that service's key, never the previous one's.
+fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32, touch: bool) {
+    ui.vertical(|ui| {
+        let Some(host) = ai::key_host(&a.base_url) else {
+            ui.add_enabled(false, egui::TextEdit::singleline(&mut String::new()).hint_text(tr("enter the server address first")).desired_width(width));
+            return;
+        };
+        let mut key = a.keys.get(&host).cloned().unwrap_or_default();
+        let field = fields::Field::new("ai-key", fields::Kind::Key, width, touch).hint(tr("paste your key")).prefix(fields::key_prefix(&host));
+        if fields::secret_field(ui, &mut key, &field).changed() {
+            a.set_key(&host, key.clone());
+        }
+        let note = if key.trim().is_empty() && a.local() {
+            tr("No key needed for a server on this computer or home network.").to_string()
+        } else {
+            tf!("Key is sent to {host}", host = host)
+        };
+        ui.label(RichText::new(note).size(11.5).weak());
+    });
+}
+
+/// The id of a settings text field is its name, not its place in the layout. egui numbers widgets by how many came before
+/// them, so a field whose neighbours change (a warning appearing above it, the phone and the wide layout switching, a
+/// section opening) would otherwise become a different widget, lose focus, and take the soft keyboard down with it.
+fn field_id(name: &str) -> egui::Id {
+    egui::Id::unique(("settings-field", name))
+}
+
+fn text_field<'a>(name: &str, text: &'a mut String) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(text).id(field_id(name))
+}
+
+/// A settings field: scrolled to the middle of the settings page when it gains focus or the keyboard takes room under it.
+fn add_edit(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
+    ui.add(edit).reveal()
 }

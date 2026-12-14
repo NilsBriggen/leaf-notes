@@ -87,6 +87,15 @@ impl<T> EventLoopExtAndroid for EventLoop<T> {
     }
 }
 
+/// Leaf Notes: palm rejection settings, read by the touch handling on every event.
+///
+/// `grace_ms` is how long after the stylus last hovered over or touched the screen finger touches are
+/// ignored (0 = only while the stylus is down). `pen_armed` says a pen tool is selected: new finger-downs
+/// then wait a few milliseconds, in case a palm landed just before the stylus was reported.
+pub fn set_palm_guard(grace_ms: u32, pen_armed: bool) {
+    crate::platform_impl::palm::set_config(grace_ms, pen_armed);
+}
+
 /// Additional methods on [`ActiveEventLoop`] that are specific to Android.
 pub trait ActiveEventLoopExtAndroid {
     /// Get the [`AndroidApp`] which was used to create this event loop.

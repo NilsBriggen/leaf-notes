@@ -1,0 +1,9 @@
+# ACTION_CANCEL carries every pointer; the app must see a cancel for each finger that was down.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:finger:300,300:40
+    => FINGER START 0
+10   POINTER_DOWN idx=1 0:finger:300,300:40 1:finger:500,300:40
+    => FINGER START 1
+20   CANCEL 0:finger:300,300:40 1:finger:500,300:40
+    => FINGER CANCEL 0
+    => FINGER CANCEL 1

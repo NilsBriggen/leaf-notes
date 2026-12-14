@@ -1,0 +1,15 @@
+# Settings slider at 0: hovering never blocks fingers, but a pen on the glass still does.
+config grace=0 armed=1 palm_px=220
+0    HOVER_ENTER 0:stylus:400,400:0
+10   DOWN 0:finger:300,300:40
+    => FINGER START 0
+20   UP 0:finger:300,300:40
+    => FINGER END 0
+100  DOWN 0:stylus:400,400:0
+    => PEN START 0
+110  DOWN 1:finger:300,300:40
+120  UP 1:finger:300,300:40
+130  UP 0:stylus:400,400:0
+    => PEN END 0
+140  DOWN 2:finger:300,300:40
+    => FINGER START 2

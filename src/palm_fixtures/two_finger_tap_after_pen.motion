@@ -1,0 +1,10 @@
+# The same tap 100 ms after the pen lifted is the hand resting, not an undo.
+config grace=500 armed=0 palm_px=220
+0    DOWN 0:stylus:400,400:0
+    => PEN START 0
+50   UP 0:stylus:400,400:0
+    => PEN END 0
+100  DOWN 0:finger:300,300:40
+110  POINTER_DOWN idx=1 0:finger:300,300:40 1:finger:500,300:40
+180  POINTER_UP idx=1 0:finger:300,300:40 1:finger:500,300:40
+185  UP 0:finger:300,300:40
