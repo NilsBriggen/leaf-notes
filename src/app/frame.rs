@@ -565,7 +565,12 @@ impl eframe::App for NotesApp {
         }
         if self.st.persist && self.st.sync_st.settings.on() {
             let since = now_f() - self.st.sync_st.at;
-            if (self.st.sync_st.now || since > 180.0 || (self.st.sync_st.pending && since > 20.0)) && !self.st.modals.has_sync_ask() && !self.st.dirty {
+            // after a failure: the backed-off retry time; otherwise every 3 min, or soon after a change
+            let due = match self.st.sync_st.retry_at {
+                Some(t) => now_f() >= t,
+                None => since > 180.0 || (self.st.sync_st.pending && since > 20.0),
+            };
+            if (self.st.sync_st.now || due) && !self.st.modals.has_sync_ask() && !self.st.dirty {
                 self.start_sync(None);
             }
             ctx.request_repaint_after(std::time::Duration::from_secs(if self.st.sync_st.rx.is_some() { 1 } else { 20 }));

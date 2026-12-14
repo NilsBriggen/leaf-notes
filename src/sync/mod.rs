@@ -10,8 +10,17 @@
 //!
 //! Seamless one-time migration: if a remote only has legacy v1 `LeafNotes/notes.json`, it is read,
 //! merged, and written out in v2 format.
+//!
+//! Hardening (0.6.0): failures carry a kind and passing ones are retried with backoff (retry.rs),
+//! big attachments go up in chunks that resume (resume.rs), the Sync health panel reads what each
+//! round records (health.rs), and faults.rs breaks every call of a round in every way it can fail.
 
+#[cfg(test)]
+mod faults;
+mod health;
 mod merge;
+#[cfg(test)]
+mod mock_http;
 mod oauth;
 #[cfg(test)]
 mod proptests;
@@ -19,6 +28,8 @@ mod remote;
 mod remote_dav;
 mod remote_drive;
 mod remote_folder;
+mod resume;
+mod retry;
 mod run;
 mod settings;
 #[cfg(test)]
@@ -28,10 +39,13 @@ mod url;
 mod lease;
 pub(crate) use lease::device_id;
 
+pub use health::{load as health, summary as health_summary, Health};
 pub(crate) use merge::dedupe;
 pub use merge::merge;
 pub use oauth::{google_finish, google_ready, google_revoke, google_start, SignIn};
-pub use run::{run, same, Outcome, PendingBase};
+pub use resume::Unfinished;
+pub use retry::{next_try_secs, ErrKind, SyncError};
+pub use run::{queue, run, same, Outcome, PendingBase, Queue};
 pub use settings::{First, SyncSettings, Via};
 pub(crate) use url::{is_loopback_host, is_private_lan_host, is_unencrypted_lan_url, validate_http_url};
 

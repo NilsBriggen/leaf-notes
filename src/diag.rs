@@ -312,7 +312,12 @@ pub fn report(home: &Path, s: &SyncSettings) -> String {
         "Recordings kept on this device above: {}\n",
         if s.max_recording_mb == 0 { "no limit".to_string() } else { format!("{} MB", s.max_recording_mb) }
     ));
-    out.push_str("Passwords, sign-ins, addresses and note text are not in this report.\n\n--- sync log (oldest first) ---\n");
+    out.push_str("Passwords, sign-ins, addresses and note text are not in this report.\n\n--- sync health ---\n");
+    for l in crate::sync::health_summary(home).lines() {
+        out.push_str(&redact(l, &sec));
+        out.push('\n');
+    }
+    out.push_str("\n--- sync log (oldest first) ---\n");
     let log = lines(home);
     if log.is_empty() {
         out.push_str("(empty)\n");

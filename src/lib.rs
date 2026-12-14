@@ -21,6 +21,7 @@ mod settings;
 mod share;
 pub mod storage;
 pub mod sync;
+mod sync_health;
 mod transcribe;
 mod updates;
 pub mod vault;

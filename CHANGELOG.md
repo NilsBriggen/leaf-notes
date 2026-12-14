@@ -2,6 +2,41 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.6.0 — 2026-12-14
+
+Sync that copes with bad networks, full servers and interrupted rounds, a Sync health panel, and a fix that makes WebDAV sync connect again.
+
+**WebDAV sync connects again**
+- The network library (`ureq` 3.5) refuses request methods outside HTTP's own list unless told otherwise, and WebDAV needs `MKCOL`, `PROPFIND` and `MOVE`: connecting to a WebDAV server (Nextcloud, ownCloud, a NAS…) failed before anything was sent with "MKCOL not valid for HTTP version HTTP/1.1". The sync connection now allows them. Found by the new WebDAV tests, which run the real client against a small WebDAV server.
+
+**Retries with backoff, and failures told apart**
+- Every request to the WebDAV server or Google Drive, and every file operation on a shared folder, is tried again when it fails for a passing reason: a dropped connection, a timeout, `408`/`425`/`429`/`5xx` answers, Drive's `rateLimitExceeded`, a file another program holds for a moment. The waits double each time (0.5 s up to 20 s, five tries; two short ones when closing the app) with jitter, and a server's `Retry-After` is honoured, capped.
+- A refused password or sign-in, a full server (`507`, Drive's `storageQuotaExceeded`, a full disk) or a missing folder is reported at once instead of retried. Each failure now has a kind (offline, busy, sign-in, full, damaged, settings), and the app waits accordingly between rounds: 30 s, 1, 2, 4… up to 15 min for passing ones, 15 min straight away for ones that need you ("Sync now" always tries at once).
+- When the connection goes away during a file, the remaining files wait for the next round instead of each going through its own retries; the notes themselves still get their chance.
+
+**Big attachments go up in chunks and resume**
+- Google Drive: files of 8 MB and more use a resumable upload in 8 MB chunks. The session's address is kept (in `sync-uploads.json`, private to this device), so an upload that broke off asks Drive how much arrived and sends only the rest, in the same round or a later one; a chunk cut off half way is sent again from where Drive stands; an expired session starts over.
+- Nextcloud and ownCloud: files of 10 MB and more use their chunked upload (v2). The upload folder is named after the file, so the next round lists the chunks that already arrived and sends only the missing ones; one `MOVE` puts the file in place. Other WebDAV servers get big files streamed from disk under a temporary name and moved into place when complete. Big files are no longer read into memory whole.
+- Shared folders: attachments are copied through a `.part` file that a later round carries on from (after checking that its end still matches), checked for their full size and flushed before they are moved into place. A cut-off copy an older version left under the real name is replaced.
+- Downloads are checked against the size the server announced; a short one is an error and never lands under the real name.
+
+**Clock skew**
+- Nothing in sync compares this device's clock with another machine's (the folder lease already measured with the local monotonic clock). A `Retry-After` date is read against the server's own `Date` header, not this device's clock. The difference between the server's clock and this device's is measured and shown in Sync health when it is over 2 minutes, never used for a decision.
+
+**Interrupted rounds can't make devices disagree**
+- A round that wrote a page and lost the connection before `library.json` leaves a page newer than the manifest that names it. A device that fetches such a page now takes it under its real hash and writes the manifest again, so every device agrees on what the page is (before, a device that already had the page could keep the older version while a new one got the newer).
+
+**Sync health panel** (Settings ▸ Sync)
+- Status at a glance (working, syncing, offline and when it tries again, another device syncing, sign-in needed, full, can't be read, check the settings), the provider, when you last synced, how the last try went (time taken, network retries, files sent and fetched).
+- What is waiting to go out from this device: pages, attachments and their size, big uploads that will resume, recordings that stay here over the size limit, files that failed last time. Worked out off the window's thread from the last synced state; no network.
+- Sync conflicts: every page kept twice with a Compare button (the side-by-side view where you keep one version), and sections kept twice. After a round that made conflict copies, a message says how many and where to find them.
+- The diagnostics export and clear moved in here, with the last log lines; the exported report also carries the health summary (redacted like the log).
+
+**Fault-injection tests**
+- `src/sync/faults.rs` replays a realistic round (an edit, a new picture and a deleted page on one device, an edit and a picture already synced from the other) once for every call it makes to the shared copy, with that call failing: the connection dropping before it, the answer being lost after it did its work, a write cut off half way under the real name, a full server. After each: a failed round left this device's synced state and files untouched and reported the right kind of failure; no device holds a cut-off attachment; the shared copy still reads; and ordinary rounds afterwards bring both devices to the same notes with every edit, picture and deletion. It runs against an in-memory shared copy without atomic writes and against a real shared folder with its lease, and a whole round goes through a WebDAV server that drops every third request.
+- WebDAV and Drive are tested against small local servers: retries, `Retry-After`, chunked uploads that resume after an outage, a chunk cut off half way, expired sessions, full and refused accounts, a server whose clock is 30 years off.
+- A `library.json` cut off by a provider without atomic writes is still refused by every device and never overwritten (as before): your notes stay safe, but such a shared copy needs a person to put it right.
+
 ## 0.5.0 — 2026-12-14
 
 Sync safety and encrypted attachments, plus the touch, sharing and writing-mode work below.

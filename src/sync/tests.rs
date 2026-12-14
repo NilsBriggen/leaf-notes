@@ -119,7 +119,7 @@ fn edits_survive_a_lock_from_another_device() {
 }
 
 fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, String> {
-    let r = super::run::run(s, home, local, first, quick);
+    let r = super::run::run(s, home, local, first, quick).map_err(|e| e.msg);
     if let Ok(Outcome::Synced { base, .. }) = &r {
         base.commit(home).unwrap();
     }
@@ -284,6 +284,48 @@ fn locked_section_attachments_sync_only_encrypted() {
     // once saved, the plain original on the first device goes too
     assert_eq!(crate::storage::remove_stale_plaintexts(&a, &sa), 1);
     assert!(!a.join("files/5.png").exists());
+    for d in [shared, a, b] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The Sync health panel's queue: nothing waiting right after a round; an edited page, a new
+/// picture and a recording over the limit show up until the next one. Conflict copies are counted.
+#[test]
+fn health_queue_and_conflict_count() {
+    let shared = tmp("q-shared");
+    let (a, b) = (tmp("q-a"), tmp("q-b"));
+    let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), max_recording_mb: 1, ..Default::default() };
+    let q = super::run::queue(&cfg, &a, &sample());
+    assert!(!q.synced_before && q.library);
+    let Ok(Outcome::Synced { store: mut sa, .. }) = run(&cfg, &a, &sample(), None, false) else { panic!() };
+    let q = super::run::queue(&cfg, &a, &sa);
+    assert_eq!((q.synced_before, q.pages, q.library, q.files), (true, 0, false, 0), "{q:?}");
+    std::fs::create_dir_all(a.join("files")).unwrap();
+    std::fs::write(a.join("files/1.png"), vec![1u8; 4000]).unwrap();
+    std::fs::write(a.join("files/2.wav"), vec![0u8; 1_200_000]).unwrap();
+    let p = &mut sa.notebooks[0].sections[0].pages[0];
+    p.title = "Changed here".into();
+    p.blocks.push(block(0.0, 0.0, 100.0, Kind::Image { file: "1.png".into() }));
+    p.recordings.push(Recording { id: 9, file: "2.wav".into(), start: 0.0, secs: 1.0 });
+    let q = super::run::queue(&cfg, &a, &sa);
+    assert_eq!((q.pages, q.files, q.bytes, q.kept_here), (1, 1, 4000, 1), "{q:?}");
+    let Ok(Outcome::Synced { store: sa, .. }) = run(&cfg, &a, &sa, None, false) else { panic!() };
+    let q = super::run::queue(&cfg, &a, &sa);
+    assert_eq!((q.pages, q.files, q.kept_here), (0, 0, 1), "{q:?}");
+    // the same note changed on two devices: one conflict copy, counted, and in the health record
+    let mut sa = sa;
+    sa.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 100.0, Kind::Text { text: "draft".into(), heading: 0 }));
+    let Ok(Outcome::Synced { store: mut sa, .. }) = run(&cfg, &a, &sa, None, false) else { panic!() };
+    let Ok(Outcome::Synced { store: mut sb, .. }) = run(&cfg, &b, &sample(), Some(First::UseShared), false) else { panic!() };
+    for (s, w) in [(&mut sa, "here"), (&mut sb, "there")] {
+        if let Kind::Text { text, .. } = &mut s.notebooks[0].sections[0].pages[0].blocks.last_mut().unwrap().kind {
+            *text = w.into();
+        }
+    }
+    let Ok(Outcome::Synced { conflicts: 0, .. }) = run(&cfg, &a, &sa, None, false) else { panic!("A goes first") };
+    let Ok(Outcome::Synced { conflicts: 1, .. }) = run(&cfg, &b, &sb, None, false) else { panic!("B keeps both") };
+    assert_eq!(crate::sync::health(&b).conflicts, 1);
     for d in [shared, a, b] {
         let _ = std::fs::remove_dir_all(d);
     }

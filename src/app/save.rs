@@ -58,8 +58,20 @@ impl NotesApp {
         });
         self.st.sync_st.rx = Some((sent, rx));
         self.st.sync_st.at = now_f();
+        self.st.sync_st.retry_at = None;
         self.st.sync_st.pending = false;
         self.st.sync_st.now = false;
+    }
+
+    /// A round failed: keep the message, and wait longer after each failure in a row (one that
+    /// needs the person, like a refused password or a full server, waits 15 min).
+    fn sync_failed(&mut self, e: sync::SyncError) {
+        self.st.sync_st.fails = self.st.sync_st.fails.saturating_add(1);
+        self.st.sync_st.retry_at = Some(now_f() + sync::next_try_secs(self.st.sync_st.fails, e.kind));
+        self.st.sync_st.kind = Some(e.kind);
+        self.st.sync_st.err = e.msg;
+        self.st.sync_st.pending = true;
+        self.st.sync_st.health = None;
     }
 
     pub(crate) fn poll_sync(&mut self) {
@@ -67,12 +79,12 @@ impl NotesApp {
         let r = match rx.try_recv() {
             Ok(r) => r,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(_) => Err(tr("Sync stopped unexpectedly — trying again shortly.").into()),
+            Err(_) => Err(sync::SyncError::new(sync::ErrKind::Other, tr("Sync stopped unexpectedly — trying again shortly."))),
         };
         let Some((sent, _)) = self.st.sync_st.rx.take() else { return };
         match r {
             Ok(sync::Outcome::AskFirst { pages }) => self.st.modals.push(ActiveModal::SyncAsk { pages }),
-            Ok(sync::Outcome::Synced { store, down, base, problem, changed, .. }) => {
+            Ok(sync::Outcome::Synced { store, down, base, problem, changed, conflicts, .. }) => {
                 let touched = self.st.dirty || self.st.sync_st.saves != self.st.sync_st.sync_saves;
                 let current = touched.then(|| self.sealed().unwrap_or_else(|| self.store.clone()));
                 let meanwhile = current.as_ref().is_some_and(|c| !sync::same(&sent, c));
@@ -131,9 +143,19 @@ impl NotesApp {
                                 self.st.say(tf!("A section was locked on another device while you wrote in it here. Those pages are in “{name}”: unlock the section and move them back in.", name = name));
                             }
                         }
+                        if conflicts > 0 {
+                            self.st.say(tf!(
+                                "⚠ {n} page(s) were changed on two devices at once. Both versions are kept (the other device's is marked “(other device)”): open Sync conflicts in the sidebar to compare them and keep one.",
+                                n = conflicts
+                            ));
+                        }
                         self.st.sync_st.pending = meanwhile;
                         self.st.sync_st.ok = now_secs();
                         self.st.sync_st.err.clear();
+                        self.st.sync_st.kind = None;
+                        self.st.sync_st.fails = 0;
+                        self.st.sync_st.retry_at = None;
+                        self.st.sync_st.health = None;
                         if self.st.dirty {
                             self.save_now();
                             self.st.sync_st.pending = meanwhile;
@@ -153,11 +175,7 @@ impl NotesApp {
                     }
                 }
             }
-            Err(e) => {
-                self.st.sync_st.err = e;
-                self.st.sync_st.pending = true;
-                self.st.sync_st.at = now_f() + 40.0;
-            }
+            Err(e) => self.sync_failed(e),
         }
     }
 }
