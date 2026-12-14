@@ -2,6 +2,24 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.5.0 — 2026-12-14
+
+A OneNote-style sidebar, smooth ink that never jumps, native S Pen handling and a real vector icon set.
+
+**Navigation**
+- Notebook → section tabs → page list: the left rail keeps the notebook, jump, tasks, favourites and recent pages; the sections are tabs above the pages (a vertical list inside the phone drawer). The rail folds down to a 64 px strip of icons and remembers it; windows under 1000 px fold it by themselves.
+- Floating frosted-glass look for the toolbar, rail and pages column: translucent sheets with a 1 px bright rim over a soft accent wash (high contrast keeps solid sheets).
+
+**Ink**
+- Strokes are centripetal Catmull-Rom curves drawn as one tapered ribbon with round ends, while you write. Nothing is re-smoothed at pen-up, so the stroke never jumps when the stylus lifts. Pressure is evened out; pencil grain is smooth instead of beaded. PDF export uses the same curve and widths.
+
+**S Pen**
+- Palm rejection: while the pen is on or just left the screen, finger touches never reach the page; fingers already down when the pen lands are cancelled. A finger pans and zooms, the stylus draws.
+- The barrel button is a temporary eraser in your eraser mode, the eraser end removes whole strokes; the tool comes back when the pen lifts.
+
+**Icons**
+- Every symbol in the interface is a Phosphor vector icon (assets/leaf-icons.ttf, built by tools/build-icons.py), tinted and scaled with the text. A test keeps Unicode symbols and emoji out of the interface text.
+
 ## 0.4.1 — 2026-11-27
 
 A comprehensive UI, drawing, responsiveness, dark-mode, and localization polish pass resolving 33 visual and interaction quirks across desktop and mobile.

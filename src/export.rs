@@ -325,15 +325,11 @@ pub fn export_printout(
             let pts: Vec<[f32; 3]> = if s.points.len() == 1 {
                 vec![s.points[0], s.points[0]]
             } else {
-                s.points.clone()
+                crate::canvas::taper::subdivide(&s.points, crate::canvas::taper::STEP)
             };
-            for seg in pts.windows(2) {
-                let wdt = crate::canvas::seg_width(
-                    s,
-                    (seg[0][2] + seg[1][2]) * 0.5,
-                    seg[1][0] - seg[0][0],
-                    seg[1][1] - seg[0][1],
-                ) * scale;
+            let wd = crate::canvas::taper::widths(s, &pts);
+            for (i, seg) in pts.windows(2).enumerate() {
+                let wdt = (wd[i] + wd[i + 1]) * 0.5 * scale;
                 let ((ax, ay), (bx, by)) = (map(seg[0][0], seg[0][1]), map(seg[1][0], seg[1][1]));
                 ops += &format!("{wdt:.2} w {ax:.2} {ay:.2} m {bx:.2} {by:.2} l S\n");
             }

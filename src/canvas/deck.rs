@@ -41,7 +41,7 @@ pub(crate) fn deck_view(
         let b = ui.add_enabled(
             ready > 0,
             egui::Button::new(
-                RichText::new(tf!("▶  Study{x}", x = if due + new > 0 { format!(" ({})", due + new) } else { String::new() }))
+                RichText::new(tfi!(icons::PLAY, "Study{x}", x = if due + new > 0 { format!(" ({})", due + new) } else { String::new() }))
                     .size(15.0)
                     .color(Color32::WHITE),
             )
@@ -53,7 +53,7 @@ pub(crate) fn deck_view(
     };
     if stack {
         ui.horizontal_wrapped(|ui| {
-            chip(ui, if page.cards.len() == 1 { tr("▤  1 card").to_string() } else { tf!("▤  {cards_n} cards", cards_n = page.cards.len()) }, ui.visuals().text_color());
+            chip(ui, if page.cards.len() == 1 { ti(icons::CARDS, "1 card").to_string() } else { tfi!(icons::CARDS, "{cards_n} cards", cards_n = page.cards.len()) }, ui.visuals().text_color());
             if due > 0 { chip(ui, tf!("{due} due", due = due), Color32::from_rgb(214, 120, 40)); }
             if new > 0 { chip(ui, tf!("{new} new", new = new), acc); }
         });
@@ -63,7 +63,7 @@ pub(crate) fn deck_view(
         }
     } else {
         ui.horizontal(|ui| {
-            chip(ui, if page.cards.len() == 1 { tr("▤  1 card").to_string() } else { tf!("▤  {cards_n} cards", cards_n = page.cards.len()) }, ui.visuals().text_color());
+            chip(ui, if page.cards.len() == 1 { ti(icons::CARDS, "1 card").to_string() } else { tfi!(icons::CARDS, "{cards_n} cards", cards_n = page.cards.len()) }, ui.visuals().text_color());
             if due > 0 { chip(ui, tf!("{due} due", due = due), Color32::from_rgb(214, 120, 40)); }
             if new > 0 { chip(ui, tf!("{new} new", new = new), acc); }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -97,9 +97,9 @@ pub(crate) fn deck_view(
                         ui.label(RichText::new(tr(&label)).size(11.0).color(col));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().button_padding = Vec2::new(6.0, 2.0);
-                            if ui.add(egui::Button::new("🗑").frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Delete this card").clicked() { remove = Some(i); }
-                            if i + 1 < n && ui.add(egui::Button::new("↓").frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Move down").clicked() { swap = Some((i, i + 1)); }
-                            if i > 0 && ui.add(egui::Button::new("↑").frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Move up").clicked() { swap = Some((i, i - 1)); }
+                            if ui.add(egui::Button::new(icons::TRASH).frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Delete this card").clicked() { remove = Some(i); }
+                            if i + 1 < n && ui.add(egui::Button::new(icons::ARROW_DOWN).frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Move down").clicked() { swap = Some((i, i + 1)); }
+                            if i > 0 && ui.add(egui::Button::new(icons::ARROW_UP).frame_when_inactive(false).min_size(Vec2::splat(24.0))).tip("Move up").clicked() { swap = Some((i, i - 1)); }
                         });
                     });
                     let mut draw_side = |ui: &mut egui::Ui, k: usize, side: &str, text: &mut String, hint: &str| {

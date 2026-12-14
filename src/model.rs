@@ -88,7 +88,7 @@ pub fn collect_page_files(pages: &[Page]) -> Vec<String> {
 
 impl Section {
     /// The page shown in place of a locked section's pages (its id is the section's, which no page has).
-    pub fn placeholder(&self) -> Page { Page { id: self.id, title: "🔒 Locked".into(), created: 0, kind: PageKind::Locked, ..Page::new("") } }
+    pub fn placeholder(&self) -> Page { Page { id: self.id, title: "Locked".into(), created: 0, kind: PageKind::Locked, ..Page::new("") } }
     /// Locked and not opened in this session.
     pub fn sealed(&self) -> bool { self.lock.is_some() && self.pages.iter().all(|p| p.kind == PageKind::Locked) }
 }
@@ -97,7 +97,7 @@ impl Section {
 pub enum Paper { #[default] Plain, Ruled, Grid, Dots, Cornell, Music }
 
 /// Every page background: (paper, icon, name).
-pub const PAPERS: [(Paper, &str, &str); 6] = [(Paper::Plain, "▢", "Plain"), (Paper::Ruled, "☰", "Ruled"), (Paper::Grid, "▦", "Grid"), (Paper::Dots, "⁘", "Dots"), (Paper::Cornell, "◫", "Cornell"), (Paper::Music, "♫", "Music")];
+pub const PAPERS: [(Paper, &str, &str); 6] = [(Paper::Plain, crate::icons::FILE, "Plain"), (Paper::Ruled, crate::icons::MENU, "Ruled"), (Paper::Grid, crate::icons::TABLE, "Grid"), (Paper::Dots, crate::icons::DOTS_GRID, "Dots"), (Paper::Cornell, crate::icons::LAYOUT, "Cornell"), (Paper::Music, crate::icons::MUSIC, "Music")];
 
 /// What a page is: free-form notes, or a deck of flashcards.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
@@ -186,7 +186,7 @@ impl Page {
         let mut blocks: Vec<&Block> = self.blocks.iter().collect();
         blocks.sort_by(|a, b| (a.pos[1] / 40.0).floor().total_cmp(&(b.pos[1] / 40.0).floor()).then(a.pos[0].total_cmp(&b.pos[0])));
         for b in blocks {
-            match b.tag { Tag::Done => out += "☑ ", Tag::Todo => out += "☐ ", Tag::Important => out += "★ ", Tag::Question => out += "❓ ", Tag::None => {} }
+            match b.tag { Tag::Done => out += "[x] ", Tag::Todo => out += "[ ] ", Tag::Important => out += "! ", Tag::Question => out += "? ", Tag::None => {} }
             match &b.kind {
                 Kind::Text { text, heading } => { if *heading > 0 && *heading < 4 { out += &"#".repeat(*heading as usize + 1); out.push(' '); } out += text }
                 Kind::Math { src } => out += &format!("$${src}$$"),

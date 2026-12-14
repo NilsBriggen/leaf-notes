@@ -3,6 +3,7 @@
 mod ai_pane;
 mod dialogs;
 mod nav;
+mod rail;
 mod ribbon;
 mod search_tasks;
 mod status_bar;
@@ -71,6 +72,58 @@ pub(crate) fn focus_ring(ui: &egui::Ui, r: &egui::Response, rect: Rect, radius: 
     if r.has_focus() {
         ui.painter().rect_stroke(rect.expand(2.0), radius + 2.0, EStroke::new(2.0, accent(ui)), egui::StrokeKind::Outside);
     }
+}
+
+/// Floating "glass" chrome: a translucent sheet with a 1 px bright rim, soft depth and round corners.
+/// (egui can't blur what is behind, so `backdrop` gives it a soft tint to sit on.)
+pub(crate) fn glass(ui: &egui::Ui) -> egui::Frame {
+    let v = ui.visuals();
+    let (fill, rim, shadow) = if crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed) {
+        (v.extreme_bg_color, v.widgets.noninteractive.bg_stroke.color, 0)
+    } else if v.dark_mode {
+        (Color32::from_rgba_unmultiplied(32, 40, 41, 214), Color32::from_white_alpha(44), 90)
+    } else {
+        (Color32::from_rgba_unmultiplied(255, 255, 255, 196), Color32::from_white_alpha(255), 20)
+    };
+    egui::Frame::new()
+        .fill(fill)
+        .corner_radius(16)
+        .stroke(EStroke::new(1.0, rim))
+        .shadow(egui::Shadow { offset: [0, 3], blur: 18, spread: 0, color: Color32::from_black_alpha(shadow) })
+}
+
+/// A soft colour wash behind the chrome, so the glass reads as glass: the accent glows from one corner.
+pub(crate) fn backdrop(ui: &egui::Ui) {
+    if crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    let v = ui.visuals();
+    let (base, a) = (v.panel_fill, accent_base());
+    let (k1, k2, k3) = if v.dark_mode { (0.20, 0.08, 0.05) } else { (0.16, 0.07, 0.05) };
+    let cool = Color32::from_rgb(110, 150, 255);
+    let r = ui.ctx().content_rect();
+    let mut m = egui::Mesh::default();
+    for (p, c) in [(r.left_top(), mix(base, a, k1)), (r.right_top(), mix(base, cool, k2)), (r.right_bottom(), mix(base, a, k3)), (r.left_bottom(), base)] {
+        m.colored_vertex(p, c);
+    }
+    m.add_triangle(0, 1, 2);
+    m.add_triangle(0, 2, 3);
+    ui.painter().add(egui::Shape::mesh(m));
+}
+
+/// A square icon button for rails and toolbars: 44 px to hit with a finger, a soft pill when hovered or on.
+pub(crate) fn icon_btn(ui: &mut egui::Ui, icon: &str, tip: &str, selected: bool) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
+    let v = ui.visuals();
+    if selected {
+        ui.painter().rect_filled(rect, 12.0, v.selection.bg_fill);
+    } else if r.hovered() {
+        ui.painter().rect_filled(rect, 12.0, v.widgets.hovered.weak_bg_fill);
+    }
+    let col = if !ui.is_enabled() { v.weak_text_color() } else if selected { accent(ui) } else { v.text_color() };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(20.0), col);
+    focus_ring(ui, &r, rect, 12.0);
+    let label = tr(tip);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label));
+    r.tip(tip)
 }
 
 /// A two-or-more-way switch drawn as one pill (like the tabs): returns the option clicked.

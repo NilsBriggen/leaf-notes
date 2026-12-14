@@ -42,17 +42,17 @@ pub(crate) fn popup_items(pp: &Popup, q: &str, titles: &[String]) -> Vec<(String
                 ("Heading 1", "H1", Act::Prefix("# ")),
                 ("Heading 2", "H2", Act::Prefix("## ")),
                 ("Heading 3", "H3", Act::Prefix("### ")),
-                ("Bulleted list", "•", Act::Prefix("- ")),
-                ("Numbered list", "1.", Act::Prefix("1. ")),
-                ("To-do", "☐", Act::Prefix("[ ] ")),
-                ("Quote", "❝", Act::Prefix("> ")),
+                ("Bulleted list", icons::LIST_BULLETS, Act::Prefix("- ")),
+                ("Numbered list", icons::LIST_NUMBERS, Act::Prefix("1. ")),
+                ("To-do", icons::SQUARE, Act::Prefix("[ ] ")),
+                ("Quote", icons::QUOTE, Act::Prefix("> ")),
                 ("Inline math", "$x$", Act::Insert("$|$")),
-                ("Link to a page", "↗", Act::Insert("[[|")),
-                ("Date and time", "🕓", Act::Date),
-                ("Equation", "∑", Act::Block(0)),
-                ("Table", "▦", Act::Block(1)),
-                ("Checklist", "☑", Act::Block(2)),
-                ("Code", "{ }", Act::Block(3)),
+                ("Link to a page", icons::OPEN, Act::Insert("[[|")),
+                ("Date and time", icons::CLOCK, Act::Date),
+                ("Equation", icons::SIGMA, Act::Block(0)),
+                ("Table", icons::TABLE, Act::Block(1)),
+                ("Checklist", icons::CHECK_SQUARE, Act::Block(2)),
+                ("Code", icons::BRACES, Act::Block(3)),
             ];
             all.into_iter()
                 .filter(|(l, ..)| tr(l).to_lowercase().contains(&ql) || l.to_lowercase().contains(&ql))
@@ -62,10 +62,10 @@ pub(crate) fn popup_items(pp: &Popup, q: &str, titles: &[String]) -> Vec<(String
         PopKind::Link => {
             let mut found: Vec<&String> = titles.iter().filter(|t| t.to_lowercase().contains(&ql)).collect();
             found.sort_by_key(|t| !t.to_lowercase().starts_with(&ql));
-            let mut v: Vec<(String, &'static str, Act)> = found.into_iter().take(7).map(|t| (t.clone(), "↗", Act::Link(t.clone()))).collect();
+            let mut v: Vec<(String, &'static str, Act)> = found.into_iter().take(7).map(|t| (t.clone(), icons::OPEN, Act::Link(t.clone()))).collect();
             let q = q.trim();
             if !q.is_empty() && !titles.iter().any(|t| t.eq_ignore_ascii_case(q)) {
-                v.push((tf!("New page “{q}”", q = q), "+", Act::Link(q.to_string())));
+                v.push((tf!("New page “{q}”", q = q), icons::PLUS, Act::Link(q.to_string())));
             }
             v
         }

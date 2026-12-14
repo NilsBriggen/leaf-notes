@@ -250,8 +250,8 @@ impl NotesApp {
                     ui.label(RichText::new(tr("Study")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
                     ui.add(egui::Label::new(RichText::new(format!("·  {}", sd.title)).size(14.0).weak()).truncate());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).clicked() { close = true; }
-                        if sd.undo.is_some() && ui.add(egui::Button::new(tr("↶ Undo")).frame_when_inactive(false)).tip("Take the last rating back (Backspace)").clicked() { back = true; }
+                        if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).clicked() { close = true; }
+                        if sd.undo.is_some() && ui.add(egui::Button::new(ti(icons::UNDO, "Undo")).frame_when_inactive(false)).tip("Take the last rating back (Backspace)").clicked() { back = true; }
                     });
                 });
                 let done = sd.total - sd.queue.len();
@@ -264,7 +264,7 @@ impl NotesApp {
                     None => {
                         ui.vertical_centered(|ui| {
                             ui.add_space(20.0);
-                            ui.label(RichText::new(tr("All done 🎉")).font(rich::serif(26.0)));
+                            ui.label(RichText::new(ti(icons::CONFETTI, "All done")).font(rich::serif(26.0)));
                             ui.label(RichText::new(tf!("{total} cards · {x} again · {x2} good · {x3} easy", total = sd.total, x = sd.tally[0], x2 = sd.tally[1], x3 = sd.tally[2])).weak());
                             let next = sd.cards.iter().filter_map(|c| self.store.study.get(&c.key)).map(|s| s.due).filter(|d| *d > now_secs()).min();
                             if let Some(d) = next {
@@ -578,7 +578,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Recently deleted")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);
@@ -656,7 +656,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Keyboard shortcuts")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);

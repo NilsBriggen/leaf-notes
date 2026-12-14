@@ -5,12 +5,13 @@ mod blocks;
 mod deck;
 mod ink;
 mod popup;
+pub(crate) mod taper;
 
 pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
 pub(crate) use ink::{
-    ink_input, paint_stroke, seg_width, selection_bounds, selection_handles, smooth_passes, trail,
+    ink_input, paint_stroke, selection_bounds, selection_handles, trail,
 };
 pub(crate) use popup::Popup;
 
@@ -90,12 +91,12 @@ pub(crate) fn page_view(
                 ui.horizontal_wrapped(|ui| {
                     if !touch {
                         if !st.nav.nav_back.is_empty()
-                            && ui.add(egui::Button::new(RichText::new("◂").size(12.0)).frame_when_inactive(false)).tip("Back to the page before (Alt+←)").clicked()
+                            && ui.add(egui::Button::new(RichText::new(icons::CARET_LEFT).size(12.0)).frame_when_inactive(false)).tip("Back to the page before (Alt+←)").clicked()
                         {
                             action = Some(PageAction::Nav(true));
                         }
                         if !st.nav.nav_fwd.is_empty()
-                            && ui.add(egui::Button::new(RichText::new("▸").size(12.0)).frame_when_inactive(false)).tip("Forward (Alt+→)").clicked()
+                            && ui.add(egui::Button::new(RichText::new(icons::CARET_RIGHT).size(12.0)).frame_when_inactive(false)).tip("Forward (Alt+→)").clicked()
                         {
                             action = Some(PageAction::Nav(false));
                         }
@@ -109,7 +110,7 @@ pub(crate) fn page_view(
                     }
                     if !backlinks.is_empty() {
                         ui.add_space(10.0);
-                        ui.label(RichText::new(tr("↩ Linked from")).size(11.0).weak());
+                        ui.label(RichText::new(ti(icons::ARROW_LEFT, "Linked from")).size(11.0).weak());
                         for (title, at) in backlinks {
                             let t = if title.trim().is_empty() { tr("Untitled page") } else { title.as_str() };
                             if ui.add(egui::Button::new(RichText::new(t).size(11.0).color(accent(ui))).corner_radius(9).min_size(Vec2::new(0.0, 18.0))).clicked() {
@@ -168,7 +169,7 @@ pub(crate) fn page_view(
                         page.blocks.push(b);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let m = ui.add(egui::Button::new(RichText::new("⋯").size(18.0)).frame_when_inactive(false)).tip("Page actions");
+                        let m = ui.add(egui::Button::new(RichText::new(icons::MORE).size(18.0)).frame_when_inactive(false)).tip("Page actions");
                         let mut heads: Vec<(f32, String)> = page
                             .blocks
                             .iter()
@@ -189,7 +190,7 @@ pub(crate) fn page_view(
                             .collect();
                         heads.sort_by(|a, b| a.0.total_cmp(&b.0));
                         if heads.len() >= 2 {
-                            let o = ui.add(egui::Button::new(RichText::new("☰").size(16.0)).frame_when_inactive(false)).tip("Outline — jump to a heading");
+                            let o = ui.add(egui::Button::new(RichText::new(icons::MENU).size(16.0)).frame_when_inactive(false)).tip("Outline — jump to a heading");
                             egui::Popup::menu(&o).show(|ui| {
                                 ui.label(RichText::new(tr("ON THIS PAGE")).size(10.5).weak());
                                 for (y, t) in &heads {
@@ -204,7 +205,7 @@ pub(crate) fn page_view(
                         let star = ui
                             .add(
                                 egui::Button::new(
-                                    RichText::new(if fav { "★" } else { "☆" })
+                                    RichText::new(if fav { icons::STAR_FILL } else { icons::STAR })
                                         .size(18.0)
                                         .color(if fav { Color32::from_rgb(234, 179, 8) } else { ui.visuals().weak_text_color() }),
                                 )
@@ -215,26 +216,26 @@ pub(crate) fn page_view(
                             action = Some(PageAction::ToggleFav);
                         }
                         egui::Popup::menu(&m).show(|ui| {
-                            if ui.button(tr("⧉  Duplicate page")).clicked() { action = Some(PageAction::Duplicate); ui.close(); }
-                            if ui.button(tr("🕓  Page history…")).clicked() { action = Some(PageAction::History); ui.close(); }
-                            if ui.button(tr("⎘  Copy as Markdown")).clicked() { action = Some(PageAction::Copy); ui.close(); }
+                            if ui.button(ti(icons::COPY, "Duplicate page")).clicked() { action = Some(PageAction::Duplicate); ui.close(); }
+                            if ui.button(ti(icons::CLOCK, "Page history…")).clicked() { action = Some(PageAction::History); ui.close(); }
+                            if ui.button(ti(icons::COPY, "Copy as Markdown")).clicked() { action = Some(PageAction::Copy); ui.close(); }
                             if crate::export::printout_source(page, &|id| st.canvas.heights.get(&id).copied()).is_some() {
-                                if ui.button(tr("⇩  Export printout with notes (PDF)…")).tip("The original PDF pages, with your ink and typed notes on top").clicked() {
+                                if ui.button(ti(icons::DOWNLOAD, "Export printout with notes (PDF)…")).tip("The original PDF pages, with your ink and typed notes on top").clicked() {
                                     action = Some(PageAction::Pdf(false));
                                     ui.close();
                                 }
-                                if ui.button(tr("⇩  Export whole page as PDF…")).clicked() {
+                                if ui.button(ti(icons::DOWNLOAD, "Export whole page as PDF…")).clicked() {
                                     action = Some(PageAction::Pdf(true));
                                     ui.close();
                                 }
-                            } else if ui.button(tr("⇩  Export as PDF…")).tip("Just the part of the page you wrote on, with the title, on A4 pages").clicked() {
+                            } else if ui.button(ti(icons::DOWNLOAD, "Export as PDF…")).tip("Just the part of the page you wrote on, with the title, on A4 pages").clicked() {
                                 action = Some(PageAction::Pdf(true));
                                 ui.close();
                             }
-                            if ui.button(tr("⇪  Export as Markdown…")).clicked() { action = Some(PageAction::Export); ui.close(); }
-                            if page.kind == PageKind::Deck && ui.button(tr("▶  Study this deck")).clicked() { action = Some(PageAction::Study); ui.close(); }
+                            if ui.button(ti(icons::EXPORT, "Export as Markdown…")).clicked() { action = Some(PageAction::Export); ui.close(); }
+                            if page.kind == PageKind::Deck && ui.button(ti(icons::PLAY, "Study this deck")).clicked() { action = Some(PageAction::Study); ui.close(); }
                             ui.separator();
-                            if ui.button(RichText::new(tr("🗑  Delete page")).color(crate::chrome::danger_color(ui))).clicked() {
+                            if ui.button(RichText::new(ti(icons::TRASH, "Delete page")).color(crate::chrome::danger_color(ui))).clicked() {
                                 action = Some(PageAction::Delete);
                                 ui.close();
                             }
@@ -348,7 +349,7 @@ pub(crate) fn page_view(
                         (st.p.show_nav, st.p.show_ai, st.p.ribbon_open) = c.keep;
                         if let Some(v) = c.view { st.canvas.views.insert(c.page, v); }
                         match c.scale { Some(sc) => { st.canvas.scales.insert(c.page, sc); } None => { st.canvas.scales.remove(&c.page); } }
-                        st.say("⚠ PDF export failed because the screenshot was interrupted.");
+                        st.warn("PDF export failed because the screenshot was interrupted.");
                     }
                 }
                 ctx.request_repaint();
@@ -551,14 +552,10 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     if auto_pen && st.canvas.input == Input::Pen && !egui::Popup::is_any_open(ui.ctx()) && pressed_at.is_some_and(|p| ui.clip_rect().contains(p) && rect.contains(p)) {
         st.canvas.tool = Tool::Pen;
         st.canvas.editing = None;
-        st.say("✏ Picked up your pen. Choose Type in the toolbar to type again.");
+        st.say(ti(icons::PENCIL, "Picked up your pen. Choose Type in the toolbar to type again."));
     }
     let makes_ink = matches!(st.canvas.tool, Tool::Pen | Tool::Highlighter | Tool::Shape(_));
-    let allowed = match st.canvas.input {
-        Input::Pen => true,
-        Input::Finger => st.p.draw_finger,
-        Input::Mouse => st.p.draw_mouse,
-    };
+    let allowed = crate::stylus::role(st.canvas.input, st.p.draw_finger, st.p.draw_mouse) == crate::stylus::Role::Ink;
     st.canvas.ink_pass = (makes_ink && !allowed) || st.canvas.tool == Tool::Type && auto_pen;
     // Clear active text focus when a drawing tool is armed so Attempt 1 over any block draws immediately.
     if st.canvas.tool != Tool::Type && !st.canvas.ink_pass {
@@ -807,7 +804,7 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
     ui.add_space(60.0);
     ui.vertical_centered(|ui| {
         ui.set_max_width(380.0);
-        ui.label(RichText::new("🔒").size(46.0));
+        ui.label(RichText::new(icons::LOCK).size(46.0));
         ui.label(RichText::new(tr("This section is locked")).font(crate::rich::serif(24.0)).color(ui.visuals().strong_text_color()));
         ui.label(RichText::new(tr("Its pages are encrypted. Enter the password to open them.")).weak());
         ui.add_space(10.0);
@@ -819,7 +816,7 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
                     !busy,
                     egui::TextEdit::singleline(&mut st.locks.unlock_pw).password(!show).hint_text(tr("Password")).desired_width(250.0),
                 );
-                if ui.add_enabled(!busy, egui::Button::new(if show { "🙈" } else { "👁" }).frame_when_inactive(false)).tip(if show { "Hide the password" } else { "Show the password" }).clicked() {
+                if ui.add_enabled(!busy, egui::Button::new(if show { icons::EYE_SLASH } else { icons::EYE }).frame_when_inactive(false)).tip(if show { "Hide the password" } else { "Show the password" }).clicked() {
                     show ^= true;
                 }
                 r

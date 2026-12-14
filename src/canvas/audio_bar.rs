@@ -29,7 +29,7 @@ pub(crate) fn ensure_player(page: &Page, st: &mut St, i: usize) -> bool {
             true
         }
         Err(e) => {
-            st.say(tf!("⚠ Can't play the recording: {e}", e = e));
+            st.warn(tf!("Can't play the recording: {e}", e = e));
             false
         }
     }
@@ -92,7 +92,7 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                     ui.spacing_mut().item_spacing.x = 4.0;
                 }
                 if ui
-                    .add(egui::Button::new(RichText::new(if playing { "⏸" } else { "▶" }).size(16.0)).min_size(Vec2::new(32.0, 26.0)).frame_when_inactive(false))
+                    .add(egui::Button::new(RichText::new(if playing { icons::PAUSE } else { icons::PLAY }).size(16.0)).min_size(Vec2::new(32.0, 26.0)).frame_when_inactive(false))
                     .tip(if playing { "Pause" } else { "Play" })
                     .clicked()
                     && ensure_player(page, st, i)
@@ -118,7 +118,7 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                         ui.spacing_mut().button_padding.x = 6.0;
                         ui.spacing_mut().item_spacing.x = 4.0;
                     }
-                    let more = ui.add(egui::Button::new(RichText::new("⋯").size(17.0)).frame_when_inactive(false)).tip("More for this recording");
+                    let more = ui.add(egui::Button::new(RichText::new(icons::MORE).size(17.0)).frame_when_inactive(false)).tip("More for this recording");
                     egui::Popup::menu(&more).show(|ui| {
                         if narrow && page.recordings.len() > 1 {
                             for (k, r) in page.recordings.iter().enumerate() {
@@ -150,14 +150,14 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                         let tip = if can {
                             "Turn this recording into text with your AI key; each paragraph is linked to its moment"
                         } else {
-                            "Needs an OpenAI-compatible service (OpenAI, Groq or a local Whisper server) in Settings ▸ AI"
+                            "Needs an OpenAI-compatible service (OpenAI, Groq or a local Whisper server) in Settings › AI"
                         };
-                        if ui.add_enabled(can, egui::Button::new(tr("✍  Turn into text"))).tip(tip).clicked() {
+                        if ui.add_enabled(can, egui::Button::new(ti(icons::TEXT_AA, "Turn into text"))).tip(tip).clicked() {
                             st.modals.push(ActiveModal::TranscribeAsk { rec_id: page.recordings[i].id });
                             ui.close();
                         }
                         if ui
-                            .button(RichText::new(tr("🗑  Remove recording")).color(crate::chrome::danger_color(ui)))
+                            .button(RichText::new(ti(icons::TRASH, "Remove recording")).color(crate::chrome::danger_color(ui)))
                             .tip("Remove this recording from the page (Undo brings it back)")
                             .clicked()
                         {
@@ -175,7 +175,7 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                         return;
                     }
                     if !phone {
-                        let sp = ui.add(egui::Button::new(RichText::new(format!("{}× ▾", st.audio.speed)).size(12.0)).frame_when_inactive(false)).tip("Playback speed");
+                        let sp = ui.add(egui::Button::new(RichText::new(format!("{}×  {}", st.audio.speed, icons::CARET_DOWN)).size(12.0)).frame_when_inactive(false)).tip("Playback speed");
                         egui::Popup::menu(&sp).show(|ui| {
                             for x in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
                                 if ui.selectable_label(st.audio.speed == x, format!("{x}×")).clicked() {
@@ -191,7 +191,7 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
                         });
                     }
                     let tip = "On: clicking a note or ink plays what was said while you wrote it";
-                    let jump = if narrow { "👆".to_string() } else { tr("👆 Tap notes to jump").to_string() };
+                    let jump = if narrow { icons::TAP.to_string() } else { ti(icons::TAP, "Tap notes to jump").to_string() };
                     if ui.add(egui::Button::new(RichText::new(jump).size(12.0)).selected(st.audio.listen).corner_radius(10)).tip(tip).clicked() {
                         st.audio.listen ^= true;
                     }

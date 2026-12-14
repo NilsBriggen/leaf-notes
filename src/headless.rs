@@ -43,6 +43,44 @@ pub fn screenshot(path: &Path, frames: usize, size: egui::Vec2, ppp: f32) -> Res
     image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())
 }
 
+/// Paints a piece of UI on its own (no app around it) to a PNG, to look at icons and ink at any scale
+/// in light and dark.
+#[cfg(test)]
+pub(crate) fn paint_ui(path: &Path, size: egui::Vec2, ppp: f32, dark: bool, mut add: impl FnMut(&mut egui::Ui)) {
+    let ctx = egui::Context::default();
+    crate::setup_fonts(&ctx);
+    crate::apply_theme(&ctx, dark);
+    let mut textures: HashMap<TextureId, Tex> = HashMap::new();
+    let mut last = vec![];
+    for i in 0..4 {
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            time: Some(i as f64 / 60.0),
+            predicted_dt: 1.0 / 60.0,
+            focused: true,
+            ..Default::default()
+        };
+        raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        let mut out = ctx.run_ui(raw, |ui| {
+            egui::Frame::new().fill(ui.visuals().panel_fill).show(ui, |ui| {
+                ui.set_min_size(size);
+                add(ui);
+            });
+        });
+        for (id, deltas) in &out.textures_delta.set { for d in deltas { apply(&mut textures, *id, d); } }
+        last = ctx.tessellate(out.shapes, out.pixels_per_point);
+        for id in &out.textures_delta.free { textures.remove(id); }
+        out.textures_delta.clear();
+    }
+    let (w, h) = ((size.x * ppp).round() as usize, (size.y * ppp).round() as usize);
+    let [r, g, b, a] = ctx.global_style().visuals.panel_fill.to_array().map(|v| v as f32 / 255.0);
+    let mut px = vec![[r, g, b, a]; w * h];
+    for p in &last { paint(&mut px, w, h, ppp, p, &textures); }
+    let bytes: Vec<u8> = px.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([255])).collect();
+    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+    image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).unwrap();
+}
+
 fn apply(textures: &mut HashMap<TextureId, Tex>, id: TextureId, delta: &epaint::ImageDelta) {
     let epaint::ImageData::Color(img) = &delta.image;
     let [dw, dh] = img.size;
@@ -186,7 +224,7 @@ mod clickthrough {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len();
-        h.click("+ Page");
+        h.click(&format!("{}  Page", crate::icons::PLUS));
         assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len(), before + 1);
         h.click("Insert");
         h.click("Checklist");
@@ -194,7 +232,7 @@ mod clickthrough {
         assert!(page.blocks.iter().any(|b| matches!(b.kind, crate::model::Kind::Checklist { .. })));
         h.click("Ideas");
         assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].name, "Ideas");
-        h.click("?");
+        h.click(crate::icons::QUESTION);
         assert!(h.app.st.modals.has_help());
     }
 
@@ -203,7 +241,7 @@ mod clickthrough {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = h.app.store.notebooks.len();
-        h.click("?");
+        h.click(crate::icons::QUESTION);
         h.click("Show the welcome tour");
         h.run(vec![]);
         for _ in 0..10 { if h.nodes.values().any(|(l, _)| l == "Next") { h.click("Next"); } }
@@ -231,7 +269,7 @@ mod clickthrough {
         key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
         assert_eq!(blocks(&h, nb, sec, pg), with_list);
         // Esc pops stacked modals one layer at a time: Settings -> Trash -> Esc -> Settings -> Esc -> page
-        h.click("⚙");
+        h.click(crate::icons::SETTINGS);
         assert!(h.app.st.modals.has_settings());
         h.app.st.modals.push(ActiveModal::Trash);
         h.run(vec![]);
@@ -269,7 +307,7 @@ mod clickthrough {
         let _turn = crate::i18n::tests::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for touch in [false, true] {
             let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, touch);
-            let top = |h: &Harness| h.nodes.values().find(|(l, _)| l == "+ Page").map(|(_, r)| r.top()).expect("the page list's + Page");
+            let top = |h: &Harness| h.nodes.values().find(|(l, _)| *l == format!("{}  Page", crate::icons::PLUS)).map(|(_, r)| r.top()).expect("the page list's + Page");
             let home = top(&h);
             for tab in ["Insert", "AI", "Study ·", "View", "Draw"] { h.click(tab); assert_eq!(top(&h), home, "the {tab} tab (touch: {touch})"); }
             for tool in [crate::Tool::Pen, crate::Tool::Eraser, crate::Tool::Highlighter, crate::Tool::Lasso, crate::Tool::Type] {
@@ -365,7 +403,7 @@ mod clickthrough {
     }
 
     fn tour(h: &mut Harness, step: usize) {
-        h.try_click("?");
+        h.try_click(crate::icons::QUESTION);
         h.try_click("Show the welcome tour");
         h.run(vec![]);
         for _ in 0..step { h.try_click("Next"); }

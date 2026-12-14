@@ -216,9 +216,8 @@ pub(crate) struct CanvasState {
     pub gesture: (f64, usize, bool, f64),
     /// Each page's zoom.
     pub scales: HashMap<u64, f32>,
-    /// Tool to restore after erasing with stylus eraser end or side button.
-    pub tool_before_erase: Option<Tool>,
-    pub restore_tool: bool,
+    /// Palm rejection, and the pen turning into an eraser (eraser end or side button).
+    pub stylus: crate::stylus::Stylus,
     pub last_text: Option<u64>,
     pub fmt: Option<Fmt>,
     pub input: Input,
@@ -285,8 +284,7 @@ impl Default for CanvasState {
             fingers: HashMap::new(),
             gesture: (0.0, 0, false, 0.0),
             scales: HashMap::new(),
-            tool_before_erase: None,
-            restore_tool: false,
+            stylus: crate::stylus::Stylus::default(),
             last_text: None,
             fmt: None,
             input: Input::Mouse,
@@ -728,6 +726,12 @@ impl St {
         self.status = tr(&m).to_string();
         self.status_age = 0.0;
         self.canvas.status_is_sel = false;
+    }
+
+    /// Say something that went wrong: the status line shows it with a warning mark, in the warning colour.
+    pub(crate) fn warn(&mut self, msg: impl Into<String>) {
+        let m = msg.into();
+        self.say(crate::icons::warned(tr(&m)));
     }
 
     pub(crate) fn clear_selection(&mut self) {

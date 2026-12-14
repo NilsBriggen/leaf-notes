@@ -105,7 +105,7 @@ impl NotesApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("All tasks")).font(rich::serif(18.0)).color(ui.visuals().strong_text_color()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Back to pages").clicked() { self.st.nav.tasks = false; }
+                if ui.add(egui::Button::new(icons::CLOSE).frame_when_inactive(false)).tip("Back to pages").clicked() { self.st.nav.tasks = false; }
             });
         });
         ui.label(RichText::new(tr("Open to-dos from every notebook. Tick them off here.")).size(11.5).weak());
@@ -118,7 +118,7 @@ impl NotesApp {
         egui::ScrollArea::vertical().id_salt("tasks-scroll").auto_shrink([false; 2]).show(ui, |ui| {
             if tasks.is_empty() {
                 ui.add_space(20.0);
-                ui.vertical_centered(|ui| ui.label(RichText::new(tr("Nothing to do 🎉\nAdd a checklist, or start a line with [ ].")).weak()));
+                ui.vertical_centered(|ui| ui.label(RichText::new(tr("Nothing to do\nAdd a checklist, or start a line with [ ].")).weak()));
             }
             let mut last_page = None;
             for (at, title, bid, idx, text, _) in &tasks {
@@ -154,7 +154,7 @@ impl NotesApp {
             }
             let here = snap.id == self.page().id;
             self.st.snap(&snap);
-            self.st.say(if here { "Done ✓ (Undo brings it back)" } else { "Done ✓" });
+            self.st.say(if here { "Done (Undo brings it back)" } else { "Done" });
         }
         if let Some((a, b, c)) = go {
             self.go_to(a, b, c);
@@ -166,7 +166,7 @@ impl NotesApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr(if self.st.nav.tag_filter.is_some() && self.st.nav.search.trim().is_empty() && !self.st.nav.search_open { "Tags" } else { "Search" })).size(15.0).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                if ui.add(egui::Button::new(icons::CLOSE).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                     self.st.nav.search.clear();
                     self.st.nav.tag_filter = None;
                     self.st.nav.search_open = false;
@@ -187,11 +187,11 @@ impl NotesApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             for (t, label) in [
-                (None, tr("All")),
-                (Some(Tag::None), tr("Any tag")),
-                (Some(Tag::Todo), tr("☐ To Do")),
-                (Some(Tag::Important), tr("★ Important")),
-                (Some(Tag::Question), tr("? Question")),
+                (None, tr("All").to_string()),
+                (Some(Tag::None), tr("Any tag").to_string()),
+                (Some(Tag::Todo), ti(icons::SQUARE, "To Do")),
+                (Some(Tag::Important), ti(icons::STAR_FILL, "Important")),
+                (Some(Tag::Question), tr("? Question").to_string()),
             ] {
                 if ui.add(egui::Button::new(RichText::new(label).size(12.0)).selected(self.st.nav.tag_filter == t).corner_radius(10)).clicked() {
                     self.st.nav.tag_filter = t;
@@ -265,8 +265,8 @@ impl NotesApp {
                                             let mut d = b.tag == Tag::Done;
                                             if ui.checkbox(&mut d, "").changed() { toggle = Some((p.id, b.id)); }
                                         }
-                                        Tag::Important => { ui.label(RichText::new("★").color(Color32::from_rgb(234, 179, 8))); }
-                                        Tag::Question => { ui.label(RichText::new("?").strong().color(Color32::from_rgb(124, 58, 237))); }
+                                        Tag::Important => { ui.label(RichText::new(icons::STAR_FILL).color(Color32::from_rgb(234, 179, 8))); }
+                                        Tag::Question => { ui.label(RichText::new(icons::QUESTION).strong().color(Color32::from_rgb(124, 58, 237))); }
                                         Tag::None => {}
                                     }
                                     let label = if text.chars().count() > 60 { format!("{}…", text.chars().take(60).collect::<String>()) } else { text.clone() };

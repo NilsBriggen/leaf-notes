@@ -8,9 +8,15 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
+    ("0.5.0", &[
+        "A cleaner sidebar: notebooks and shortcuts on the left, your sections as tabs above the pages, and a rail that folds down to icons.",
+        "Ink is smoother and never jumps when the pen lifts: strokes are drawn as tapered curves while you write.",
+        "S Pen: a resting palm is ignored, the side button erases while held, and the eraser end removes whole strokes.",
+        "Crisp vector icons everywhere, and a frosted-glass look for the toolbars and sidebars.",
+    ]),
     ("0.4.1", &[
         "Pen drawing works on the first stroke over any note, switching to Draw arms the pen, and scribble-to-erase ignores shading and diagrams.",
-        "Esc and Back close one layer at a time; narrow search (🔍 / Ctrl+F) opens full-text search directly, and toolbar arrows no longer cover buttons.",
+        "Esc and Back close one layer at a time; narrow search (the search button / Ctrl+F) opens full-text search directly, and toolbar arrows no longer cover buttons.",
         "Tables have shaded headers and clean borders; equations edit in a floating popup that never overlaps nearby notes.",
         "Smoother phones, landscape AI chat, and narrow windows: Settings, shortcuts, drawers, breadcrumbs, and solid scrollbars all fit cleanly.",
         "Dark-mode pen previews, sharper High Contrast paper rulings, cleaner LaTeX search snippets, and German/French polish.",
@@ -34,7 +40,7 @@ const CHANGES: &[(&str, &[&str])] = &[
         "The eraser has its own settings: a size, and \"Part of a stroke\" or \"Whole stroke\" as one clear switch.",
         "The highlighter has a size and can take any colour.",
         "Pens can be removed with a visible button; recording speed is picked from a menu.",
-        "A ⌃ button hides the toolbar, and View ▸ Dark mode stays on even when the theme followed the system.",
+        "A button on the right of the tabs hides the toolbar, and View › Dark mode stays on even when the theme followed the system.",
     ]),
     ("0.3.0", &[
         "Phones: every screen fits, pages fit the width when opened, the toolbar folds away on short screens, and Back closes whatever is open.",
@@ -55,16 +61,16 @@ const CHANGES: &[(&str, &[&str])] = &[
     ("0.2.1", &[
         "More room to write: a slimmer page header with a clear edge where the paper starts.",
         "One set of pens: your pens, a highlighter group and the pen's settings, clearly labelled.",
-        "Recordings can always be removed from their ⋯ menu, however narrow the window.",
+        "Recordings can always be removed from their menu, however narrow the window.",
         "Android: no more freezing when the screen rotates or dark mode switches.",
         "Typing with the on-screen keyboard keeps your note in view; tapping a page with a recording starts a note again.",
         "Many smaller layout, dark mode and wording fixes.",
     ]),
     ("0.2.0", &[
         "A short welcome tour, a help page and a feedback button.",
-        "Page history: bring back an earlier version of any page (⋯ ▸ Page history).",
+        "Page history: bring back an earlier version of any page (page menu › Page history).",
         "Lock a section with a password; its pages are encrypted.",
-        "Restore a backup and import Markdown files and folders (Settings ▸ Your data).",
+        "Restore a backup and import Markdown files and folders (Settings › Your data).",
         "Pages changed on two devices can be compared side by side.",
         "Notes are stored one file per page: faster with big notebooks and safer.",
         "Search finds words in handwriting and PDF printouts.",
@@ -116,9 +122,9 @@ impl NotesApp {
                             big(ui, "Welcome to Leaf Notes");
                             text(ui, "Your notes live in notebooks. A notebook has sections (like the tabs of a binder), and each section has pages.");
                             let (touch, narrow) = (self.st.nav.touch_ui, self.st.nav.narrow);
-                            text(ui, if narrow { "Tap ☰ to see your notebooks, their sections and pages." } else { "Pick a notebook at the top left, a section below it, and a page in the next column." });
+                            text(ui, if narrow { "Tap the menu button to see your notebooks, their sections and pages." } else { "Pick a notebook at the top left, a section below it, and a page in the next column." });
                             text(ui, "Everything stays on this device and works offline.");
-                            text(ui, if touch { "🔍 finds any page; type [[ in a note to link another page." } else { "Ctrl+K jumps to any page; type [[ in a note to link another page." });
+                            text(ui, if touch { "The search button finds any page; type [[ in a note to link another page." } else { "Ctrl+K jumps to any page; type [[ in a note to link another page." });
                         }
                         1 => {
                             big(ui, "Type or write");
@@ -156,7 +162,7 @@ impl NotesApp {
                                 }
                             });
                             ui.add_space(8.0);
-                            text(ui, "More in Settings (⚙, top right): pens, paper, text size and more.");
+                            text(ui, "More in Settings (top right): pens, paper, text size and more.");
                         }
                         3 => {
                             big(ui, "Optional extras");
@@ -228,7 +234,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tf!("What's new in Leaf Notes {v}", v = VERSION)).font(rich::serif(20.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);
@@ -252,16 +258,16 @@ impl NotesApp {
         let mut close = false;
         let topics: [(&str, &str); 11] = [
             ("Gestures", "Pinch to zoom; two fingers scroll. Tap with two fingers to undo, three to redo. Scribble back and forth over ink to erase it. Long-press (or right-click) for more options. On Android, Back closes whatever is open."),
-            ("Organising", "Notebooks hold sections, sections hold pages. Right-click a notebook, section or page to rename, move, colour or delete it; deleted things wait in Recently deleted. Right-click a page ▸ Make subpage to tuck it under the one above. Ctrl+K jumps to any page."),
+            ("Organising", "Notebooks hold sections, sections hold pages. Right-click a notebook, section or page to rename, move, colour or delete it; deleted things wait in Recently deleted. Right-click a page › Make subpage to tuck it under the one above. Ctrl+K jumps to any page."),
             ("Typing", "Click empty paper to type. Type / for headings, lists, checklists, tables, code, equations and more, and [[ to link to another page. **bold**, *italic*, ==highlight== and $maths$ work as you type."),
-            ("Pen and handwriting", "Pick a pen in the Draw tab. A stylus always draws; the mouse and fingers only if you allow it in Settings ▸ Pen & input. Select ink with the lasso to move it, or convert it to text or maths. The built-in reader knows printed letters, also ä, é, ç and the like; for joined-up handwriting switch on Settings ▸ AI ▸ Use this AI for handwriting. Search also finds words in your handwriting and in PDF printouts."),
+            ("Pen and handwriting", "Pick a pen in the Draw tab. A stylus always draws; the mouse and fingers only if you allow it in Settings › Pen & input. Select ink with the lasso to move it, or convert it to text or maths. The built-in reader knows printed letters, also ä, é, ç and the like; for joined-up handwriting switch on Settings › AI › Use this AI for handwriting. Search also finds words in your handwriting and in PDF printouts."),
             ("Maths", "Write LaTeX between $ signs inside text, or insert an Equation note for bigger formulas."),
             ("Flashcards", "Make a deck from the Study tab, by hand, from your notes or with AI. Study shows the cards that are due."),
             ("Recordings", "Press Record while you take notes. Later, tap a note or ink to hear what was said at that moment, or turn the recording into text with an AI key."),
-            ("AI", "Add your own key in Settings ▸ AI. The assistant can summarise, quiz you, rewrite and read handwriting. Only what you ask about is sent."),
-            ("Sync and backups", "Settings ▸ Sync keeps devices in step. Settings ▸ Your data saves and restores backups; ⋯ ▸ Page history brings back earlier versions of a page."),
-            ("Locked sections", "Right-click a section ▸ Lock with a password. Its pages are encrypted; without the password they can't be opened, by anyone."),
-            ("Keyboard", "Settings ▸ Your data ▸ Keyboard shortcuts lists them all."),
+            ("AI", "Add your own key in Settings › AI. The assistant can summarise, quiz you, rewrite and read handwriting. Only what you ask about is sent."),
+            ("Sync and backups", "Settings › Sync keeps devices in step. Settings › Your data saves and restores backups; page menu › Page history brings back earlier versions of a page."),
+            ("Locked sections", "Right-click a section › Lock with a password. Its pages are encrypted; without the password they can't be opened, by anyone."),
+            ("Keyboard", "Settings › Your data › Keyboard shortcuts lists them all."),
         ];
         let top = self.st.bars[0] + (ctx.content_rect().height() * 0.06).min(52.0);
         let max_h = (ctx.content_rect().height() - top - self.st.bars[1] - 185.0).clamp(120.0, 640.0);
@@ -273,7 +279,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Help")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
+                    if ui.add(egui::Button::new(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { close = true; }
                 });
             });
             ui.add_space(6.0);
@@ -308,7 +314,7 @@ impl NotesApp {
                 if ui.button(tr("What's new")).clicked() {
                     self.st.modals.push(ActiveModal::News);
                 }
-                if ui.button(tr("✉  Send feedback")).clicked() {
+                if ui.button(ti(icons::MAIL, "Send feedback")).clicked() {
                     let body = format!("\n\n---\nLeaf Notes {VERSION} · {} {}", std::env::consts::OS, std::env::consts::ARCH);
                     ctx.open_url(egui::OpenUrl::new_tab(format!("{ISSUES}?body={}", enc(&body))));
                 }

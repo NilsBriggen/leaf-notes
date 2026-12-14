@@ -14,21 +14,21 @@ impl NotesApp {
             panel.default_size(284.0).size_range(240.0..=520.0)
         };
         panel
-            .frame(crate::card(ui).inner_margin(14).outer_margin(egui::Margin { left: 6, right: 14, top: 0, bottom: 12 }))
+            .frame(super::glass(ui).inner_margin(14).outer_margin(egui::Margin { left: 6, right: 14, top: 0, bottom: 12 }))
             .show(ui, |ui| {
                 let acc = accent(ui);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("✦").size(17.0).color(acc));
+                    ui.label(RichText::new(icons::SPARKLE).size(17.0).color(acc));
                     ui.label(RichText::new(tr("Assistant")).size(16.0).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new("✕").frame_when_inactive(false)).tip("Close").clicked() {
+                        if ui.add(egui::Button::new(icons::CLOSE).frame_when_inactive(false)).tip("Close").clicked() {
                             self.st.p.show_ai = false;
                             self.st.dirty = true;
                         }
-                        if ui.add(egui::Button::new("⚙").frame_when_inactive(false)).tip("AI settings").clicked() {
+                        if ui.add(egui::Button::new(icons::SETTINGS).frame_when_inactive(false)).tip("AI settings").clicked() {
                             self.st.modals.open_settings(3);
                         }
-                        if !self.st.jobs.ai_log.is_empty() && ui.add(egui::Button::new("🗑").frame_when_inactive(false)).tip("Clear the conversation").clicked() {
+                        if !self.st.jobs.ai_log.is_empty() && ui.add(egui::Button::new(icons::TRASH).frame_when_inactive(false)).tip("Clear the conversation").clicked() {
                             self.st.jobs.ai_log.clear();
                         }
                     });
@@ -75,7 +75,7 @@ impl NotesApp {
                 }
                 let mut insert = None;
                 let colors = rich::Colors::from(ui, acc);
-                // Keep the prompt input and Send ➤ footer permanently visible even on short landscape viewports (< 420 px).
+                // Keep the prompt input and Send footer permanently visible even on short landscape viewports (< 420 px).
                 let prompt_rows = if short_pane { 1 } else { 2 };
                 let footer_h = if self.st.nav.touch_ui {
                     if short_pane { 82.0 } else { 114.0 }
@@ -105,9 +105,9 @@ impl NotesApp {
                             egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(10).inner_margin(10).show(ui, |ui| {
                                 ui.set_width((w - 20.0).max(80.0));
                                 let _ = rich::view(ui, text, 13.5, 0, &colors);
-                                if !text.starts_with('⚠') && streaming_idx != Some(i) && !text.is_empty() {
+                                if !icons::is_warned(text) && streaming_idx != Some(i) && !text.is_empty() {
                                     ui.horizontal_wrapped(|ui| {
-                                        ui.menu_button(RichText::new(tr("↧ Insert")).small(), |ui| {
+                                        ui.menu_button(RichText::new(ti(icons::INSERT, "Insert")).small(), |ui| {
                                             if ui.button(tr("At the end of the page")).clicked() { insert = Some(i); ui.close(); }
                                             if self.st.canvas.last_text.is_some() && ui.button(tr("Below the note I was writing in")).clicked() {
                                                 insert = Some(i);
@@ -115,7 +115,7 @@ impl NotesApp {
                                                 ui.close();
                                             }
                                         });
-                                        if ui.small_button(tr("⧉ Copy")).clicked() { ui.ctx().copy_text(text.clone()); }
+                                        if ui.small_button(ti(icons::COPY, "Copy")).clicked() { ui.ctx().copy_text(text.clone()); }
                                     });
                                 }
                             });
@@ -153,7 +153,7 @@ impl NotesApp {
                 let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
                 ui.add(egui::TextEdit::multiline(&mut self.st.jobs.ai_prompt).id(input_id).hint_text(tr("Ask about this page…")).desired_rows(prompt_rows).desired_width(f32::INFINITY));
                 ui.horizontal_wrapped(|ui| {
-                    let send = ui.add(egui::Button::new(RichText::new(tr("Send ➤")).color(Color32::WHITE)).fill(accent_base())).clicked();
+                    let send = ui.add(egui::Button::new(RichText::new(ti(icons::SEND, "Send")).color(Color32::WHITE)).fill(accent_base())).clicked();
                     if !self.st.nav.touch_ui {
                         ui.label(RichText::new(tr("Shift+Enter for a new line")).size(10.5).weak());
                     }

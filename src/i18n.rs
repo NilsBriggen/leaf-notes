@@ -75,6 +75,12 @@ macro_rules! tf {
     ($t:literal $(, $k:ident = $v:expr)* $(,)?) => { $crate::i18n::fill($crate::i18n::tr($t), &[$((stringify!($k), &$v as &dyn std::fmt::Display)),*]) };
 }
 
+/// `tf!` with a leading icon: `tfi!(icons::PLAY, "Study{x}", x = n)`.
+#[macro_export]
+macro_rules! tfi {
+    ($i:expr, $t:literal $(, $k:ident = $v:expr)* $(,)?) => { format!("{}  {}", $i, $crate::tf!($t $(, $k = $v)*)) };
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -94,6 +100,18 @@ pub(crate) mod tests {
         // every translation keeps the {placeholders} of its English text
         let ph = |s: &str| { let mut v: Vec<String> = s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|x| x.0.to_string())).collect(); v.sort(); v };
         for (en, de, fr) in crate::i18n_table::TABLE { assert!(ph(en) == ph(de) && ph(en) == ph(fr), "placeholders differ: {en}"); }
+    }
+
+    /// The literal up to its closing quote (skipping escaped quotes), unescaped as Rust would; it must be a
+    /// key of the table when it has words in it.
+    fn check(rest: &str, keys: &std::collections::HashSet<&str>, name: &str, missing: &mut Vec<String>) {
+        let mut lit = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c { '"' => break, '\\' => match chars.next() { Some('n') => lit.push('\n'), Some('t') => lit.push('\t'), Some(x) => lit.push(x), None => {} }, c => lit.push(c) }
+        }
+        let words = lit.split('{').map(|p| p.split_once('}').map_or(p, |x| x.1)).collect::<String>();
+        if words.chars().any(char::is_alphabetic) && !keys.contains(lit.as_str()) { missing.push(format!("{name}: {lit}")); }
     }
 
     /// Every interface text written as tr("…"), tf!("…"), .say("…") or .tip("…") has a German and
@@ -116,19 +134,21 @@ pub(crate) mod tests {
             let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
             if name.starts_with("i18n") { continue; }
             let src = std::fs::read_to_string(&path).unwrap();
-            for start in ["tr(\"", "tf!(\"", ".say(\"", ".tip(\""] {
+            for start in ["tr(\"", "tf!(\"", ".say(\"", ".tip(\"", ".warn(\""] {
                 for (at, _) in src.match_indices(start) {
                     // "tr(" on its own, not the end of push_str( or similar
                     if src[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') { continue; }
                     let rest = &src[at + start.len()..];
-                    // the literal up to its closing quote (skipping escaped quotes), unescaped as Rust would
-                    let mut lit = String::new();
-                    let mut chars = rest.chars();
-                    while let Some(c) = chars.next() {
-                        match c { '"' => break, '\\' => match chars.next() { Some('n') => lit.push('\n'), Some('t') => lit.push('\t'), Some(x) => lit.push(x), None => {} }, c => lit.push(c) }
-                    }
-                    let words = lit.split('{').map(|p| p.split_once('}').map_or(p, |x| x.1)).collect::<String>();
-                    if words.chars().any(char::is_alphabetic) && !keys.contains(lit.as_str()) { missing.push(format!("{name}: {lit}")); }
+                    check(rest, &keys, &name, &mut missing);
+                }
+            }
+            // `ti(icons::X, "text")` and `tfi!(icons::X, "text")`: the text follows the icon
+            for start in ["ti(", "tfi!("] {
+                for (at, _) in src.match_indices(start) {
+                    if src[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') { continue; }
+                    let rest = &src[at + start.len()..];
+                    let line = rest.split('\n').next().unwrap_or("");
+                    if let Some(q) = line.find(", \"") { check(&line[q + 3..], &keys, &name, &mut missing); }
                 }
             }
         }

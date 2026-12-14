@@ -109,9 +109,9 @@ fn status_error(status: u16, model: &str, body_text: &str) -> AiError {
         })
         .unwrap_or_default();
     let hint = match status {
-        401 | 403 => crate::tr("The AI service refused the key. Check it in Settings ▸ AI.").to_string(),
+        401 | 403 => crate::tr("The AI service refused the key. Check it in Settings › AI.").to_string(),
         404 => crate::tf!(
-            "The AI service doesn't know the model “{model}”, or the address is wrong. Check Settings ▸ AI.",
+            "The AI service doesn't know the model “{model}”, or the address is wrong. Check Settings › AI.",
             model = model
         ),
         429 => crate::tr("The AI service says there were too many requests, or the account has no credit left. Try again later.").to_string(),

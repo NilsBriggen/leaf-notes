@@ -1450,7 +1450,7 @@ impl Remote {
         };
         let resp = r.map_err(|e| tf!("Couldn't reach Google Drive: {e}", e = e) + offline_hint(&e))?;
         match resp.status().as_u16() {
-            401 => Err(crate::tr("Google Drive refused the sign-in — sign in again in Settings ▸ Sync.").into()),
+            401 => Err(crate::tr("Google Drive refused the sign-in — sign in again in Settings › Sync.").into()),
             403 => Err(crate::tr("Google Drive refused access (is the Drive API on for this app, or is the Drive full?).").into()),
             429 => Err(crate::tr("Google Drive asks to slow down — trying again shortly.").into()),
             _ => Ok(resp),
@@ -1593,7 +1593,7 @@ fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String, String> {
     match v["access_token"].as_str() {
         Some(t) => Ok(t.to_string()),
         None if v["error"] == "invalid_grant" => {
-            Err(crate::tr("Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.").into())
+            Err(crate::tr("Your Google sign-in expired or was removed — sign in again in Settings › Sync.").into())
         }
         None => Err(tf!(
             "Google refused the sign-in: {x}",
@@ -1604,7 +1604,7 @@ fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String, String> {
 
 fn offline_hint(e: &impl std::fmt::Display) -> &'static str {
     if cfg!(target_os = "android") && e.to_string().contains("lookup address") {
-        crate::tr(" Android may be keeping Leaf Notes off the internet: check Settings ▸ Apps ▸ Leaf Notes ▸ Mobile data & Wi-Fi, and Data Saver.")
+        crate::tr(" Android may be keeping Leaf Notes off the internet: check Settings › Apps › Leaf Notes › Mobile data & Wi-Fi, and Data Saver.")
     } else {
         ""
     }

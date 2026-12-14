@@ -202,10 +202,10 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, b: &mut Block, st: &mut St, o: Pos2, s
                     }
                 }
                 Tag::Important => {
-                    ui.label(RichText::new("★").size(16.0).color(Color32::from_rgb(234, 179, 8)));
+                    ui.label(RichText::new(icons::STAR_FILL).size(16.0).color(Color32::from_rgb(234, 179, 8)));
                 }
                 Tag::Question => {
-                    ui.label(RichText::new("?").size(16.0).strong().color(Color32::from_rgb(124, 58, 237)));
+                    ui.label(RichText::new(icons::QUESTION).size(16.0).strong().color(Color32::from_rgb(124, 58, 237)));
                 }
                 Tag::None => {}
             }
@@ -242,16 +242,16 @@ fn block_menu(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction) {
 
 fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rotated: &mut Option<String>) {
     let textual = matches!(b.kind, Kind::Text { .. } | Kind::Math { .. } | Kind::Code { .. } | Kind::Checklist { .. });
-    if ui.button(tr("⧉  Duplicate")).clicked() { *act = BlockAction::Duplicate; ui.close(); }
-    if textual && ui.button(tr("▤  Make a flashcard")).tip("Into this page's deck: “front :: back”, or the note as the front").clicked() {
+    if ui.button(ti(icons::COPY, "Duplicate")).clicked() { *act = BlockAction::Duplicate; ui.close(); }
+    if textual && ui.button(ti(icons::CARDS, "Make a flashcard")).tip("Into this page's deck: “front :: back”, or the note as the front").clicked() {
         *act = BlockAction::Card;
         ui.close();
     }
     match &b.kind {
         Kind::Image { file } => {
-            if ui.button(tr("↗  Open picture")).clicked() { open_path(&files_path(file)); ui.close(); }
+            if ui.button(ti(icons::OPEN, "Open picture")).clicked() { open_path(&files_path(file)); ui.close(); }
             let printout = printout_page_num(file).is_some();
-            if !printout && ui.button(tr("↻  Rotate a quarter turn")).clicked() {
+            if !printout && ui.button(ti(icons::ROTATE, "Rotate a quarter turn")).clicked() {
                 let to = format!("{}.png", new_id());
                 let ok = image::ImageReader::open(files_path(file))
                     .ok()
@@ -269,25 +269,25 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
                 }
                 ui.close();
             }
-            if printout && ui.button(tr("✥  Move or resize this page")).clicked() {
+            if printout && ui.button(ti(icons::MOVE, "Move or resize this page")).clicked() {
                 *act = BlockAction::Unpin;
                 ui.close();
             }
         }
         Kind::File { file, name, .. } => {
-            if ui.button(tr("↗  Open file")).clicked() { open_path_named(&files_path(file), name); ui.close(); }
+            if ui.button(ti(icons::OPEN, "Open file")).clicked() { open_path_named(&files_path(file), name); ui.close(); }
         }
         Kind::Link { url, .. } => {
-            if ui.button(tr("⎘  Copy address")).clicked() { ui.ctx().copy_text(url.clone()); ui.close(); }
+            if ui.button(ti(icons::COPY, "Copy address")).clicked() { ui.ctx().copy_text(url.clone()); ui.close(); }
         }
         Kind::Math { src } => {
-            if ui.button(tr("⎘  Copy LaTeX")).clicked() { ui.ctx().copy_text(src.clone()); ui.close(); }
+            if ui.button(ti(icons::COPY, "Copy LaTeX")).clicked() { ui.ctx().copy_text(src.clone()); ui.close(); }
         }
         Kind::Table { .. } => {
-            if ui.button(tr("⎘  Copy as text")).clicked() { ui.ctx().copy_text(b.kind.summary()); ui.close(); }
+            if ui.button(ti(icons::COPY, "Copy as text")).clicked() { ui.ctx().copy_text(b.kind.summary()); ui.close(); }
         }
         _ => {
-            if ui.button(tr("⎘  Copy text")).clicked() {
+            if ui.button(ti(icons::COPY, "Copy text")).clicked() {
                 ui.ctx().copy_text(match &b.kind {
                     Kind::Text { text, .. } => text.clone(),
                     Kind::Code { code, .. } => code.clone(),
@@ -297,14 +297,14 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
             }
         }
     }
-    ui.menu_button(tr("🏷  Tag"), |ui| {
-        for (t, label) in [(Tag::Todo, tr("☐ To Do")), (Tag::Important, tr("★ Important")), (Tag::Question, tr("? Question")), (Tag::None, tr("No tag"))] {
+    ui.menu_button(ti(icons::TAG, "Tag"), |ui| {
+        for (t, label) in [(Tag::Todo, ti(icons::SQUARE, "To Do")), (Tag::Important, ti(icons::STAR_FILL, "Important")), (Tag::Question, tr("? Question").to_string()), (Tag::None, tr("No tag").to_string())] {
             if ui.button(label).clicked() { b.tag = t; *act = BlockAction::Changed; ui.close(); }
         }
     });
     if textual {
         let conv: Option<Kind> = ui
-            .menu_button(tr("⇄  Turn into"), |ui| {
+            .menu_button(ti(icons::SWAP, "Turn into"), |ui| {
                 let mut out = None;
                 let text = match &b.kind {
                     Kind::Text { text, .. } => text.clone(),
@@ -330,7 +330,7 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
         }
     }
     ui.separator();
-    if ui.button(RichText::new(tr("🗑  Delete")).color(crate::chrome::danger_color(ui))).clicked() {
+    if ui.button(RichText::new(ti(icons::TRASH, "Delete")).color(crate::chrome::danger_color(ui))).clicked() {
         *act = BlockAction::Delete;
         ui.close();
     }
@@ -817,7 +817,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                         }
                         changed |= r.changed();
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button(tr("⧉ Copy")).clicked() {
+                            if ui.small_button(ti(icons::COPY, "Copy")).clicked() {
                                 ui.ctx().copy_text(code.clone());
                             }
                         });
@@ -868,7 +868,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                             ui.painter().text(
                                 rect.center(),
                                 egui::Align2::CENTER_CENTER,
-                                tr("⚠ This picture's file is missing"),
+                                ti(icons::WARNING, "This picture's file is missing"),
                                 FontId::proportional(13.0),
                                 ui.visuals().weak_text_color(),
                             );
@@ -890,7 +890,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                     ui.painter().image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                 }
                 None => {
-                    ui.label(RichText::new(tr("⚠ This picture's file is missing")).weak());
+                    ui.label(RichText::new(ti(icons::WARNING, "This picture's file is missing")).weak());
                 }
             }
         }
@@ -898,7 +898,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
             egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(8).inner_margin(8).show(ui, |ui| {
                 ui.set_width((w - 16.0).max(80.0));
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("📄").size(24.0));
+                    ui.label(RichText::new(icons::PAGE).size(24.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button(tr("Open")).clicked() {
                             open_path_named(&files_path(file), name);
@@ -936,7 +936,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                 egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(8).inner_margin(8).show(ui, |ui| {
                     ui.set_width((w - 16.0).max(80.0));
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("🔗").size(18.0));
+                        ui.label(RichText::new(icons::LINK).size(18.0));
                         ui.vertical(|ui| {
                             let safe = ["https://", "http://", "mailto:"].iter().any(|p| url.to_ascii_lowercase().starts_with(p));
                             if safe {

@@ -23,6 +23,10 @@ pub mod headless;
 pub mod i18n;
 mod i18n_table;
 pub(crate) mod state;
+pub(crate) mod stylus;
+mod icons;
+mod icons_gen;
+pub(crate) use icons::ti;
 pub(crate) use i18n::tr;
 use state::*;
 
@@ -157,6 +161,8 @@ pub(crate) struct Prefs {
     pub seen_version: String,
     pub high_contrast: bool,
     pub check_updates: bool,
+    /// The left rail is folded down to icons.
+    pub rail_collapsed: bool,
 }
 
 impl Default for Prefs {
@@ -170,7 +176,7 @@ impl Default for Prefs {
             follow_system: false, accent: [15, 118, 110], note_size: 15.0, line: 1.55, serif: true, new_paper: Paper::Plain,
             draw_mouse: false, draw_finger: false, pressure: true, straighten_hl: true, scratch_out: true,
             click_to_type: true, auto_lists: true, note_width: 480.0, favorites: vec![], recent: vec![], mic_ok: false,
-            pen_detect: false, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true,
+            pen_detect: false, lang: String::new(), seen_version: String::new(), high_contrast: false, check_updates: true, rail_collapsed: false,
         }
     }
 }
@@ -241,6 +247,7 @@ fn setup_fonts(ctx: &egui::Context) {
         rich::HAS_SERIF.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     defs.families.insert(egui::FontFamily::Proportional, prop);
+    icons::install(&mut defs);
     ctx.set_fonts(defs);
 }
 
@@ -387,15 +394,15 @@ impl NotesApp {
             match storage::load(&data_dir()) {
                 Ok(storage::Loaded::Fresh) => (sample(), None, true),
                 Ok(storage::Loaded::Store(s, damaged)) if damaged.is_empty() => (s, None, true),
-                Ok(storage::Loaded::Store(s, damaged)) => (s, Some(tf!("⚠ {n} page(s) couldn't be read and are shown empty: {list}. Older versions are in ⋯ ▸ Page history.", n = damaged.len(), list = damaged.join(", "))), true),
-                Err(e) => (sample(), Some(tf!("⚠ Your notes couldn't be read ({e}). Nothing will be saved until this is fixed, so your files stay untouched.", e = e)), false),
+                Ok(storage::Loaded::Store(s, damaged)) => (s, Some(tfi!(icons::WARNING, "{n} page(s) couldn't be read and are shown empty: {list}. Older versions are in page menu › Page history.", n = damaged.len(), list = damaged.join(", "))), true),
+                Err(e) => (sample(), Some(tfi!(icons::WARNING, "Your notes couldn't be read ({e}). Nothing will be saved until this is fixed, so your files stay untouched.", e = e)), false),
             }
         };
         model::rekey_study(&mut store);
         #[cfg(target_os = "android")]
         if persist { let _ = std::fs::remove_dir_all(data_dir().join("exports")); }
         let (load_msg, store_ok) = if instance.is_err() {
-            (Some(tr("⚠ Leaf Notes is already open in another window. This window shows your notes but doesn't save them.").to_string()), false)
+            (Some(ti(icons::WARNING, "Leaf Notes is already open in another window. This window shows your notes but doesn't save them.").to_string()), false)
         } else {
             (load_msg, store_ok)
         };
@@ -822,7 +829,7 @@ impl NotesApp {
         // Build structured multi-turn message history instead of flattening into a single user prompt.
         let mut turns: Vec<(bool, String)> = self.st.jobs.ai_log[since..]
             .iter()
-            .filter(|(_, t)| !t.is_empty() && !t.starts_with('⚠'))
+            .filter(|(_, t)| !t.is_empty() && !icons::is_warned(t))
             .rev()
             .take(8)
             .cloned()
@@ -971,7 +978,7 @@ impl NotesApp {
                 (AiJobKind::Cards { title }, Ok(t)) => {
                     let cards: Vec<(String, String)> = t.lines().filter_map(|l| l.trim().trim_start_matches(['-', '*', ' ']).split_once("::").map(|(q, a)| (q.trim().to_string(), a.trim().to_string())))
                         .filter(|(q, a)| !q.is_empty() && !a.is_empty()).collect();
-                    if cards.is_empty() { self.st.say("⚠ The AI didn't return any flashcards — try again."); continue; }
+                    if cards.is_empty() { self.st.warn("The AI didn't return any flashcards — try again."); continue; }
                     let n = cards.len();
                     self.new_deck(&deck_name(&title), cards);
                     self.st.say(tf!("Made a deck of {n} cards — edit anything you like, then press Study.", n = n));
@@ -979,14 +986,14 @@ impl NotesApp {
                 (AiJobKind::Chat, Err(e)) => {
                     if let Some(idx) = chat_idx {
                         if let Some((_, text)) = self.st.jobs.ai_log.get_mut(idx) {
-                            if text.is_empty() { *text = format!("⚠ {e}"); } else { text.push_str(&format!("\n\n⚠ {e}")); }
+                            if text.is_empty() { *text = icons::warned(&e); } else { text.push_str(&format!("\n\n{}", icons::warned(&e))); }
                         }
                     } else {
-                        self.st.jobs.ai_log.push((true, format!("⚠ {e}")));
+                        self.st.jobs.ai_log.push((true, icons::warned(&e)));
                     }
                     self.st.say(e);
                 }
-                (_, Err(e)) => self.st.say(format!("⚠ {e}")),
+                (_, Err(e)) => self.st.warn(e.to_string()),
                 (AiJobKind::Chat, Ok(t)) => {
                     if let Some(idx) = chat_idx {
                         if let Some((_, text)) = self.st.jobs.ai_log.get_mut(idx) {
@@ -998,7 +1005,7 @@ impl NotesApp {
                 }
                 (AiJobKind::Ink { math, page, strokes, at, width }, Ok(t)) => {
                     let t = ai::clean(&t);
-                    if t.trim().is_empty() { self.st.say("⚠ Nothing could be read there, so the handwriting stays as it is."); continue; }
+                    if t.trim().is_empty() { self.st.warn("Nothing could be read there, so the handwriting stays as it is."); continue; }
                     self.st.modals.push(ActiveModal::InkReview(InkReview { math, page, strokes, at, width, text: t }));
                 }
                 (AiJobKind::Rewrite { page, block: bid, mode }, Ok(t)) => {
@@ -1029,10 +1036,10 @@ impl NotesApp {
         for (kind, r) in done {
             match (kind, r) {
                 (BgJobKind::Note, Ok(m)) => self.st.say(m),
-                (_, Err(e)) => self.st.say(format!("⚠ {e}")),
+                (_, Err(e)) => self.st.warn(e.to_string()),
                 (BgJobKind::OfflineInk { math, page, strokes, at, width }, Ok(t)) => {
                     let t = ai::clean(&t);
-                    if t.trim().is_empty() { self.st.say("⚠ Nothing could be read there, so the handwriting stays as it is."); continue; }
+                    if t.trim().is_empty() { self.st.warn("Nothing could be read there, so the handwriting stays as it is."); continue; }
                     self.st.modals.push(ActiveModal::InkReview(InkReview { math, page, strokes, at, width, text: t }));
                 }
                 (BgJobKind::Printout { page }, Ok(names)) => {
@@ -1119,7 +1126,7 @@ impl NotesApp {
         if how == Ins::Printout && matches!(ext.as_str(), "md" | "markdown" | "txt") {
             match std::fs::read_to_string(path) {
                 Ok(t) => { self.insert_markdown(&t); self.st.say("Printed the text onto the page."); }
-                Err(e) => self.st.say(tf!("⚠ Could not read {path}: {e}", path = path.display(), e = e)),
+                Err(e) => self.st.warn(tf!("Could not read {path}: {e}", path = path.display(), e = e)),
             }
             return;
         }
@@ -1135,7 +1142,7 @@ impl NotesApp {
             });
         if copied.is_err() { let _ = std::fs::remove_file(&part); }
         match copied {
-            Err(e) => self.st.say(tf!("⚠ Could not add {path}: {e}", path = path.display(), e = e)),
+            Err(e) => self.st.warn(tf!("Could not add {path}: {e}", path = path.display(), e = e)),
             Ok(size) => {
                 let name = display_name
                     .filter(|s| !s.trim().is_empty())
@@ -1178,7 +1185,7 @@ impl NotesApp {
                 Ins::Printout => (2, "application/pdf,image/*,text/*,text/markdown,application/octet-stream"),
                 Ins::Attach => (3, "*/*"),
             };
-            if let Err(e) = droid::pick(kind, mime, false) { self.st.say(tf!("⚠ {e}", e = e)); }
+            if let Err(e) = droid::pick(kind, mime, false) { self.st.warn(tf!("{e}", e = e)); }
             self.st.picking_since = now_f();
         }
     }
@@ -1241,7 +1248,7 @@ impl NotesApp {
             let md = page.plain_text();
             let dir = data_dir().join("exports");
             let r = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&name), md));
-            match r { Ok(_) => droid::share(&dir.join(&name)), Err(e) => self.st.say(tf!("⚠ Export failed: {e}", e = e)) }
+            match r { Ok(_) => droid::share(&dir.join(&name)), Err(e) => self.st.warn(tf!("Export failed: {e}", e = e)) }
         }
     }
 
@@ -1267,7 +1274,7 @@ impl NotesApp {
                 let r = export::export_printout(&page, &files, &hf, note_size, &out).map(|n| {
                     shared(&out);
                     let lost = export::unprintable(&page);
-                    let note = if lost > 0 { tf!(" ⚠ {k} character(s) (Greek, maths symbols…) can't be printed this way and show as ?. “Export whole page as PDF” keeps them.", k = lost) } else { String::new() };
+                    let note = if lost > 0 { tf!(" {k} character(s) (Greek, maths symbols…) can't be printed this way and show as ?. “Export whole page as PDF” keeps them.", k = lost) } else { String::new() };
                     tf!("Exported the printout with your notes on {n} page(s) to {out}", n = n, out = where_saved(&out)) + &note
                 });
                 let _ = tx.send(r);
@@ -1458,7 +1465,7 @@ impl NotesApp {
                         self.st.sync_st.err.clear();
                         if self.st.dirty { self.save_now(); self.st.sync_st.pending = meanwhile; }
                         if !self.st.dirty && self.st.persist { if let Err(e) = base.commit(&data_dir()) { self.st.sync_st.err = e; } }
-                        if let Some(p) = problem { self.st.say(format!("⚠ {p}")); }
+                        if let Some(p) = problem { self.st.warn(p.to_string()); }
                     }
                     Err(e) => { self.st.sync_st.err = e; self.st.sync_st.pending = true; }
                 }
@@ -1490,12 +1497,12 @@ impl NotesApp {
                 Ok(secs) => {
                     let _ = std::fs::remove_file(rec_marker(id));
                     if self.attach_recording(pid, Recording { id, file, start, secs }) {
-                        self.st.say("Recording saved — press ▶ under the title, or tap a note to hear that moment.");
+                        self.st.say("Recording saved — press Play under the title, or tap a note to hear that moment.");
                     } else {
                         self.st.say("The page you recorded on was deleted, so the recording was kept on this page.");
                     }
                 }
-                Err(e) => { self.st.say(format!("⚠ {e}")); self.recover_recordings(); }
+                Err(e) => { self.st.warn(e.to_string()); self.recover_recordings(); }
             }
             return;
         }
@@ -1503,7 +1510,7 @@ impl NotesApp {
         if !audio::mic_granted() {
             match audio::mic_request() {
                 Ok(()) => { self.st.audio.mic_wait = Some(now_f()); self.st.say("Waiting for microphone permission…"); }
-                Err(e) => self.st.say(tf!("⚠ Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps ▸ Leaf Notes ▸ Permissions.", e = e)),
+                Err(e) => self.st.warn(tf!("Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps › Leaf Notes › Permissions.", e = e)),
             }
             return;
         }
@@ -1519,7 +1526,7 @@ impl NotesApp {
                 droid::recording(true);
                 self.st.say("Recording — everything you write now is linked to this moment.");
             }
-            Err(e) => self.st.say(format!("⚠ {e}")),
+            Err(e) => self.st.warn(e.to_string()),
         }
     }
 
@@ -1715,12 +1722,28 @@ impl NotesApp {
 }
 
 impl eframe::App for NotesApp {
+    /// Palm rejection: while the pen is on (or just left) the screen, finger touches never reach the
+    /// app, so a resting hand can neither pan the page nor start a pinch with the pen as its second finger.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let now = raw.time.unwrap_or(0.0);
+        let mut cancel = vec![];
+        let stylus = &mut self.st.canvas.stylus;
+        raw.events.retain(|e| match e {
+            egui::Event::Touch { id, pos, force, phase, .. } => {
+                let (tip, _) = stylus::decode(*force);
+                stylus.touch(id.0, *pos, tip, *phase, now, &mut cancel) == stylus::Verdict::Keep
+            }
+            _ => true,
+        });
+        for (id, pos) in cancel {
+            raw.events.push(egui::Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase: egui::TouchPhase::Cancel, pos, force: None });
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.st.canvas.frame_force = None;
-        if std::mem::take(&mut self.st.canvas.restore_tool) {
-            if let Some(t) = self.st.canvas.tool_before_erase.take() { self.st.canvas.tool = t; }
-        }
+        if let Some(t) = self.st.canvas.stylus.take_restore() { self.st.canvas.tool = t; }
         let mut tap = 0;
         ctx.input(|i| {
             let touched = i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. }));
@@ -1749,18 +1772,17 @@ impl eframe::App for NotesApp {
                         }
                     }
                     egui::Event::Touch { force, phase, .. } => {
-                        let (pressure, erase) = match *force { Some(f) if f < 0.0 => (Some(-f), true), Some(f) if f > 1.0 => (Some(f - 1.0), true), f => (f, false) };
+                        let (tip, pressure) = stylus::decode(*force);
                         if let Some(f) = pressure {
                             self.st.canvas.force = Some(f);
                             self.st.canvas.frame_force = Some(f);
                             self.st.canvas.last_pen_at = i.time;
                         }
-                        if *phase == egui::TouchPhase::Start && erase && self.st.canvas.tool_before_erase.is_none() {
-                            self.st.canvas.tool_before_erase = Some(self.st.canvas.tool);
+                        if *phase == egui::TouchPhase::Start && self.st.canvas.stylus.begin(tip, self.st.canvas.tool) {
                             self.st.canvas.tool = Tool::Eraser;
                         }
-                        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) && self.st.canvas.tool_before_erase.is_some() {
-                            self.st.canvas.restore_tool = true;
+                        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) {
+                            self.st.canvas.stylus.lifted();
                         }
                         if *phase == egui::TouchPhase::Start {
                             self.st.canvas.input = if force.is_some() { Input::Pen } else { Input::Finger };
@@ -1770,7 +1792,10 @@ impl eframe::App for NotesApp {
                     egui::Event::PointerButton { pressed: true, .. } if !touched && i.time - self.st.canvas.last_pen_at > 0.25 => {
                         self.st.canvas.input = Input::Mouse;
                     }
-                    egui::Event::WindowFocused(false) => self.st.canvas.fingers.clear(),
+                    egui::Event::WindowFocused(false) => {
+                        self.st.canvas.fingers.clear();
+                        self.st.canvas.stylus.reset();
+                    }
                     _ => {}
                 }
             }
@@ -1802,7 +1827,7 @@ impl eframe::App for NotesApp {
                 });
             match r {
                 Ok(()) => { self.insert(Kind::Image { file }); self.st.canvas.editing = None; self.st.say("Pasted the picture onto the page."); }
-                Err(e) => self.st.say(tf!("⚠ Couldn't paste the picture: {e}", e = e)),
+                Err(e) => self.st.warn(tf!("Couldn't paste the picture: {e}", e = e)),
             }
         }
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
@@ -1848,7 +1873,7 @@ impl eframe::App for NotesApp {
                 self.st.p.last_backup = t;
             }
             if let Some(e) = worker.poll_error() {
-                self.st.say(tf!("⚠ Could not save: {e}", e = e));
+                self.st.warn(tf!("Could not save: {e}", e = e));
                 self.st.dirty = true;
             }
         }
@@ -1885,6 +1910,7 @@ impl eframe::App for NotesApp {
         if narrow != self.st.nav.narrow {
             self.st.nav.narrow = narrow;
             self.st.p.show_nav = !narrow;
+            self.st.p.rail_collapsed = narrow;
             if narrow { self.st.p.show_ai = false; }
         }
         let short = ctx.content_rect().height() < 520.0;
@@ -1907,6 +1933,7 @@ impl eframe::App for NotesApp {
         self.take_incoming();
         #[cfg(target_os = "android")]
         { self.st.canvas.typing_kb = self.st.canvas.editing.is_some() && self.st.bars[1] > 150.0; }
+        chrome::backdrop(ui);
         self.title_bar(ui);
         self.ribbon(ui);
         self.status_bar(ui);
@@ -1964,7 +1991,7 @@ impl eframe::App for NotesApp {
                 let fg = if dark { Color32::from_rgb(254, 202, 202) } else { Color32::from_rgb(153, 27, 27) };
                 egui::Frame::new().fill(bg).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 7)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new(tr("⚠ Read-only mode — changes won't be saved.")).color(fg).strong());
+                    ui.label(egui::RichText::new(ti(icons::WARNING, "Read-only mode — changes won't be saved.")).color(fg).strong());
                 });
                 ui.add_space(4.0);
             }
@@ -1984,11 +2011,11 @@ impl eframe::App for NotesApp {
         }
         if std::mem::take(&mut self.st.audio.rec_toggle) { self.toggle_record(); }
         if let Some(e) = self.st.audio.recorder.as_ref().and_then(|(r, ..)| r.error.lock().ok().and_then(|mut g| g.take())) {
-            self.st.say(tf!("⚠ The microphone reported a problem ({e}). The recording may have gaps.", e = e));
+            self.st.warn(tf!("The microphone reported a problem ({e}). The recording may have gaps.", e = e));
         }
         if let Some(since) = self.st.audio.mic_wait {
             if audio::mic_granted() { self.st.audio.mic_wait = None; self.toggle_record(); }
-            else if now_f() - since > 60.0 { self.st.audio.mic_wait = None; self.st.say("⚠ The microphone wasn't allowed. You can allow it for Leaf Notes in your phone's settings."); }
+            else if now_f() - since > 60.0 { self.st.audio.mic_wait = None; self.st.warn("The microphone wasn't allowed. You can allow it for Leaf Notes in your phone's settings."); }
             else { ctx.request_repaint_after(std::time::Duration::from_millis(300)); }
         }
         if self.st.audio.recorder.is_some() || self.st.audio.player.as_ref().is_some_and(|p| p.playing()) {
@@ -2069,7 +2096,7 @@ impl eframe::App for NotesApp {
                         if manual { self.st.say("Leaf Notes is up to date."); }
                     }
                     Err(e) => {
-                        if manual { self.st.say(format!("⚠ {e}")); }
+                        if manual { self.st.warn(e.to_string()); }
                     }
                 }
                 self.st.jobs.update_rx = None;
