@@ -361,7 +361,7 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
         for (t, label) in [
             (Tag::Todo, ti(icons::SQUARE, "To Do")),
             (Tag::Important, ti(icons::STAR_FILL, "Important")),
-            (Tag::Question, tr("? Question").to_string()),
+            (Tag::Question, ti(icons::QUESTION, "Question")),
             (Tag::None, tr("No tag").to_string()),
         ] {
             if ui.button(label).clicked() {

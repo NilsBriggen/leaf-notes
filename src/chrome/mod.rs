@@ -1,11 +1,13 @@
 //! Everything around the page: title bar, ribbon, navigation, search, AI pane, status bar and dialogs.
 
 mod ai_pane;
+pub(crate) mod capsules;
 mod compact;
 mod dialogs;
 pub(crate) mod fold_timer;
 pub(crate) mod ink_dock;
 mod nav;
+pub(crate) mod panes;
 mod paper_picker;
 mod rail;
 mod ribbon;
@@ -94,6 +96,222 @@ pub(crate) fn focus_ring(ui: &egui::Ui, r: &egui::Response, rect: Rect, radius: 
     if r.has_focus() {
         ui.painter().rect_stroke(rect.expand(2.0), radius + 2.0, EStroke::new(2.0, accent(ui)), egui::StrokeKind::Outside);
     }
+}
+
+/// The surfaces and text colours of the capsule layout (Goodnotes-style bars over a tinted ground).
+/// Four surface tiers from back to front: ground, pane, bar, paper; each a step lighter in dark mode.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pal {
+    pub ground: Color32,
+    pub pane: Color32,
+    pub bar: Color32,
+    pub paper: Color32,
+    /// The 1 px bright edge of glass.
+    pub rim: Color32,
+    pub text: Color32,
+    /// Secondary text: at least 4.5:1 against every surface above.
+    pub text2: Color32,
+    pub hair: Color32,
+    pub hover: Color32,
+    /// The selected row or tool.
+    pub sel: Color32,
+    /// Accent for text and icons on a selected row (darker in light mode, brighter in dark mode).
+    pub ink: Color32,
+    pub div: Color32,
+}
+
+pub(crate) fn palette(dark: bool) -> Pal {
+    let a = accent_base();
+    if dark {
+        let pane = Color32::from_rgb(24, 31, 27);
+        Pal {
+            ground: Color32::from_rgb(14, 18, 16),
+            pane,
+            bar: Color32::from_rgb(33, 42, 37),
+            paper: Color32::from_rgb(39, 49, 44),
+            rim: Color32::from_white_alpha(28),
+            text: Color32::from_rgb(234, 240, 236),
+            text2: Color32::from_rgb(166, 180, 172),
+            hair: Color32::from_rgb(52, 62, 57),
+            hover: Color32::from_rgb(44, 54, 49),
+            sel: mix(pane, mix(a, Color32::from_rgb(45, 212, 191), 0.5), 0.24),
+            ink: mix(a, Color32::from_rgb(160, 255, 236), 0.55),
+            div: Color32::from_rgb(66, 77, 71),
+        }
+    } else {
+        let pane = Color32::from_rgb(241, 245, 241);
+        Pal {
+            ground: Color32::from_rgb(226, 233, 227),
+            pane,
+            bar: Color32::from_rgb(249, 251, 249),
+            paper: Color32::WHITE,
+            rim: Color32::WHITE,
+            text: Color32::from_rgb(24, 34, 29),
+            text2: Color32::from_rgb(65, 78, 71),
+            hair: Color32::from_rgb(221, 227, 222),
+            hover: Color32::from_rgb(229, 235, 230),
+            sel: mix(pane, a, 0.15),
+            ink: mix(a, Color32::BLACK, 0.2),
+            div: Color32::from_rgb(208, 214, 209),
+        }
+    }
+}
+
+/// The palette of this `ui`'s theme.
+pub(crate) fn pal(ui: &egui::Ui) -> Pal {
+    palette(ui.visuals().dark_mode)
+}
+
+/// The bold UI face (the regular one when the system has none).
+pub(crate) fn bold(size: f32) -> FontId {
+    if rich::HAS_BOLD.load(std::sync::atomic::Ordering::Relaxed) {
+        FontId::new(size, egui::FontFamily::Name("bold".into()))
+    } else {
+        FontId::proportional(size)
+    }
+}
+
+/// Height of a capsule bar and of every finger target in it, in dp.
+pub(crate) const CAP_H: f32 = 48.0;
+
+/// Width of a capsule button: 48 dp, or 44 dp (the floor for a finger) where the bar is short of room.
+pub(crate) fn cap_w(ui: &egui::Ui) -> f32 {
+    if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::unique("cap-tight"))).unwrap_or(false) {
+        crate::TOUCH_MIN
+    } else {
+        CAP_H
+    }
+}
+
+/// Bars drawn after this use 44 dp wide buttons (`tight`) or 48 dp ones.
+pub(crate) fn set_cap_tight(ctx: &egui::Context, tight: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("cap-tight"), tight));
+}
+
+/// A capsule bar or pane: an opaque glass sheet with a bright rim and a soft shadow.
+pub(crate) fn capsule(ui: &egui::Ui, fill: Color32, radius: u8) -> egui::Frame {
+    capsule_for(ui.visuals().dark_mode, ui.visuals().widgets.noninteractive.bg_stroke.color, fill, radius)
+}
+
+/// [`capsule`] without a `Ui` at hand: `line` is the theme's plain border (used in high contrast).
+pub(crate) fn capsule_for(dark: bool, line: Color32, fill: Color32, radius: u8) -> egui::Frame {
+    let p = palette(dark);
+    let hc = crate::HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed);
+    let rim = if hc { line } else { p.rim };
+    egui::Frame::new().fill(fill).corner_radius(radius).stroke(EStroke::new(1.0, rim)).shadow(egui::Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_black_alpha(if hc {
+            0
+        } else if dark {
+            100
+        } else {
+            18
+        }),
+    })
+}
+
+/// A round 48 dp icon button of a capsule bar: a soft fill when hovered, tinted when on.
+pub(crate) fn cap_btn(ui: &mut egui::Ui, icon: &str, tip: &str, on: bool) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(cap_w(ui), CAP_H), Sense::click());
+    let p = pal(ui);
+    let enabled = ui.is_enabled();
+    if on {
+        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.sel);
+    } else if r.hovered() && enabled {
+        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.hover);
+    }
+    let col = if !enabled {
+        p.text.gamma_multiply(0.35)
+    } else if on {
+        p.ink
+    } else {
+        p.text
+    };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(20.0), col);
+    focus_ring(ui, &r, rect.shrink(2.0), rect.width() / 2.0);
+    let label = tr(tip);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, label));
+    r.tip(tip)
+}
+
+/// A text pill of the Type bar: 36 dp drawn, the bar's full 48 dp to hit.
+pub(crate) fn cap_pill(ui: &mut egui::Ui, icon: Option<&str>, label: &str, on: bool) -> egui::Response {
+    let text = tr(label);
+    let p = pal(ui);
+    let font = if on { bold(13.0) } else { FontId::proportional(13.0) };
+    let g = ui.painter().layout_no_wrap(text.to_string(), font, p.text);
+    let icon_w = if icon.is_some() { 22.0 } else { 0.0 };
+    let w = g.size().x + icon_w + 24.0;
+    let (hit, r) = ui.allocate_exact_size(Vec2::new(w, CAP_H), Sense::click());
+    let pill = Rect::from_center_size(hit.center(), Vec2::new(w, 36.0));
+    let enabled = ui.is_enabled();
+    if on {
+        ui.painter().rect_filled(pill, 18.0, p.sel);
+    } else if r.hovered() && enabled {
+        ui.painter().rect_filled(pill, 18.0, p.hover);
+    }
+    let col = if !enabled {
+        p.text.gamma_multiply(0.4)
+    } else if on {
+        p.ink
+    } else {
+        p.text
+    };
+    let mut x = pill.left() + 12.0;
+    if let Some(i) = icon {
+        ui.painter().text(Pos2::new(x + 8.0, pill.center().y), Align2::CENTER_CENTER, i, FontId::proportional(16.0), col);
+        x += icon_w;
+    }
+    ui.painter().galley(Pos2::new(x, pill.center().y - g.size().y / 2.0), g, col);
+    focus_ring(ui, &r, pill, 18.0);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, text));
+    r
+}
+
+/// The thin vertical line between groups of a capsule bar.
+pub(crate) fn cap_div(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(17.0, CAP_H), Sense::hover());
+    ui.painter().vline(r.center().x, Rect::from_center_size(r.center(), Vec2::new(1.0, 22.0)).y_range(), EStroke::new(1.0, pal(ui).div));
+}
+
+/// An inline ink colour: a 20 dp dot in a 48 dp target, ringed when it is the one in use.
+pub(crate) fn cap_swatch(ui: &mut egui::Ui, c: Color32, on: bool, name: &str) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(cap_w(ui), CAP_H), Sense::click());
+    let p = pal(ui);
+    if r.hovered() && !on {
+        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.hover);
+    }
+    ui.painter().circle_filled(rect.center(), 10.0, c);
+    let lum = 0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32;
+    if ui.visuals().dark_mode && lum < 80.0 {
+        ui.painter().circle_stroke(rect.center(), 10.0, EStroke::new(1.0, Color32::from_white_alpha(120)));
+    }
+    if on {
+        ui.painter().circle_stroke(rect.center(), 8.0, EStroke::new(2.0, p.bar));
+        ui.painter().circle_stroke(rect.center(), 11.0, EStroke::new(2.0, p.text));
+    }
+    focus_ring(ui, &r, rect.shrink(2.0), rect.width() / 2.0);
+    let name = tr(name);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+    r.tip(name)
+}
+
+/// An inline stroke width: a dot of that size in a 48 dp target, on a soft disc when it is the one in use.
+pub(crate) fn cap_thick(ui: &mut egui::Ui, d: f32, on: bool, name: &str) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(cap_w(ui), CAP_H), Sense::click());
+    let p = pal(ui);
+    if on {
+        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.sel);
+    } else if r.hovered() {
+        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.hover);
+    }
+    ui.painter().circle_filled(rect.center(), d / 2.0, if on { p.ink } else { p.text });
+    focus_ring(ui, &r, rect.shrink(2.0), rect.width() / 2.0);
+    let name = tr(name);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+    r.tip(name)
 }
 
 /// Floating "glass" chrome: a translucent sheet with a 1 px bright rim, soft depth and round corners.

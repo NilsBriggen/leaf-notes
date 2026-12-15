@@ -44,6 +44,19 @@ impl NotesApp {
                         if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                             open = false;
                         }
+                        // help and the shortcuts live here now that the toolbar has no Help tab; they take the sheet's place
+                        if ui
+                            .add(crate::touch::button(RichText::new(icons::KEYBOARD).size(15.0)).frame_when_inactive(false))
+                            .tip("Keyboard shortcuts")
+                            .clicked()
+                        {
+                            open = false;
+                            self.st.modals.push(ActiveModal::Shortcuts);
+                        }
+                        if ui.add(crate::touch::button(RichText::new(icons::QUESTION).size(15.0)).frame_when_inactive(false)).tip("Help").clicked() {
+                            open = false;
+                            self.st.modals.push(ActiveModal::Help);
+                        }
                     });
                 });
                 ui.add_space(10.0);
@@ -129,7 +142,11 @@ impl NotesApp {
                             row(ui, "High contrast", "Full-strength text and stronger borders, easier to read.", |ui| { toggle(ui, &mut p.high_contrast); });
                             row(ui, "Serif headings", "Page titles and headings in a book-style typeface.", |ui| { toggle(ui, &mut p.serif); });
                             row(ui, "Show the assistant pane", "The AI pane on the right of the page.", |ui| { toggle(ui, &mut p.show_ai); });
-                            if self.st.nav.compact {
+                            if self.st.nav.v2 {
+                                row_below(ui, "Pen toolbar position", "Top: under the top bar, out of the way of a resting hand. Bottom: along the bottom edge, like Apple Notes.", |ui| {
+                                    for (bottom, name) in [(false, "Top"), (true, "Bottom")] { ui.selectable_value(&mut p.toolbar_bottom, bottom, tr(name)); }
+                                });
+                            } else if self.st.nav.compact {
                                 row(ui, "Fold the toolbar while writing", "The toolbar folds away when your writing pauses for a moment; the little handle at the top of the page (or the tab chip) brings it back.", |ui| { toggle(ui, &mut p.ribbon_autohide); });
                             } else {
                                 row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });

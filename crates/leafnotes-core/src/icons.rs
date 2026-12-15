@@ -229,6 +229,24 @@ pub const BRACKETS_SQUARE: &str = "\u{fe85e}";
 pub const RULER: &str = "\u{fe6b8}";
 /// Phosphor `squares-four`.
 pub const SQUARES_FOUR: &str = "\u{fe464}";
+/// Phosphor `microphone`.
+pub const MIC: &str = "\u{fe326}";
+/// Phosphor `shapes`.
+pub const SHAPES: &str = "\u{fec5e}";
+/// Phosphor `text-b`.
+pub const TEXT_B: &str = "\u{fe5be}";
+/// Phosphor `text-italic`.
+pub const TEXT_ITALIC: &str = "\u{fe5c0}";
+/// Phosphor `text-h`.
+pub const TEXT_H: &str = "\u{fe6ba}";
+/// Phosphor `list-checks`.
+pub const LIST_CHECKS: &str = "\u{feadc}";
+/// Phosphor `lightning`.
+pub const BOLT: &str = "\u{fe2de}";
+/// Phosphor `book`.
+pub const BOOK_CLOSED: &str = "\u{fe0e2}";
+/// Phosphor `file-pdf`.
+pub const FILE_PDF: &str = "\u{fe702}";
 
 /// Every icon with its name.
 pub const ALL: &[(&str, &str)] = &[
@@ -345,4 +363,13 @@ pub const ALL: &[(&str, &str)] = &[
     ("BRACKETS_SQUARE", BRACKETS_SQUARE),
     ("RULER", RULER),
     ("SQUARES_FOUR", SQUARES_FOUR),
+    ("MIC", MIC),
+    ("SHAPES", SHAPES),
+    ("TEXT_B", TEXT_B),
+    ("TEXT_ITALIC", TEXT_ITALIC),
+    ("TEXT_H", TEXT_H),
+    ("LIST_CHECKS", LIST_CHECKS),
+    ("BOLT", BOLT),
+    ("BOOK_CLOSED", BOOK_CLOSED),
+    ("FILE_PDF", FILE_PDF),
 ];

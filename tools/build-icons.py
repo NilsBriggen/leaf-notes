@@ -62,6 +62,9 @@ ICONS = [
     ("SELECTION", "selection-plus", ""), ("INFO", "info", ""), ("MINUS", "minus", ""),
     ("CODE", "code", ""), ("BRACKETS_SQUARE", "brackets-square", ""),
     ("RULER", "ruler", ""), ("SQUARES_FOUR", "squares-four", ""),
+    ("MIC", "microphone", ""), ("SHAPES", "shapes", ""), ("TEXT_B", "text-b", ""),
+    ("TEXT_ITALIC", "text-italic", ""), ("TEXT_H", "text-h", ""), ("LIST_CHECKS", "list-checks", ""),
+    ("BOLT", "lightning", ""), ("BOOK_CLOSED", "book", ""), ("FILE_PDF", "file-pdf", ""),
 ]
 FILL_SHIFT = 0x1000
 BASE = 0xF0000  # code points of the icons: plane 15, private use

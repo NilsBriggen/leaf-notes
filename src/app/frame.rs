@@ -311,8 +311,13 @@ impl eframe::App for NotesApp {
         }
         crate::touch::set(self.st.nav.touch_ui);
         let (w, h) = (ctx.content_rect().width(), ctx.content_rect().height());
-        self.st.nav.compact = self.st.p.compact_chrome && (self.st.nav.touch_ui || h < 520.0);
-        self.st.nav.phone = self.st.nav.compact && (w < PHONE_W || h < PHONE_LAND_H);
+        // A phone (or a phone-sized window on a touch screen) keeps the one-row compact chrome; every bigger screen gets
+        // the capsule layout: two bars over the notebooks, the page list and the paper.
+        let phone_size = w < PHONE_W || h < PHONE_LAND_H;
+        self.st.nav.compact = self.st.p.compact_chrome && (self.st.nav.touch_ui || h < 520.0) && phone_size;
+        self.st.nav.phone = self.st.nav.compact;
+        // a phone-sized window with the compact layout turned off keeps the full desktop one
+        self.st.nav.v2 = !phone_size;
         // Compact chrome starts with the toolbar folded away (a handle brings it back); leaving it restores the desktop choice.
         if self.st.nav.compact != self.st.nav.was_compact {
             self.st.nav.was_compact = self.st.nav.compact;
@@ -336,6 +341,11 @@ impl eframe::App for NotesApp {
         if self.st.p.writing_mode {
             // no bars; only the messages that need you float over the page
             self.toasts(ui);
+        } else if self.st.nav.v2 {
+            chrome::backdrop(ui);
+            self.capsules(ui);
+            // no status bar: messages and running jobs float as a pill over the bottom of the page
+            self.toasts(ui);
         } else {
             chrome::backdrop(ui);
             self.title_bar(ui);
@@ -345,10 +355,20 @@ impl eframe::App for NotesApp {
             }
             self.status_bar(ui);
         }
-        if self.st.p.show_nav && !self.st.p.writing_mode {
-            self.nav(ui);
+        // the capsule layout lays the assistant out first, so the panes see the room it leaves (and fold the
+        // notebooks into the page list's title rather than squeeze the paper)
+        let ai_first = self.st.nav.v2 && self.st.p.show_ai && !self.st.p.writing_mode;
+        if ai_first {
+            self.ai_pane(ui);
         }
-        if self.st.p.show_ai && !self.st.p.writing_mode {
+        if self.st.p.show_nav && !self.st.p.writing_mode {
+            if self.st.nav.v2 {
+                self.panes(ui);
+            } else {
+                self.nav(ui);
+            }
+        }
+        if self.st.p.show_ai && !self.st.p.writing_mode && !ai_first {
             self.ai_pane(ui);
         }
         self.clamp();
@@ -400,8 +420,24 @@ impl eframe::App for NotesApp {
         // On phones / narrow drawers, when a full-width drawer (Nav or AI) is open, skip CentralPanel so no sliver renders.
         let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W && (self.st.p.show_nav || self.st.p.show_ai);
         let page_area = ui.available_rect_before_wrap();
-        let handle_gap = if phone_covered { 0.0 } else { self.ribbon_handle_gap() };
-        let central = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+        let handle_gap = if phone_covered || (self.st.nav.v2 && !self.st.p.writing_mode) { 0.0 } else { self.ribbon_handle_gap() };
+        let v2 = self.st.nav.v2 && !self.st.p.writing_mode;
+        // the capsule layout: the paper keeps the gutters of the panes and stops 22 dp above the bottom edge
+        let v2_bottom = if self.st.p.toolbar_bottom { 0.0 } else { chrome::capsules::BOTTOM_CLEAR };
+        let central_frame = if v2 {
+            let g = chrome::capsules::GUTTER as i8;
+            egui::Frame::NONE.inner_margin(egui::Margin { left: g, right: g, top: 0, bottom: v2_bottom as i8 })
+        } else {
+            egui::Frame::NONE
+        };
+        // what floats over the paper stays on the paper
+        let paper_area = if v2 {
+            let g = chrome::capsules::GUTTER;
+            egui::Rect::from_min_max(page_area.min + Vec2::new(g, 0.0), page_area.max - Vec2::new(g, v2_bottom))
+        } else {
+            page_area
+        };
+        let central = egui::CentralPanel::default().frame(central_frame).show(ui, |ui| {
             if phone_covered {
                 return;
             }
@@ -424,7 +460,8 @@ impl eframe::App for NotesApp {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
         });
-        if !phone_covered && !self.st.canvas.typing_kb && self.st.canvas.capture.is_none() && self.st.modals.is_empty() {
+        // the capsule layout carries the pen tools in its bar: no floating toolbar over the paper
+        if !phone_covered && !v2 && !self.st.canvas.typing_kb && self.st.canvas.capture.is_none() && self.st.modals.is_empty() {
             self.st.canvas.dock.paper_now = self.page().paper;
             chrome::ink_dock::show(&ctx, &mut self.st, central.response.rect);
         }
@@ -434,17 +471,17 @@ impl eframe::App for NotesApp {
         if std::mem::take(&mut self.st.canvas.dock.delete) {
             self.delete_selected_ink();
         }
-        if phone_covered {
+        if phone_covered || v2 {
             self.st.nav.ribbon_sheet = false;
         } else {
             self.ribbon_float(&ctx, page_area);
             self.ribbon_handle(&ctx, page_area);
         }
-        // touch layout and writing mode: the lecture audio is a small pill over the page (the desktop layout has its bar under the title)
-        let pills = (self.st.nav.compact || self.st.p.writing_mode) && !phone_covered;
+        // touch, capsule layout and writing mode: the lecture audio is a small pill over the page (the old desktop layout has its bar under the title)
+        let pills = (self.st.nav.compact || self.st.nav.v2 || self.st.p.writing_mode) && !phone_covered;
         if pills {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
-            if let Some(id) = canvas::audio_pill(&ctx, page_area, page, &mut self.st) {
+            if let Some(id) = canvas::audio_pill(&ctx, paper_area, page, &mut self.st) {
                 if let Some((a, b, c)) = self.locate(id) {
                     self.go_to(a, b, c);
                 }
@@ -545,6 +582,7 @@ impl eframe::App for NotesApp {
             Some(canvas::PageAction::Study) => self.start_deck(),
             Some(canvas::PageAction::Pdf(whole)) => self.export_pdf(whole),
             Some(canvas::PageAction::PdfPicture) => self.export_pdf_picture(),
+            Some(canvas::PageAction::Writing) => self.set_writing_mode(true),
             Some(canvas::PageAction::ToggleFav) => {
                 let id = self.page().id;
                 if fav {

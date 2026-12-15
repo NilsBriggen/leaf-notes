@@ -89,7 +89,7 @@ impl ShotOpts {
 pub fn screenshot(path: &Path, frames: usize, opts: &ShotOpts) -> Result<(), String> {
     use eframe::App;
     let (size, ppp) = (opts.size, opts.ppp);
-    crate::BUNDLED_FONTS_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::BUNDLED_FONTS_ONLY.store(std::env::var_os("LEAFNOTES_SYSTEM_FONTS").is_none(), std::sync::atomic::Ordering::Relaxed);
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut app = crate::NotesApp::new(&cc, Some(path.to_path_buf()));
@@ -303,7 +303,7 @@ mod clickthrough {
         fn sized(size: egui::Vec2, ppp: Option<f32>, touch: bool) -> Harness {
             crate::i18n::set("en");
             // layout numbers must not depend on which fonts the machine has
-            crate::BUNDLED_FONTS_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+            crate::BUNDLED_FONTS_ONLY.store(std::env::var_os("LEAFNOTES_SYSTEM_FONTS").is_none(), std::sync::atomic::Ordering::Relaxed);
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let app = crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()), Some(std::env::temp_dir().join("ln-click.png")));
@@ -441,14 +441,16 @@ mod clickthrough {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len();
-        h.click(&format!("{}  Page", crate::icons::PLUS));
+        h.click("New page (Ctrl+N)");
         assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.len(), before + 1);
-        h.click("Insert");
-        h.click("Checklist");
+        // a new page starts in Type mode: the Checkbox pill of the tool bar puts a checklist on it
+        h.click("Checkbox");
         let page = &h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg];
         assert!(page.blocks.iter().any(|b| matches!(b.kind, crate::model::Kind::Checklist { .. })));
         h.click("Ideas");
         assert_eq!(h.app.store.notebooks[h.app.nb].sections[h.app.sec].name, "Ideas");
+        // help is a button in the Settings sheet
+        h.click("Settings");
         h.click(crate::icons::QUESTION);
         assert!(h.app.st.modals.has_help());
     }
@@ -458,7 +460,10 @@ mod clickthrough {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let before = h.app.store.notebooks.len();
+        h.click("Settings");
         h.click(crate::icons::QUESTION);
+        h.run(vec![]);
+        h.run(vec![]);
         h.click("Show the welcome tour");
         h.run(vec![]);
         for _ in 0..10 {
@@ -469,6 +474,11 @@ mod clickthrough {
         assert!(!h.nodes.values().any(|(l, _)| l == "Start with an empty notebook"), "only offered on the first start");
         h.click("Done");
         assert!(!h.app.st.modals.has_tour() && h.app.store.notebooks.len() == before);
+    }
+
+    /// A phone on its side (860 x 412, a mouse): the compact layout with its floating pen toolbar.
+    fn small() -> Harness {
+        Harness::sized(egui::vec2(860.0, 412.0), None, false)
     }
 
     /// A page with nothing on it, the mouse allowed to draw, the pen in hand.
@@ -499,10 +509,13 @@ mod clickthrough {
         }
     }
 
-    /// Where the page is on the screen: the page position under the screen point (500, 300), and the zoom.
+    /// A point on the paper of a 1280 x 800 window, clear of the notebooks and the page list.
+    const PAGE_AT: egui::Pos2 = egui::pos2(760.0, 300.0);
+
+    /// Where the page is on the screen: the page position under the screen point [`PAGE_AT`], and the zoom.
     /// Found by writing one short line and reading where it began.
     fn page_map(h: &mut Harness) -> (egui::Pos2, f32) {
-        let at = egui::pos2(500.0, 300.0);
+        let at = PAGE_AT;
         write_a_line(h, at);
         finish_the_line(h, at + egui::vec2(126.0, 0.0));
         let p = h.app.page().strokes[0].points[0];
@@ -512,7 +525,7 @@ mod clickthrough {
     }
 
     fn at_page(map: (egui::Pos2, f32), p: egui::Pos2) -> egui::Pos2 {
-        egui::pos2(500.0 + (p.x - map.0.x) * map.1, 300.0 + (p.y - map.0.y) * map.1)
+        egui::pos2(PAGE_AT.x + (p.x - map.0.x) * map.1, PAGE_AT.y + (p.y - map.0.y) * map.1)
     }
 
     fn press(h: &mut Harness, at: egui::Pos2) {
@@ -616,7 +629,7 @@ mod clickthrough {
                     device_id: egui::TouchDeviceId(1),
                     id: egui::TouchId(10 + id),
                     phase,
-                    pos: egui::pos2(600.0 + id as f32 * 70.0, 420.0),
+                    pos: egui::pos2(800.0 + id as f32 * 70.0, 420.0),
                     force: None,
                 })
                 .collect(),
@@ -628,8 +641,8 @@ mod clickthrough {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         blank_page_with_pen(&mut h);
-        write_a_line(&mut h, egui::pos2(500.0, 300.0));
-        finish_the_line(&mut h, egui::pos2(626.0, 300.0));
+        write_a_line(&mut h, PAGE_AT);
+        finish_the_line(&mut h, PAGE_AT + egui::vec2(126.0, 0.0));
         assert_eq!(h.app.page().strokes.len(), 1);
         // two fingers touch down together and lift together
         fingers(&mut h, 2, egui::TouchPhase::Start);
@@ -649,7 +662,7 @@ mod clickthrough {
                     device_id: egui::TouchDeviceId(1),
                     id: egui::TouchId(10 + id),
                     phase: egui::TouchPhase::Move,
-                    pos: egui::pos2(600.0 + id as f32 * 70.0, 520.0),
+                    pos: egui::pos2(800.0 + id as f32 * 70.0, 520.0),
                     force: None,
                 })
                 .collect(),
@@ -661,7 +674,7 @@ mod clickthrough {
     #[test]
     fn the_background_picker_puts_a_paper_on_the_page_and_undo_takes_it_off() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::new();
+        let mut h = small();
         blank_page_with_pen(&mut h);
         h.app.page().paper = crate::Paper::Plain;
         h.click("Page background");
@@ -690,7 +703,7 @@ mod clickthrough {
     #[test]
     fn a_press_elsewhere_closes_the_picker_and_the_options_sheet_replaces_it() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::new();
+        let mut h = small();
         blank_page_with_pen(&mut h);
         h.click("Page background");
         settle(&mut h);
@@ -703,8 +716,8 @@ mod clickthrough {
         settle(&mut h);
         assert!(h.app.st.canvas.dock.paper_open && !h.app.st.canvas.dock.flyout);
         // a press on the page puts it away
-        press(&mut h, egui::pos2(420.0, 200.0));
-        release(&mut h, egui::pos2(420.0, 200.0));
+        press(&mut h, egui::pos2(120.0, 150.0));
+        release(&mut h, egui::pos2(120.0, 150.0));
         assert!(!h.app.st.canvas.dock.paper_open);
     }
 
@@ -714,7 +727,7 @@ mod clickthrough {
         let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.0), false);
         blank_page_with_pen(&mut h);
         h.app.st.p.ink_autohide = false;
-        let from = egui::pos2(500.0, 450.0);
+        let from = egui::pos2(760.0, 450.0);
         write_a_line(&mut h, from);
         let live = h.app.st.canvas.current.clone().expect("the pen is writing");
         let last = *live.points.last().unwrap();
@@ -730,7 +743,7 @@ mod clickthrough {
         h.run(vec![]);
         h.shot(&off);
         let (a, b) = (image::open(&on).unwrap().to_rgba8(), image::open(&off).unwrap().to_rgba8());
-        let ahead_px = a.enumerate_pixels().filter(|(x, y, p)| *x > 632 && b.get_pixel(*x, *y) != *p).count();
+        let ahead_px = a.enumerate_pixels().filter(|(x, y, p)| *x > 892 && b.get_pixel(*x, *y) != *p).count();
         assert!(ahead_px > 10, "ink was drawn beyond where the pen has been: {ahead_px}");
         // the saved stroke is exactly the points the pen gave
         let drawn = h.app.st.canvas.current.clone().unwrap().points;
@@ -767,11 +780,11 @@ mod clickthrough {
     #[test]
     fn the_pen_toolbar_slides_away_while_writing_and_an_edge_tap_brings_it_back() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::new();
+        let mut h = small();
         blank_page_with_pen(&mut h);
         let pill = h.app.st.canvas.dock.rect.expect("the pill is out with the pen in hand");
         assert!(h.app.st.canvas.dock.open);
-        let from = egui::pos2(500.0, 300.0);
+        let from = egui::pos2(150.0, 200.0);
         assert!(!pill.contains(from), "the line starts away from the toolbar");
         write_a_line(&mut h, from);
         assert!(h.app.st.canvas.current.is_some(), "the pen is writing");
@@ -790,19 +803,19 @@ mod clickthrough {
     #[test]
     fn with_auto_hide_off_the_toolbar_stays_out_while_writing() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::new();
+        let mut h = small();
         blank_page_with_pen(&mut h);
         h.app.st.p.ink_autohide = false;
-        write_a_line(&mut h, egui::pos2(500.0, 300.0));
+        write_a_line(&mut h, egui::pos2(150.0, 200.0));
         assert!(h.app.st.canvas.current.is_some());
-        finish_the_line(&mut h, egui::pos2(626.0, 300.0));
+        finish_the_line(&mut h, egui::pos2(276.0, 200.0));
         assert!(h.app.st.canvas.dock.open && h.app.st.canvas.dock.rect.is_some());
     }
 
     #[test]
     fn the_edge_handle_in_type_mode_starts_drawing() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::new();
+        let mut h = small();
         for _ in 0..10 {
             h.run(vec![]);
         }
@@ -826,7 +839,7 @@ mod clickthrough {
     #[test]
     fn a_quick_pen_is_picked_from_the_toolbar() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::new();
+        let mut h = small();
         blank_page_with_pen(&mut h);
         h.app.st.p.pen = 0;
         let second = h.app.st.p.pens[1];
@@ -837,6 +850,46 @@ mod clickthrough {
         assert_eq!(h.app.st.canvas.tool, crate::Tool::Eraser);
         h.click("Select ink");
         assert_eq!(h.app.st.canvas.tool, crate::Tool::Lasso);
+    }
+
+    /// The capsule bar: tools, three colours and three widths right in the bar, and a second tap for the rest.
+    #[test]
+    fn the_tool_bar_picks_tools_colours_and_widths_in_place() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        blank_page_with_pen(&mut h);
+        h.click("Teal");
+        assert_eq!(h.app.st.pen().color, [15, 118, 110, 255], "the teal dot inks the pen in hand");
+        h.click("Thick");
+        assert_eq!(h.app.st.pen().width, 4.5);
+        h.click("Fine");
+        assert_eq!(h.app.st.pen().width, 1.5);
+        h.click("Highlighter (H). Tap again for more colours and the size");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Highlighter);
+        h.click("Green");
+        assert_eq!(h.app.st.p.hl_color, [134, 239, 172, 120]);
+        h.click("Eraser (E). Tap again for its size and what it erases");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Eraser);
+        h.click("Whole stroke");
+        assert!(!h.app.st.p.erase_partial);
+        h.click("Select ink (L): draw a loop around it, then drag, recolour or copy it");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Lasso);
+        // the pen again, then a second tap: its settings open under it, with My pens
+        h.click("Pen (P). Tap again for every colour, the pen kind and pressure");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen);
+        assert!(!h.app.st.canvas.dock.flyout);
+        h.click("Pen (P). Tap again for every colour, the pen kind and pressure");
+        settle(&mut h);
+        assert!(h.app.st.canvas.dock.flyout, "the second tap opens the pen's settings");
+        // a press on the page puts them away
+        press(&mut h, egui::pos2(900.0, 600.0));
+        release(&mut h, egui::pos2(900.0, 600.0));
+        assert!(!h.app.st.canvas.dock.flyout);
+        // Type and back: the pen in hand comes back
+        h.click("Type");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Type);
+        h.click("Pen");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen);
     }
 
     #[test]
@@ -1016,8 +1069,7 @@ mod clickthrough {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         let blocks = |h: &Harness, nb: usize, sec: usize, pg: usize| h.app.store.notebooks[nb].sections[sec].pages[pg].blocks.len();
-        h.click("Insert");
-        h.click("Checklist");
+        insert_checklist(&mut h);
         let (nb, sec, pg) = (h.app.nb, h.app.sec, h.app.pg);
         let with_list = blocks(&h, nb, sec, pg);
         h.app.st.canvas.editing = None;
@@ -1025,7 +1077,7 @@ mod clickthrough {
         key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
         assert_eq!(blocks(&h, nb, sec, pg), with_list);
         // Esc pops stacked modals one layer at a time: Settings -> Trash -> Esc -> Settings -> Esc -> page
-        h.click(crate::icons::SETTINGS);
+        h.click("Settings");
         assert!(h.app.st.modals.has_settings());
         h.app.st.modals.push(ActiveModal::Trash);
         h.run(vec![]);
@@ -1040,8 +1092,7 @@ mod clickthrough {
     fn undo_after_a_nudge_keeps_the_typing() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
-        h.click("Insert");
-        h.click("Checklist");
+        insert_checklist(&mut h);
         let id = h.app.st.canvas.editing.expect("the new checklist is being edited");
         let block = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].blocks.iter().find(|b| b.id == id).cloned().unwrap();
         h.run(vec![egui::Event::Text("milk".into())]);
@@ -1065,25 +1116,21 @@ mod clickthrough {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for touch in [false, true] {
             let mut h = Harness::sized(egui::vec2(1280.0, 800.0), None, touch);
-            h.app.st.p.ribbon_open = true; // touch screens start with it folded away
             for _ in 0..3 {
                 h.run(vec![]);
             }
-            // (the harness keeps a node it has seen at the old place while the toolbar was folded: the lowest is the live one)
-            let top = |h: &Harness| {
-                h.nodes
-                    .values()
-                    .filter(|(l, _)| *l == format!("{}  Page", crate::icons::PLUS))
-                    .map(|(_, r)| r.top())
-                    .reduce(f32::max)
-                    .expect("the page list's + Page")
-            };
+            // the panes under the bars start at the same height whatever the bar holds
+            let top =
+                |h: &Harness| h.nodes.values().filter(|(l, _)| l == "New page (Ctrl+N)").map(|(_, r)| r.top()).reduce(f32::max).expect("the page list's +");
             let home = top(&h);
-            for tab in ["Insert", "AI", "Study ·", "View", "Draw"] {
-                h.click(tab);
-                assert_eq!(top(&h), home, "the {tab} tab (touch: {touch})");
-            }
-            for tool in [crate::Tool::Pen, crate::Tool::Eraser, crate::Tool::Highlighter, crate::Tool::Lasso, crate::Tool::Type] {
+            for tool in [
+                crate::Tool::Pen,
+                crate::Tool::Eraser,
+                crate::Tool::Highlighter,
+                crate::Tool::Lasso,
+                crate::Tool::Shape(crate::Shape::Arrow),
+                crate::Tool::Type,
+            ] {
                 h.app.st.canvas.tool = tool;
                 for _ in 0..6 {
                     h.run(vec![]);
@@ -1107,12 +1154,27 @@ mod clickthrough {
 
     /// Adds a checklist block (one undo step) and leaves nothing being edited.
     fn insert_block(h: &mut Harness) {
-        h.click("Insert");
-        h.click("Checklist");
+        insert_checklist(h);
         h.app.st.canvas.editing = None;
         h.ctx.memory_mut(|m| m.stop_text_input());
         h.run(vec![]);
         h.run(vec![]);
+    }
+
+    /// A checklist on the page from the Type bar's Checkbox (with no text note in hand it adds a checklist note), or
+    /// from the Insert button of the phone layout.
+    fn insert_checklist(h: &mut Harness) {
+        if !h.app.st.nav.v2 {
+            h.click("Insert");
+            let item = if h.nodes.values().any(|(l, _)| l == "Checklist") { "Checklist".to_string() } else { "\u{fe186}  Checklist".to_string() };
+            h.click(&item);
+            return;
+        }
+        h.app.st.canvas.tool = crate::Tool::Type;
+        h.app.st.canvas.editing = None;
+        h.app.st.canvas.last_text = None;
+        h.run(vec![]);
+        h.click("Checkbox");
     }
 
     /// Fingers tapping at `pts`: each lands `gap` frames after the previous one, all held `hold` more frames.
@@ -1232,7 +1294,7 @@ mod clickthrough {
             h.run(vec![]);
         }
         let before = page_strokes(h).len();
-        let (x0, y) = (500.0, 420.0);
+        let (x0, y) = (PAGE_AT.x, 420.0);
         h.run(pen_touch(7, x0, y, Start));
         for k in 1..=40 {
             let mut ev = pen_touch(7, x0 + 6.0 * k as f32, y, Move);
@@ -1310,12 +1372,11 @@ mod clickthrough {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();
         h.app.st.p.draw_mouse = true;
-        // Start editing a Checklist block, then switch to Draw tab (must auto-arm Pen and clear focus).
-        h.click("Insert");
-        h.click("Checklist");
+        // Start editing a Checklist block, then switch to Pen mode (must arm the pen and clear focus).
+        insert_checklist(&mut h);
         assert!(h.app.st.canvas.editing.is_some());
-        h.click("Draw");
-        assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen, "clicking Draw from Type arms Pen");
+        h.click("Pen");
+        assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen, "the Pen half of the switch arms the pen");
         let strokes_before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len();
         // Right-clicking in Pen mode must NOT create an ink dot.
         let pt = egui::pos2(680.0, 420.0);
@@ -1410,7 +1471,10 @@ mod clickthrough {
     }
 
     fn tour(h: &mut Harness, step: usize) {
-        h.try_click(crate::icons::QUESTION);
+        // Help is a button in the Settings sheet (the phone has it in its menu too)
+        h.app.st.modals.push(ActiveModal::Help);
+        h.run(vec![]);
+        h.run(vec![]);
         h.try_click("Show the welcome tour");
         h.run(vec![]);
         for _ in 0..step {
@@ -1462,6 +1526,43 @@ mod clickthrough {
     fn scenes() -> Vec<Scene> {
         vec![
             ("home", |_| {}),
+            ("pen", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+            }),
+            ("pen-focus", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.p.show_nav = false;
+            }),
+            ("pen-bottom", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.p.toolbar_bottom = true;
+            }),
+            ("pen-options", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.canvas.dock.flyout = true;
+            }),
+            ("type", |h| {
+                h.app.st.canvas.tool = crate::Tool::Type;
+            }),
+            ("eraser", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Eraser;
+            }),
+            ("lasso", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Lasso;
+            }),
+            ("spotlight", |h| {
+                h.app.open_spotlight();
+                h.app.st.nav.search = "fourier".into();
+            }),
+            ("ai-drawer", |h| {
+                h.app.st.p.show_ai = true;
+            }),
             ("nav", |h| {
                 h.app.st.p.show_nav = true;
             }),
@@ -1768,6 +1869,10 @@ mod clickthrough {
         std::fs::create_dir_all(&dir).unwrap();
         let scenes = scenes();
         let configs = [
+            // the capsule layout on a Galaxy Tab S11 in landscape, at 1:1 (1280 x 800 pixels), light and dark
+            ("v2", 1280.0, 800.0, 1.0, false, true, false, "en"),
+            ("v2d", 1280.0, 800.0, 1.0, true, true, false, "en"),
+            ("v2p", 800.0, 1280.0, 1.0, false, true, false, "en"),
             ("lap", 1280.0, 800.0, 1.5, false, false, false, "en"),
             ("lapd", 1280.0, 800.0, 1.5, true, false, false, "en"),
             ("lapde", 1280.0, 800.0, 1.5, false, false, false, "de"),
@@ -1785,6 +1890,10 @@ mod clickthrough {
                 continue;
             }
             for (name, scene) in &scenes {
+                let pick = std::env::var("LEAFNOTES_SHOTS_SCENES").unwrap_or_default();
+                if !pick.is_empty() && !pick.split(',').any(|s| s == *name) {
+                    continue;
+                }
                 let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), touch);
                 h.app.st.p.lang = lang.into();
                 h.app.st.p.dark = dark;
@@ -1853,6 +1962,8 @@ mod clickthrough {
     /// (name, width dp, height dp, pixels per dp): the Tab S11 is 2560x1600 px at 2.0, the phone 1079x2339 px at 2.625.
     const DEVICES: [(&str, f32, f32, f32); 4] =
         [("tab-land", 1280.0, 800.0, 2.0), ("tab-port", 800.0, 1280.0, 2.0), ("phone-port", 411.0, 891.0, 2.625), ("phone-land", 891.0, 411.0, 2.625)];
+    /// The devices that get the compact (phone) layout with its folding toolbar; a tablet gets the capsule bars.
+    const PHONES: [(&str, f32, f32, f32); 2] = [DEVICES[2], DEVICES[3]];
 
     /// A finger-and-stylus device showing the first page, as it is a few frames after the start.
     fn device(w: f32, h: f32, ppp: f32) -> Harness {
@@ -2087,18 +2198,21 @@ mod clickthrough {
     #[test]
     fn compact_chrome_follows_the_screen_and_the_setting() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // (device, phone layout expected): the Tab S11 is compact in both ways round, but never the phone layout
+        // a phone gets the compact layout; the Tab S11, either way round, gets the capsule bars
         for ((name, w, hgt, ppp), phone) in DEVICES.into_iter().zip([false, false, true, true]) {
             let mut h = device(w, hgt, ppp);
-            assert!(h.app.st.nav.compact, "{name}: compact on a touch screen by default");
+            assert_eq!(h.app.st.nav.compact, phone, "{name}: compact on a phone-sized touch screen by default");
             assert_eq!(h.app.st.nav.phone, phone, "{name}: phone layout");
+            assert_eq!(h.app.st.nav.v2, !phone, "{name}: the capsule layout");
             h.app.st.p.compact_chrome = false;
             h.run(vec![]);
             assert!(!h.app.st.nav.compact && !h.app.st.nav.phone, "{name}: the setting turns it off");
-            assert!(h.app.st.canvas.sheet.height() / hgt < 0.70 || name == "tab-port", "{name}: and the full layout is back");
+            if phone {
+                assert!(h.app.st.canvas.sheet.height() / hgt < 0.70, "{name}: and the full layout is back");
+            }
         }
         let desktop = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
-        assert!(!desktop.app.st.nav.compact, "a mouse-and-keyboard window keeps the desktop layout");
+        assert!(!desktop.app.st.nav.compact && desktop.app.st.nav.v2, "a mouse-and-keyboard window gets the capsule layout too");
     }
 
     #[test]
@@ -2180,7 +2294,7 @@ mod clickthrough {
     #[test]
     fn the_folded_toolbar_handle_keeps_clear_of_the_title_and_every_other_control() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for (name, w, hgt, ppp) in DEVICES {
+        for (name, w, hgt, ppp) in PHONES {
             let mut h = device(w, hgt, ppp);
             let handle = control(&h, "Show the toolbar").unwrap_or_else(|| panic!("{name}: no handle")).2;
             // what the finger could mean instead: named buttons and tabs, and the title field (the widest text field
@@ -2218,7 +2332,7 @@ mod clickthrough {
     #[test]
     fn the_toolbar_starts_folded_on_touch_screens_and_a_handle_brings_it_back() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for (name, w, hgt, ppp) in DEVICES {
+        for (name, w, hgt, ppp) in PHONES {
             let mut h = device(w, hgt, ppp);
             assert!(!h.app.st.p.ribbon_open, "{name}: folded by default");
             let folded = h.app.st.canvas.sheet;
@@ -2256,7 +2370,7 @@ mod clickthrough {
     #[test]
     fn compact_chrome_never_saves_its_folded_toolbar_as_the_desktop_choice() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = device(800.0, 1280.0, 2.0);
+        let mut h = device(411.0, 891.0, 2.625);
         assert!(!h.app.st.p.ribbon_open && h.app.st.nav.desktop_ribbon);
         h.app.st.p.compact_chrome = false;
         h.run(vec![]);
@@ -2306,7 +2420,7 @@ mod clickthrough {
         let blocks = page_blocks(&h);
         let insert = control(&h, "Insert").unwrap().2;
         press_at(&mut h, insert.center());
-        for item in ["¶  Text", "\u{fe186}  Checklist", "\u{fe476}  Table", "\u{feab8}  Equation", "\u{fe2ca}  Picture", "\u{fe19a}  Date & time"] {
+        for item in ["\u{fe960}  Text", "\u{fe186}  Checklist", "\u{fe476}  Table", "\u{feab8}  Equation", "\u{fe2ca}  Picture", "\u{fe19a}  Date & time"] {
             assert!(h.nodes.values().any(|(l, _)| l == item), "Insert lacks {item:?}; it has {:?}", h.nodes.values().map(|v| &v.0).collect::<Vec<_>>());
         }
         h.click("\u{fe476}  Table");
@@ -2358,7 +2472,7 @@ mod clickthrough {
     #[test]
     fn the_toolbar_folds_away_after_a_pause_in_the_writing_but_never_in_the_middle_of_a_stroke() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for (name, w, hgt, ppp) in DEVICES {
+        for (name, w, hgt, ppp) in PHONES {
             let mut h = device(w, hgt, ppp);
             h.app.st.p.ribbon_open = true;
             for _ in 0..3 {
@@ -2405,7 +2519,7 @@ mod clickthrough {
     #[test]
     fn the_toolbar_waits_while_a_dialog_a_menu_or_the_keyboard_is_up() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = device(1280.0, 800.0, 2.0);
+        let mut h = device(891.0, 411.0, 2.625);
         let stroke = |h: &mut Harness| {
             h.app.st.p.ribbon_open = true;
             h.app.st.canvas.current = Some(a_stroke());
@@ -2444,13 +2558,12 @@ mod clickthrough {
     #[test]
     fn the_toolbar_folds_away_when_the_typing_pauses() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = device(1280.0, 800.0, 2.0);
+        let mut h = device(411.0, 891.0, 2.625);
         h.app.st.p.ribbon_open = true;
         for _ in 0..3 {
             h.run(vec![]);
         }
-        h.click("Insert");
-        h.click("Checklist");
+        insert_checklist(&mut h);
         assert!(h.app.st.canvas.editing.is_some() && h.app.st.p.ribbon_open, "starting a note keeps the toolbar");
         h.run(vec![egui::Event::Text("milk".into())]);
         h.run(vec![]);
@@ -2467,7 +2580,7 @@ mod clickthrough {
     #[test]
     fn a_real_pen_stroke_does_not_fold_the_toolbar_when_it_lifts_only_after_a_pause() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = device(1280.0, 800.0, 2.0);
+        let mut h = device(411.0, 891.0, 2.625);
         // a stylus: touches that carry a pressure (the harness has no stylus of its own)
         h.app.st.canvas.tool = crate::Tool::Pen;
         h.app.st.p.ribbon_open = true;
@@ -2475,7 +2588,7 @@ mod clickthrough {
             h.run(vec![]);
         }
         let page = h.app.st.canvas.sheet;
-        let tools = control(&h, "Select ink").expect("the Home tab's tools").2;
+        let tools = control(&h, "Select ink").expect("the Home tab's tools").2.top();
         let strokes = |h: &Harness| h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].strokes.len();
         let before = strokes(&h);
         let button =
@@ -2494,7 +2607,7 @@ mod clickthrough {
             h.run(vec![pen(at(84.0, 6.0), egui::TouchPhase::End), button(at(84.0, 6.0), false)]);
         };
         write_line(&mut h, 0.0);
-        assert_eq!(control(&h, "Select ink").map(|c| c.2), Some(tools), "and does not slide under the pen");
+        assert_eq!(control(&h, "Select ink").map(|c| c.2.top()), Some(tools), "and does not slide down under the pen (a phone strip may scroll sideways)");
         for _ in 0..3 {
             h.run(vec![]);
         }
@@ -2564,7 +2677,7 @@ mod clickthrough {
     #[test]
     fn folding_or_unfolding_the_toolbar_never_moves_the_page() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for (name, w, hgt, ppp) in DEVICES {
+        for (name, w, hgt, ppp) in PHONES {
             // at the top of the page (where it used to slide most) and scrolled down
             for scroll in [0.0, 300.0] {
                 let mut h = device(w, hgt, ppp);
@@ -2631,7 +2744,7 @@ mod clickthrough {
     #[test]
     fn the_ink_stays_under_the_pen_when_the_toolbar_folds_after_the_first_line() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        for (name, w, hgt, ppp) in DEVICES {
+        for (name, w, hgt, ppp) in PHONES {
             let mut h = device(w, hgt, ppp);
             h.app.st.canvas.tool = crate::Tool::Pen;
             h.app.st.p.ribbon_open = true;
@@ -2879,9 +2992,10 @@ mod clickthrough {
     }
 
     #[test]
+    /// The full desktop layout (a narrow window with a mouse) keeps the bar under the title; the capsule layout has the pill.
     fn the_desktop_layout_keeps_its_audio_bar() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        let mut h = Harness::sized(egui::vec2(560.0, 800.0), Some(1.5), false);
         for _ in 0..20 {
             h.run(vec![]);
         }
@@ -3531,8 +3645,8 @@ mod clickthrough {
         let (page, nav) = (h.app.st.canvas.sheet, h.app.st.p.show_nav);
         assert!(nav, "the notebook pane is open on a wide window");
         let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
-        h.click("View");
-        h.click("Focus");
+        h.click("Page actions");
+        h.click(&crate::icons::ti(crate::icons::FOCUS, "Writing mode"));
         for _ in 0..4 {
             h.run(vec![]);
         }
@@ -3568,11 +3682,13 @@ mod clickthrough {
     #[test]
     fn the_tablet_title_bar_has_a_writing_mode_button() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // a tablet: in the page's menu, the capsule bar has no room to spare
         for (name, w, hgt, ppp) in [DEVICES[0], DEVICES[1]] {
             let mut h = device(w, hgt, ppp);
-            let b = h.controls.values().find(|c| c.1 == "\u{fe1d0}").unwrap_or_else(|| panic!("{name}: no ⛶ button")).2;
+            let b = control(&h, "Page actions").unwrap_or_else(|| panic!("{name}: no page menu")).2;
             assert!(b.width() >= 44.0 && b.height() >= 44.0, "{name}: a finger target: {b:?}");
-            h.click("\u{fe1d0}");
+            h.click("Page actions");
+            h.click(&crate::icons::ti(crate::icons::FOCUS, "Writing mode"));
             assert!(h.app.st.p.writing_mode, "{name}: it starts writing mode");
         }
         // the phone has it in the more menu
@@ -3650,7 +3766,7 @@ mod clickthrough {
     #[test]
     fn desktop_writing_mode_keeps_the_lecture_audio_as_a_pill() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Harness::sized(egui::vec2(1280.0, 800.0), Some(1.5), false);
+        let mut h = Harness::sized(egui::vec2(560.0, 800.0), Some(1.5), false);
         for _ in 0..20 {
             h.run(vec![]);
         }

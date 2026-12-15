@@ -1,6 +1,6 @@
 [package]
 name = "leafnotes-core"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Headless core of Leaf Notes: notes model, on-disk storage, sync and the vault. No UI dependencies."
 authors = ["Nils Briggen"]

@@ -232,10 +232,10 @@ impl NotesApp {
     }
 
     /// What the Insert button offers: the same things as the Insert tab, as a list a finger can hit.
-    fn insert_menu(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn insert_menu(&mut self, ui: &mut egui::Ui) {
         use crate::model::Kind;
         let item = |ui: &mut egui::Ui, icon: &str, label: &str| ui.button(format!("{icon}  {}", tr(label))).clicked();
-        if item(ui, "¶", "Text") {
+        if item(ui, icons::PARAGRAPH, "Text") {
             self.insert(Kind::Text { text: String::new(), heading: 0 });
             ui.close();
         }
@@ -247,7 +247,7 @@ impl NotesApp {
             self.insert(Kind::Table { rows: vec![vec![String::new(); 3]; 3] });
             ui.close();
         }
-        if item(ui, "{ }", "Code") {
+        if item(ui, icons::BRACES, "Code") {
             self.insert(Kind::Code { lang: "text".into(), code: String::new() });
             ui.close();
         }
@@ -285,9 +285,39 @@ impl NotesApp {
             self.insert(Kind::Text { text: super::format_date(now_secs(), true), heading: 0 });
             ui.close();
         }
-        if item(ui, "+", "Blank page") {
+        if item(ui, icons::PLUS, "Blank page") {
             self.new_page(None);
             ui.close();
+        }
+        if self.st.nav.v2 {
+            // the capsule layout has no Insert or Home tab: new pages of every kind come from here too
+            ui.menu_button(ti(icons::SQUARES_FOUR, "Page on a background"), |ui| {
+                for (p, icon, name) in PAPERS {
+                    if ui.button(format!("{icon}  {}", tr(name))).clicked() {
+                        self.new_page(Some(p));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                for (i, (name, ..)) in crate::TEMPLATES.iter().enumerate() {
+                    if ui.button(ti(icons::TABLE, name)).clicked() {
+                        self.new_page_template(i);
+                        ui.close();
+                    }
+                }
+            });
+            if item(ui, icons::GRADUATION, "New lecture") {
+                self.start_lecture(false);
+                ui.close();
+            }
+            if item(ui, icons::RECORD, "Record lecture") {
+                self.start_lecture(true);
+                ui.close();
+            }
+            if item(ui, icons::CARDS, "Flashcard deck") {
+                self.new_deck("New deck", vec![]);
+                ui.close();
+            }
         }
     }
 
