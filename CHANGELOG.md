@@ -2,6 +2,16 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## Unreleased (0.9.0 "Lecture Flow")
+
+### Sync & local recovery
+
+- **Pages merge paragraph by paragraph.** Every device keeps an append-only history log of each page it writes (`LeafNotes/logs/{page}.{device}.json` in the shared folder, on the WebDAV server or in Drive; no server of our own). Each change is an op `{deviceId, hlc, opType, payload}` stamped with a hybrid logical clock, and what a page shows is a pure function of the set of ops: two devices that wrote in the same page offline both keep their words, in any order of syncing, however often a log is read. A paragraph or stroke changed on both is kept twice on the page instead of as an "(other device)" page; a delete only wins over what it saw. Each device only ever writes its own log, so devices never wait for each other's logs.
+- Logs are compacted into a snapshot once every device that keeps a log of the page has acknowledged it, and compacting never changes the page (property-tested). Notes synced before 0.9 migrate on the first round without a change or a conflict; a page an older version writes is folded in.
+- **Sync Doctor.** Check and Verify & repair now also check every history log `library.json` names, that this device's log in the shared copy holds all its changes, and that each page's logs show exactly the page the shared copy holds (log divergence), and repair what they can from this device's copies. The panel lists devices that haven't synced for two months and paragraphs still kept twice.
+- **Point-in-time restore.** A page as it was at any moment its history covers, or a page from the shared copy's trash, comes back as a new page "… (restored)"; nothing is overwritten (core API, see docs/recovery.md §6–7).
+- Pages gone for good, or moved into a locked section, take their history along, here and in the shared copy.
+
 ## 0.8.0 — 2026-12-15
 
 A new layout for tablets and computers, after Goodnotes 6 with Apple's glass: two bars over a soft green ground, the notebooks, the page list and the page side by side under them. Phones keep their one-row layout.

@@ -331,6 +331,41 @@ impl NotesApp {
                                 .color(weak),
                         );
                     }
+                    // Sync Doctor: the history logs
+                    if r.logs_unnamed {
+                        ui.label(
+                            RichText::new(tr("An older Leaf Notes wrote the shared copy last: the next sync from this version names the history logs again."))
+                                .size(12.0)
+                                .color(weak),
+                        );
+                    }
+                    if r.logs_in_flux > 0 {
+                        ui.label(
+                            RichText::new(tf!("{n} page(s) have history another device is writing right now; checked next time.", n = r.logs_in_flux))
+                                .size(12.0)
+                                .color(weak),
+                        );
+                    }
+                    if r.kept_both > 0 {
+                        ui.label(
+                            RichText::new(tf!("{n} paragraph(s) or stroke(s) changed on two devices at once are kept twice; the next sync settles them.", n = r.kept_both))
+                                .size(12.0)
+                                .color(weak),
+                        );
+                    }
+                    let now_ms = (now_f() * 1000.0) as u64;
+                    let stale = r.stale_devices(now_ms);
+                    if !stale.is_empty() {
+                        ui.label(
+                            RichText::new(tf!(
+                                "{n} device(s) haven't synced for two months ({list}); until they do, old history isn't compacted.",
+                                n = stale.len(),
+                                list = stale.join(", ")
+                            ))
+                            .size(12.0)
+                            .color(weak),
+                        );
+                    }
                     if r.findings.iter().any(|f| f.problem == sync::Problem::LibraryDamaged && f.fix == sync::Fix::NotTried) {
                         ui.label(
                             RichText::new(tr(

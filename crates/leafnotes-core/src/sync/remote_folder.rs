@@ -1,6 +1,6 @@
 //! Shared folder remote (Dropbox, OneDrive, Syncthing…): plain files under `LeafNotes/`.
 use super::lease::{Lease, LeaseConfig, LeaseError};
-use super::remote::{hash, Area, Got, Listing, Put, Remote, TRASH_DIR};
+use super::remote::{hash, Area, Got, Listing, Put, Remote, LOGS_DIR, TRASH_DIR};
 use super::retry::{io_kind, io_retry, Backoff, ErrKind, SResult, SyncError};
 use super::settings::SyncSettings;
 use super::LIBRARY_FILE;
@@ -273,6 +273,28 @@ impl Remote for FolderRemote {
 
     fn list(&self, area: Area) -> SResult<Option<Listing>> {
         self.list_dir(&self.dir.join(area.dir()), false).map(Some)
+    }
+
+    fn keeps_logs(&self) -> bool {
+        true
+    }
+
+    fn get_log(&self, name: &str) -> SResult<Option<Vec<u8>>> {
+        self.read(&self.dir.join(LOGS_DIR).join(name))
+    }
+
+    fn put_log(&self, name: &str, bytes: &[u8]) -> SResult<()> {
+        // (write_atomic makes `logs/` the first time)
+        self.write(&self.dir.join(LOGS_DIR).join(name), bytes)
+    }
+
+    fn list_logs(&self) -> SResult<Option<Listing>> {
+        self.list_dir(&self.dir.join(LOGS_DIR), true).map(Some)
+    }
+
+    fn delete_log(&self, name: &str) -> SResult<()> {
+        let _ = std::fs::remove_file(self.dir.join(LOGS_DIR).join(name));
+        Ok(())
     }
 }
 

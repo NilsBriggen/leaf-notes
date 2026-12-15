@@ -44,6 +44,9 @@ impl Area {
 /// and `files/`: `trash/pages/{id}.json`, `trash/files/{name}`.
 pub(super) const TRASH_DIR: &str = "trash";
 
+/// The folder of the per-page op logs, next to `pages/` and `files/`.
+pub(super) const LOGS_DIR: &str = "logs";
+
 /// What is in one of the folders: names, and their sizes when the provider says.
 pub(super) type Listing = Vec<(String, Option<u64>)>;
 
@@ -143,6 +146,36 @@ pub(super) trait Remote {
 
     fn get_legacy_notes(&self, known: Option<&str>) -> SResult<Got> {
         self.get_named_root(LEGACY_NOTES, known)
+    }
+
+    /// This place keeps the per-page op logs (`logs/{page}.{device}.json`, see logsync.rs). One
+    /// that doesn't syncs pages with the three-way merge alone, as before 0.9.
+    fn keeps_logs(&self) -> bool {
+        false
+    }
+
+    /// One device's log of one page (`name`: `{page}.{device}.json`); None if it isn't there.
+    fn get_log(&self, name: &str) -> SResult<Option<Vec<u8>>> {
+        let _ = name;
+        Ok(None)
+    }
+
+    /// Write this device's log of one page (replaces it; only this device ever writes it).
+    fn put_log(&self, name: &str, bytes: &[u8]) -> SResult<()> {
+        let _ = (name, bytes);
+        Err(SyncError::new(ErrKind::Setup, crate::tr("This place can't keep the notes' history.")))
+    }
+
+    /// What is in `logs/` (None: can't list), for a `library.json` written by an older version
+    /// that doesn't name the logs.
+    fn list_logs(&self) -> SResult<Option<Listing>> {
+        Ok(None)
+    }
+
+    /// Remove a log (a page gone for good, or now in a locked section: its history goes with it).
+    fn delete_log(&self, name: &str) -> SResult<()> {
+        let _ = name;
+        Ok(())
     }
 
     fn delete_file(&self, name: &str) -> SResult<()> {

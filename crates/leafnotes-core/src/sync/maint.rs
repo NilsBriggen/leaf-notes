@@ -39,6 +39,9 @@
 //! touching `library.json` (so a device that has the newer version keeps it); attachments from the
 //! files folder. A damaged `library.json` is only replaced when asked for explicitly: it is rebuilt
 //! from this device's notes (see docs/recovery.md).
+use super::logsync::{device_file_bytes, load_log, log_name, parse_device_file, parse_log_name, LogMap};
+use super::merge::canon;
+use super::oplog::{covers, materialize, page_of, record, Clock, Hlc, NoteLog};
 use super::remote::{connect, hash, Area, Got, Put, Remote};
 use super::retry::{ErrKind, SResult, SyncError};
 use super::run::{list_files, parse_manifest_v2, split_store, Base, RemoteManifest};
@@ -499,6 +502,22 @@ pub enum Problem {
     FileMissing(String),
     /// Not the size (or, checked deeply, not the bytes) of this device's copy, or a download that breaks off.
     FileDamaged(String),
+    /// A device's op log of a page that `library.json` names isn't there (Sync Doctor, 0.9.0).
+    LogMissing {
+        page: u64,
+        device: String,
+    },
+    /// A device's op log of a page can't be read.
+    LogDamaged {
+        page: u64,
+        device: String,
+    },
+    /// This device's op log of a page in the shared copy lacks changes this device made (it was
+    /// rolled back or lost).
+    LogBehind(u64),
+    /// The op logs of a page don't show the page the shared copy holds (an older version wrote it,
+    /// or a log went missing): devices would merge it from different starting points.
+    LogDiverged(u64),
 }
 
 /// What repair did about a problem.
@@ -537,6 +556,26 @@ pub struct VerifyReport {
     pub rebuilt: bool,
     /// Blobs that were missing from their place but sat in the trash: moved back.
     pub restored: usize,
+    /// Op log files checked (one per device and page).
+    pub logs: usize,
+    /// Every device with an op log in the shared copy, and when it last wrote one (ms).
+    pub log_devices: Vec<(String, u64)>,
+    /// Items two devices changed at once, kept twice in the shared copy and not settled yet.
+    pub kept_both: usize,
+    /// Pages whose logs another device is writing right now (not compared; sync sorts it out).
+    pub logs_in_flux: usize,
+    /// `library.json` was written by an older version that doesn't name the op logs.
+    pub logs_unnamed: bool,
+}
+
+/// A device that hasn't written an op log for this long holds compaction back (Sync Doctor).
+pub const STALE_DEVICE_MS: u64 = 60 * 86_400_000;
+
+impl VerifyReport {
+    /// Devices whose newest op log is older than [`STALE_DEVICE_MS`] at `now_ms`.
+    pub fn stale_devices(&self, now_ms: u64) -> Vec<&str> {
+        self.log_devices.iter().filter(|(_, at)| now_ms.saturating_sub(*at) > STALE_DEVICE_MS).map(|(d, _)| d.as_str()).collect()
+    }
 }
 
 impl VerifyReport {
@@ -758,7 +797,182 @@ pub(super) fn verify_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, loca
     if let Some(l) = &listing {
         report.unused += l.keys().filter(|n| safe_name(n) && !n.ends_with(".part") && !n.ends_with(".tmp") && !keep_files.contains(*n)).count();
     }
+    // the op logs (Sync Doctor, 0.9.0)
+    if remote.keeps_logs() {
+        check_logs(remote, home, &bytes, &tag, &manifest, check, &mut report)?;
+    }
     Ok(report)
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Sync Doctor: every op log `library.json` names is there and reads; this device's own logs in the
+/// shared copy hold every change this device made; and each page's logs show exactly the page the
+/// shared copy holds (log divergence). Repair puts back missing or damaged logs from this device's
+/// copy of them, sends this device's log again where the shared copy lost part of it, and records a
+/// diverged page as it is in the shared copy, from this device, so every device merges from the same
+/// start again. Then `library.json` names the new files (only if no device wrote it meanwhile).
+fn check_logs(remote: &dyn Remote, home: &Path, lib: &[u8], tag: &str, manifest: &RemoteManifest, check: Check, report: &mut VerifyReport) -> SResult<()> {
+    let me = super::device_id(home);
+    let now = now_ms();
+    let named: LogMap = match &manifest.logs {
+        Some(m) => m.clone(),
+        None => {
+            report.logs_unnamed = true;
+            let mut m = LogMap::new();
+            for (name, _) in remote.list_logs()?.unwrap_or_default() {
+                if let Some((page, dev)) = parse_log_name(&name) {
+                    m.entry(page).or_default().insert(dev, String::new());
+                }
+            }
+            m
+        }
+    };
+    let mut updated = named.clone();
+    let mut to_name: Vec<usize> = vec![];
+    let mut devices: BTreeMap<String, u64> = BTreeMap::new();
+    let mut clock = Clock::new(Hlc(now, 0));
+    for (&page, devs) in &named {
+        let local = load_log(home, page);
+        clock.observe(local.max_hlc());
+        let mut shared = NoteLog::default();
+        let mut mine: Option<NoteLog> = None;
+        let mut stable = !report.logs_unnamed;
+        for (dev, h) in devs {
+            report.logs += 1;
+            let name = log_name(page, dev);
+            let got = remote.get_log(&name)?;
+            if got.as_deref().is_some_and(|b| hash(b) != *h) {
+                stable = false;
+            }
+            let problem = match got.as_deref().map(|b| parse_device_file(b).filter(|f| f.note == page)) {
+                None => Problem::LogMissing { page, device: dev.clone() },
+                Some(None) => Problem::LogDamaged { page, device: dev.clone() },
+                Some(Some(f)) => {
+                    let e = devices.entry(dev.clone()).or_default();
+                    *e = (*e).max(f.written_ms);
+                    clock.observe(f.log.max_hlc());
+                    shared.ingest(&f.log);
+                    if *dev == me {
+                        mine = Some(f.log);
+                    }
+                    continue;
+                }
+            };
+            stable = false;
+            // put it back from this device's copy of that device's changes
+            let file = local.file_for(dev);
+            let fix = if !check.repair {
+                Fix::NotTried
+            } else if file.ops.is_empty() && file.snaps.is_empty() {
+                Fix::NotHere
+            } else {
+                let b = device_file_bytes(page, dev, &file);
+                match remote.put_log(&name, &b) {
+                    Ok(()) => {
+                        shared.ingest(&file);
+                        updated.entry(page).or_default().insert(dev.clone(), hash(&b));
+                        to_name.push(report.findings.len());
+                        Fix::Repaired
+                    }
+                    Err(e) => Fix::Failed(e.msg),
+                }
+            };
+            report.findings.push(Finding { problem, fix });
+        }
+        // this device's changes that its log in the shared copy lacks
+        let there = mine.clone().unwrap_or_default();
+        let lost = local.ops.keys().filter(|id| id.1 == me).any(|id| !there.ops.contains_key(id) && !there.snaps.values().any(|s| covers(&s.frontier, id)));
+        let missing_here = report
+            .findings
+            .iter()
+            .any(|f| matches!(&f.problem, Problem::LogMissing { page: p, device } | Problem::LogDamaged { page: p, device } if *p == page && *device == me));
+        if lost && !missing_here {
+            let mut both = there.clone();
+            both.merge(&local);
+            both.acks.insert(me.clone(), both.seen());
+            let file = both.file_for(&me);
+            let fix = if !check.repair {
+                Fix::NotTried
+            } else {
+                let b = device_file_bytes(page, &me, &file);
+                match remote.put_log(&log_name(page, &me), &b) {
+                    Ok(()) => {
+                        shared.ingest(&file);
+                        updated.entry(page).or_default().insert(me.clone(), hash(&b));
+                        to_name.push(report.findings.len());
+                        Fix::Repaired
+                    }
+                    Err(e) => Fix::Failed(e.msg),
+                }
+            };
+            report.findings.push(Finding { problem: Problem::LogBehind(page), fix });
+        }
+        // log divergence: what the logs show against the page in the shared copy
+        let Some(want) = manifest.page_hashes.get(&page) else { continue };
+        let Some(pb) = remote.get_page(page)? else { continue };
+        let Ok(sp) = serde_json::from_slice::<Page>(&pb) else { continue };
+        if !stable || hash(&pb) != *want {
+            report.logs_in_flux += 1;
+            continue;
+        }
+        let st = shared.state(None);
+        let shown = materialize(&st, page);
+        report.kept_both += shown.siblings;
+        if page_of(&st, page).map(|p| canon(&p)) == Some(canon(&sp)) {
+            continue;
+        }
+        let fix = if !check.repair {
+            Fix::NotTried
+        } else {
+            // record the shared page against every log there is, from this device
+            let mut all = shared.clone();
+            all.merge(&local);
+            for op in record(&all, page, Some(&sp), &me, &mut clock, now) {
+                all.insert(op);
+            }
+            all.acks.insert(me.clone(), all.seen());
+            let file = all.file_for(&me);
+            let b = device_file_bytes(page, &me, &file);
+            match remote.put_log(&log_name(page, &me), &b) {
+                Ok(()) => {
+                    updated.entry(page).or_default().insert(me.clone(), hash(&b));
+                    to_name.push(report.findings.len());
+                    Fix::Repaired
+                }
+                Err(e) => Fix::Failed(e.msg),
+            }
+        };
+        report.findings.push(Finding { problem: Problem::LogDiverged(page), fix });
+    }
+    report.log_devices = devices.into_iter().collect();
+    report.log_devices.sort_by_key(|d| std::cmp::Reverse(d.1));
+    if to_name.is_empty() {
+        return Ok(());
+    }
+    // name the files put back in library.json (only if it is still the version checked)
+    let named_ok = (|| -> SResult<bool> {
+        let mut m = parse_manifest_v2(lib)?;
+        m.logs = Some(updated);
+        let bytes = serde_json::to_vec(&m).map_err(|e| SyncError::from(e.to_string()))?;
+        Ok(matches!(remote.put_library(&bytes, Some(tag))?, Put::Done(_)))
+    })();
+    if !matches!(named_ok, Ok(true)) {
+        let why = match named_ok {
+            Err(e) => e.msg,
+            _ => tr("Another device synced meanwhile; nothing was replaced. Check again.").to_string(),
+        };
+        for i in to_name {
+            report.findings[i].fix = Fix::Failed(why.clone());
+        }
+    }
+    crate::diag::event(
+        "doctor-logs",
+        &format!("logs={} problems={} in_flux={} kept_both={}", report.logs, report.findings.len(), report.logs_in_flux, report.kept_both),
+    );
+    Ok(())
 }
 
 /// Replace a damaged `library.json` (still at version `tag`) by one built from this device's
@@ -786,6 +1000,8 @@ fn rebuild(remote: &dyn Remote, home: &Path, local: &Store, tag: &str) -> SResul
         page_hashes: pages.iter().map(|(id, (h, _))| (*id, h.clone())).collect(),
         files,
         legacy_locked: storage::has_unmanifested_locked_section(local),
+        // (the logs are found by listing `logs/` until the next round names them again)
+        logs: None,
     };
     let bytes = serde_json::to_vec(&manifest).map_err(|e| SyncError::from(e.to_string()))?;
     match remote.put_library(&bytes, Some(tag))? {
@@ -806,6 +1022,14 @@ pub fn verify_summary(r: &VerifyReport) -> String {
         return tr("The shared copy was rebuilt from this device's notes.").to_string();
     }
     if r.healthy() {
+        if r.logs > 0 {
+            return tf!(
+                "All {pages} page(s), {files} file(s) and {logs} history log(s) in the shared copy are there, read fine and agree.",
+                pages = r.pages,
+                files = r.files,
+                logs = r.logs
+            );
+        }
         return tf!("All {pages} page(s) and {files} file(s) in the shared copy are there and read fine.", pages = r.pages, files = r.files);
     }
     tf!("{n} problem(s) found, {fixed} put right, {open} still open.", n = r.findings.len(), fixed = r.fixed(), open = r.open())
@@ -819,6 +1043,10 @@ pub fn finding_text(f: &Finding) -> String {
         Problem::PageDamaged(id) => tf!("page {id} can't be read", id = id),
         Problem::FileMissing(n) => tf!("{name} is missing", name = n),
         Problem::FileDamaged(n) => tf!("{name} is damaged", name = n),
+        Problem::LogMissing { page, device } => tf!("the history of page {id} from device {device} is missing", id = page, device = device),
+        Problem::LogDamaged { page, device } => tf!("the history of page {id} from device {device} can't be read", id = page, device = device),
+        Problem::LogBehind(id) => tf!("the shared copy lost changes this device made to page {id}", id = id),
+        Problem::LogDiverged(id) => tf!("the history of page {id} doesn't match the page", id = id),
     };
     let fix = match &f.fix {
         Fix::NotTried => String::new(),
