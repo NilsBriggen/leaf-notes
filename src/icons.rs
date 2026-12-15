@@ -98,6 +98,7 @@ mod tests {
             .chain(crate::canvas::paper::indirect_texts())
             .chain(crate::canvas::ruler::indirect_texts())
             .chain(crate::chrome::capsules::indirect_texts())
+            .chain(crate::page_history::indirect_texts())
             .filter(|t| !leafnotes_core::i18n::has_key(t))
             .collect();
         missing.extend(crate::model::PenKind::ALL.iter().map(|k| k.name()).filter(|t| !leafnotes_core::i18n::has_key(t)));

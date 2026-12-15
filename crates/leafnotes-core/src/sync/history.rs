@@ -39,7 +39,8 @@ pub struct History {
     pub deleted: bool,
 }
 
-fn history_of(log: &NoteLog, page: u64) -> History {
+/// The history `log` holds of `page` (the log comes from [`local_log`] or [`shared_log`]).
+pub fn history_in(log: &NoteLog, page: u64) -> History {
     let mut by_ms: BTreeMap<u64, (Vec<String>, usize)> = BTreeMap::new();
     for id in log.ops.keys().filter(|id| id.0 .0 >= log.history_from_ms) {
         let e = by_ms.entry(id.0 .0).or_default();
@@ -59,10 +60,11 @@ fn history_of(log: &NoteLog, page: u64) -> History {
 
 /// The history this device holds of `page`.
 pub fn history(home: &Path, page: u64) -> History {
-    history_of(&load_log(home, page), page)
+    history_in(&load_log(home, page), page)
 }
 
-fn at(log: &NoteLog, page: u64, at_ms: u64) -> Result<Page, String> {
+/// `page` as it was at `at_ms`, from `log` (no disk, no network: a preview can call it for every point).
+pub fn page_in(log: &NoteLog, page: u64, at_ms: u64) -> Result<Page, String> {
     if at_ms < log.history_from_ms {
         return Err(tr("The history of this page doesn't go back that far any more.").to_string());
     }
@@ -71,7 +73,7 @@ fn at(log: &NoteLog, page: u64, at_ms: u64) -> Result<Page, String> {
 
 /// `page` as it was at `at_ms`, from this device's history.
 pub fn page_at(home: &Path, page: u64, at_ms: u64) -> Result<Page, String> {
-    at(&load_log(home, page), page, at_ms)
+    page_in(&load_log(home, page), page, at_ms)
 }
 
 /// This device's log of `page` with every device's file in the shared copy read in (in memory).
@@ -88,17 +90,29 @@ pub(super) fn shared_log_on(remote: &dyn Remote, home: &Path, page: u64) -> SRes
     Ok(log)
 }
 
+/// This device's log of `page`, for [`history_in`] and [`page_in`] (reads one small file).
+pub fn local_log(home: &Path, page: u64) -> NoteLog {
+    load_log(home, page)
+}
+
+/// This device's log of `page` with every device's file in the shared copy read in (network: run it
+/// off the window's thread). Fetched once, then [`history_in`] and [`page_in`] work on it offline.
+pub fn shared_log(s: &SyncSettings, home: &Path, page: u64) -> Result<NoteLog, SyncError> {
+    let remote = connect(s, home, &super::device_id(home), false)?;
+    shared_log_on(remote.as_ref(), home, page)
+}
+
 /// The history of `page` across every device that synced it.
 pub fn shared_history(s: &SyncSettings, home: &Path, page: u64) -> Result<History, SyncError> {
     let remote = connect(s, home, &super::device_id(home), false)?;
-    Ok(history_of(&shared_log_on(remote.as_ref(), home, page)?, page))
+    Ok(history_in(&shared_log_on(remote.as_ref(), home, page)?, page))
 }
 
 /// `page` as it was at `at_ms`, from every device's history.
 pub fn shared_page_at(s: &SyncSettings, home: &Path, page: u64, at_ms: u64) -> Result<Page, SyncError> {
     let remote = connect(s, home, &super::device_id(home), false)?;
     let log = shared_log_on(remote.as_ref(), home, page)?;
-    at(&log, page, at_ms).map_err(|e| SyncError::new(ErrKind::Other, e))
+    page_in(&log, page, at_ms).map_err(|e| SyncError::new(ErrKind::Other, e))
 }
 
 /// The pages in the shared copy's trash (moved there by the clean-up, deleted for good by a later one).

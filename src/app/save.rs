@@ -53,7 +53,12 @@ impl NotesApp {
     }
 
     pub(crate) fn start_sync(&mut self, first: Option<sync::First>) {
-        if self.st.sync_st.rx.is_some() || self.st.sync_st.maint_rx.is_some() || !self.st.persist || !self.st.sync_st.settings.on() {
+        if self.st.sync_st.rx.is_some()
+            || self.st.sync_st.maint_rx.is_some()
+            || self.st.sync_st.shared_trash.busy()
+            || !self.st.persist
+            || !self.st.sync_st.settings.on()
+        {
             return;
         }
         let sent = self.sealed().unwrap_or_else(|| self.store.clone());

@@ -52,7 +52,10 @@ mod lease;
 pub(crate) use lease::device_id;
 
 pub use health::{load as health, summary as health_summary, Health};
-pub use history::{from_shared_trash, history, insert_restored, page_at, restore_at, shared_history, shared_page_at, shared_trash, History, RestorePoint};
+pub use history::{
+    from_shared_trash, history, history_in, insert_restored, local_log, page_at, page_in, restore_at, shared_history, shared_log, shared_page_at, shared_trash,
+    History, RestorePoint,
+};
 pub use maint::{clean_up, finding_text, verify, verify_summary, Check, Finding, Fix, GcReport, Problem, VerifyReport, GC_GRACE_SECS, STALE_DEVICE_MS};
 pub use merge::dedupe;
 pub use merge::merge;

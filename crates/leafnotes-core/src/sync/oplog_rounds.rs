@@ -423,6 +423,38 @@ fn point_in_time_restore_brings_a_page_back_as_it_was_without_touching_anything_
     }
 }
 
+/// The history window fetches a log once and previews every point from it: that must be what the
+/// one-shot calls give, for this device's log and for the shared one with another device's edits.
+#[test]
+fn a_log_fetched_once_gives_the_same_history_and_pages_as_the_one_shot_calls() {
+    let shared = tmp("shared");
+    let (s, homes, [mut a, mut b, _]) = three(&shared);
+    let p = first_page(&a);
+    add_text(page(&mut a, p), "from A");
+    a = sync(&s, &homes[0], &a, None);
+    b = sync(&s, &homes[1], &b, None);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    add_text(page(&mut b, p), "from B");
+    sync(&s, &homes[1], &b, None);
+    let local = super::history::local_log(&homes[0], p);
+    assert_eq!(super::history::history_in(&local, p), history(&homes[0], p));
+    let remote = super::history::shared_log(&s, &homes[0], p).unwrap();
+    let all = super::history::history_in(&remote, p);
+    assert_eq!(all, super::history::shared_history(&s, &homes[0], p).unwrap());
+    assert!(all.points.len() > history(&homes[0], p).points.len(), "B's edit is only in the shared log");
+    let last = all.points.last().unwrap().at_ms;
+    let one = |p: Result<Page, String>| canon(&p.unwrap());
+    assert!(super::history::page_in(&remote, p, last).unwrap().plain_text().contains("from B"));
+    assert_eq!(one(super::history::page_in(&remote, p, last)), one(super::history::shared_page_at(&s, &homes[0], p, last).map_err(|e| e.msg)));
+    for pt in history(&homes[0], p).points {
+        assert_eq!(one(super::history::page_in(&local, p, pt.at_ms)), one(page_at(&homes[0], p, pt.at_ms)));
+    }
+    let _ = a;
+    for d in [shared, homes[0].clone(), homes[1].clone(), homes[2].clone()] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
 #[test]
 fn a_page_gone_for_good_takes_its_history_along_here_and_in_the_shared_copy() {
     let shared = tmp("shared");

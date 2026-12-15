@@ -42,6 +42,7 @@ mod migration_tests;
 mod fixture_gen;
 #[cfg(test)]
 mod fixture_hook;
+mod page_history;
 /// The Android palm guard is plain logic; the desktop test build runs its unit tests from here.
 #[cfg(test)]
 #[allow(dead_code)]

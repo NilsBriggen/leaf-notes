@@ -57,11 +57,7 @@ pub(crate) enum ActiveModal {
     SyncAsk {
         pages: usize,
     },
-    History {
-        page: u64,
-        versions: Vec<(u64, Page)>,
-        sel: usize,
-    },
+    History(Box<crate::page_history::PageHistory>),
     Compare {
         orig: u64,
         copy: u64,
@@ -106,7 +102,7 @@ impl ActiveModal {
         match self {
             Self::Settings { .. } => 0,
             Self::SyncAsk { .. } => 1,
-            Self::History { .. } => 2,
+            Self::History(_) => 2,
             Self::Compare { .. } => 3,
             Self::LockPrompt(_) => 4,
             Self::Tour { .. } => 5,
@@ -217,6 +213,11 @@ impl ModalStack {
 
     pub(crate) fn has_switcher(&self) -> bool {
         self.stack.iter().any(|m| matches!(m, ActiveModal::Switcher { .. }))
+    }
+
+    /// Is the page history on top?
+    pub(crate) fn has_history(&self) -> bool {
+        matches!(self.stack.last(), Some(ActiveModal::History(_)))
     }
 
     #[allow(dead_code)]
@@ -618,6 +619,8 @@ pub(crate) struct SyncState {
     /// Verify & repair or the clean-up, running (sync waits for it), and the last one's result.
     pub maint_rx: Option<Receiver<MaintDone>>,
     pub maint: Option<MaintDone>,
+    /// Sync health › Pages in the shared copy's trash.
+    pub shared_trash: crate::sync_health::SharedTrash,
 }
 
 /// Upkeep of the shared copy asked for in Sync health.
@@ -660,6 +663,7 @@ impl SyncState {
             health_rx: None,
             maint_rx: None,
             maint: None,
+            shared_trash: Default::default(),
         }
     }
 }
