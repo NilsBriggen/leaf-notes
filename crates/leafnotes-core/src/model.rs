@@ -268,6 +268,10 @@ pub struct DeckCard {
     pub img: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<Clip>,
+    /// What the card was made from, for a card of a study pack (see `study_pack::PackCard::key`): a second pack
+    /// of the same page recognises its cards by it, even when two of them read the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
 }
 
 /// A stretch of a recording: its file and the seconds from its start.
@@ -280,7 +284,7 @@ pub struct Clip {
 
 impl DeckCard {
     pub fn new(front: &str, back: &str) -> Self {
-        DeckCard { id: new_id(), front: front.into(), back: back.into(), img: None, clip: None }
+        DeckCard { id: new_id(), front: front.into(), back: back.into(), img: None, clip: None, src: None }
     }
 }
 

@@ -124,19 +124,32 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     out
 }
 
-/// Anki's note checksum: the first 8 hex digits of the SHA-1 of the first field without its HTML.
-fn csum(field: &str) -> i64 {
-    let mut plain = String::new();
-    let mut tag = false;
-    for c in field.chars() {
-        match c {
-            '<' => tag = true,
-            '>' if tag => tag = false,
-            c if !tag => plain.push(c),
-            _ => {}
+/// A field as Anki compares it (its `strip_html_preserving_media_filenames`): a picture becomes ` name `, other
+/// markup goes, and the entities [`html`] writes are read back. Two cards that differ only by their ink picture
+/// therefore differ here too.
+fn plain(field: &str) -> String {
+    let mut out = String::new();
+    let mut rest = field;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        let tag = &rest[at..];
+        let end = tag.find('>').map_or(tag.len(), |e| e + 1);
+        if tag.get(..4).is_some_and(|t| t.eq_ignore_ascii_case("<img")) {
+            if let Some(src) = tag[..end].split("src=\"").nth(1).and_then(|s| s.split('"').next()) {
+                out.push(' ');
+                out.push_str(src);
+                out.push(' ');
+            }
         }
+        rest = &tag[end..];
     }
-    let d = sha1(plain.as_bytes());
+    out.push_str(rest);
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&nbsp;", " ").replace("&amp;", "&")
+}
+
+/// Anki's note checksum: the first 8 hex digits of the SHA-1 of the first field as Anki compares it ([`plain`]).
+fn csum(field: &str) -> i64 {
+    let d = sha1(plain(field).as_bytes());
     u32::from_be_bytes([d[0], d[1], d[2], d[3]]) as i64
 }
 
@@ -217,7 +230,7 @@ fn collection(db: &rusqlite::Connection, deck: &str, cards: &[AnkiCard], now: u6
         let guid = format!("ln{:016x}", fnv(&c.key));
         db.execute(
             "INSERT INTO notes VALUES (?1, ?2, ?3, ?4, -1, ' leafnotes ', ?5, ?6, ?7, 0, '')",
-            rusqlite::params![id, guid, MODEL_ID, now_s, flds, c.front, csum(&c.front)],
+            rusqlite::params![id, guid, MODEL_ID, now_s, flds, plain(&c.front), csum(&c.front)],
         )
         .map_err(e)?;
         // reviewed in Leaf Notes: a review card due on the same day; otherwise a new card in this order
@@ -376,6 +389,46 @@ mod tests {
         assert_eq!(html("costs $5"), "costs $5", "a lone dollar stays a dollar");
         assert_eq!(csum("<b>abc</b>"), csum("abc"));
         assert_eq!(csum("abc"), 0xa9993e36);
+        // as Anki's strip_html_preserving_media_filenames: a picture counts by its file name
+        assert_eq!(plain("Explain<br><img src=\"a.png\">"), "Explain a.png ");
+        assert_ne!(csum("Explain<br><img src=\"a.png\">"), csum("Explain<br><img src=\"b.png\">"));
+        assert_eq!(plain("a &lt; b &amp; &quot;c&quot;"), "a < b & \"c\"");
+        assert_eq!(plain("<ü>x"), "x", "no panic on a non-ASCII tag");
+    }
+
+    #[test]
+    fn cards_that_read_the_same_stay_two_notes_and_keep_their_guids() {
+        let dir = std::env::temp_dir().join(format!("leafnotes-anki-twins-{}", crate::model::new_id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let card = |key: &str| AnkiCard {
+            key: key.into(),
+            front: format!("Explain what you wrote here.<br>{}", img_tag(&format!("leafnotes-{key}-ink.png"))),
+            back: "Your flagged note.".into(),
+            state: None,
+        };
+        let cards = vec![card("qaaaaaaaaaaaaaaaa"), card("qbbbbbbbbbbbbbbbb")];
+        let notes = |now: u64| -> Vec<(String, i64)> {
+            let path = dir.join(format!("p{now}.apkg"));
+            write_apkg(&path, "Leaf Notes::x", &cards, &[], now).expect("written");
+            let entries = unzip_stored(&std::fs::read(&path).expect("read")).expect("zip");
+            let db_file = dir.join(format!("c{now}.anki2"));
+            std::fs::write(&db_file, &entries[0].1).expect("db");
+            let db = rusqlite::Connection::open(&db_file).expect("sqlite");
+            let v = db
+                .prepare("SELECT guid, csum FROM notes ORDER BY id")
+                .expect("q")
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .expect("rows")
+                .flatten()
+                .collect();
+            v
+        };
+        let first = notes(1_800_000_000);
+        assert_eq!(first.len(), 2);
+        assert_ne!(first[0].0, first[1].0, "a GUID each");
+        assert_ne!(first[0].1, first[1].1, "and not duplicates to Anki: the pictures differ");
+        assert_eq!(notes(1_800_086_400), first, "a later export names the same notes");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

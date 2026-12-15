@@ -5288,6 +5288,69 @@ mod clickthrough {
     }
 
     #[test]
+    fn two_starred_notes_without_a_recording_stay_two_cards_in_anki_and_in_the_deck() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        {
+            let page = h.app.page();
+            page.recordings.clear();
+            let make = |id: u64, y: f32| crate::model::Stroke {
+                id,
+                points: vec![[100.0, y, 0.8], [180.0, y + 6.0, 0.8]],
+                color: [30, 30, 30, 255],
+                width: 3.0,
+                highlighter: false,
+                pen: crate::model::PenKind::Fountain,
+                t: 0.0,
+            };
+            page.strokes = vec![make(9_001, 2_000.0), make(9_002, 2_600.0)];
+            for (id, y) in [(9_011, 2_020.0), (9_012, 2_620.0)] {
+                // (an empty note would be tidied away; the words go on the back, the question stays generic)
+                let mut f = crate::model::block(40.0, y, 200.0, crate::Kind::Text { text: "Key idea".into(), heading: 0 });
+                f.id = id;
+                f.tag = crate::Tag::Important;
+                f.t = 0.0;
+                page.blocks.push(f);
+            }
+        }
+        settle(&mut h);
+        h.app.open_study_pack();
+        settle(&mut h);
+        let Some(ActiveModal::StudyPack(d)) = h.app.st.modals.top() else {
+            panic!("the study pack is open");
+        };
+        let draft = crate::chrome::study_pack::PackDraft { page: d.page, title: d.title.clone(), cards: d.cards.clone(), keep: d.keep.clone() };
+        let twins: Vec<usize> = (0..draft.cards.len()).filter(|i| [Some(9_011), Some(9_012)].contains(&draft.cards[*i].flag)).collect();
+        assert_eq!(twins.len(), 2, "{:?}", draft.cards);
+        assert_eq!(draft.cards[twins[0]].front, draft.cards[twins[1]].front, "both ask the same generic question");
+        // Anki: a key (so a GUID) and media of their own, the same on the next export
+        let (a, media) = h.app.pack_to_anki(&draft);
+        let key = |i: usize| a[i].key.clone();
+        assert_ne!(key(twins[0]), key(twins[1]), "a GUID each");
+        assert!(a[twins[0]].front.contains(&key(twins[0])) && a[twins[1]].front.contains(&key(twins[1])), "each shows its own ink picture");
+        let names: std::collections::HashSet<&str> = media.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names.len(), media.len(), "no two media files share a name");
+        let (again, _) = h.app.pack_to_anki(&draft);
+        assert_eq!(a.iter().map(|c| &c.key).collect::<Vec<_>>(), again.iter().map(|c| &c.key).collect::<Vec<_>>(), "a re-export names the same notes");
+        // the deck: both kept, and a second pack of the page adds nothing twice
+        let added = h.app.pack_to_deck(&draft);
+        assert!(added >= 2, "both flag cards are kept ({added})");
+        assert_eq!(h.app.pack_to_deck(&draft), 0, "the same cards are recognised, not added again");
+        let name = crate::deck_name(&draft.title);
+        let sec = &h.app.store.notebooks[h.app.nb].sections[h.app.sec];
+        let deck = sec.pages.iter().find(|p| p.kind == crate::PageKind::Deck && p.title == name).expect("the deck");
+        let srcs: Vec<String> = twins.iter().map(|i| draft.cards[*i].key(draft.page)).collect();
+        assert!(srcs.iter().all(|s| deck.cards.iter().filter(|c| c.src.as_ref() == Some(s)).count() == 1), "each flag card once");
+        // progress made in the deck travels into the export
+        let id = deck.cards.iter().find(|c| c.src.as_ref() == Some(&srcs[0])).map(|c| c.id).expect("card");
+        let reviewed = crate::model::CardState { bx: 2, due: 1_900_000_000, ef: 2.6, ivl: 6, reps: 2 };
+        h.app.store.study.insert(format!("card{id}"), reviewed);
+        let (studied, _) = h.app.pack_to_anki(&draft);
+        assert_eq!(studied[twins[0]].state, Some(reviewed));
+        assert_eq!(studied[twins[1]].state, None);
+    }
+
+    #[test]
     fn the_backlinks_panel_lists_the_linking_line_and_opens_it_beside() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Harness::new();

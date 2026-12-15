@@ -37,6 +37,24 @@ pub struct PackCard {
     pub at: Option<f32>,
 }
 
+/// The progress key of the card made from star flag `flag` on page `page`: the same on every export and every
+/// device, and its own even when another flag's card reads the same ("Explain what you wrote here."). It has the
+/// shape of [`crate::model::card_key`], so the study progress keeps it.
+pub fn flag_key(page: u64, flag: u64) -> String {
+    // a card's question is trimmed text, so it never starts with a control character
+    crate::model::card_key(&format!("\u{1f}flag {page} {flag}"))
+}
+
+impl PackCard {
+    /// Its stable key: by the flag it came from, or by its question for a card found in the notes.
+    pub fn key(&self, page: u64) -> String {
+        match self.flag {
+            Some(f) => flag_key(page, f),
+            None => crate::model::card_key(&self.front),
+        }
+    }
+}
+
 /// The page's star flags (notes tagged Important), in the order they were written.
 pub fn flags(page: &Page) -> Vec<&Block> {
     let mut v: Vec<&Block> = page.blocks.iter().filter(|b| b.tag == Tag::Important).collect();
@@ -263,6 +281,28 @@ mod tests {
         assert_eq!(pack[0].front, "What was explained at 01:05?");
         assert_eq!(pack[0].back, "Listen to the lecture at 01:05.");
         assert!(pack[0].clip.is_some());
+    }
+
+    #[test]
+    fn two_starred_notes_without_a_recording_keep_cards_of_their_own() {
+        let _turn = english();
+        let mut p = Page::new("x");
+        p.strokes = vec![stroke(1, 100.0, 0.0), stroke(2, 900.0, 0.0)];
+        for (id, y) in [(11, 140.0), (12, 940.0)] {
+            let mut f = block(0.0, y, 100.0, Kind::Text { text: String::new(), heading: 0 });
+            f.id = id;
+            f.tag = Tag::Important;
+            p.blocks.push(f);
+        }
+        let pack = study_pack(&p);
+        let ink: Vec<&PackCard> = pack.iter().filter(|c| !c.ink.is_empty()).collect();
+        assert_eq!(ink.len(), 2, "{pack:?}");
+        assert_eq!(ink[0].front, ink[1].front, "the same generic question …");
+        let keys: Vec<String> = ink.iter().map(|c| c.key(p.id)).collect();
+        assert_ne!(keys[0], keys[1], "… but a key each");
+        assert_eq!(keys, study_pack(&p).iter().filter(|c| !c.ink.is_empty()).map(|c| c.key(p.id)).collect::<Vec<_>>(), "stable");
+        assert!(keys.iter().all(|k| k.len() == 17 && k.starts_with('q')), "shaped like a card key, so progress keeps it: {keys:?}");
+        assert_ne!(flag_key(1, 2), flag_key(12, 0), "page and flag cannot run together");
     }
 
     #[test]

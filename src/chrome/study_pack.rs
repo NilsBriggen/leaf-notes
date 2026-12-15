@@ -85,6 +85,7 @@ impl NotesApp {
         let mut out: Vec<DeckCard> = vec![];
         for (c, _) in d.cards.iter().zip(&d.keep).filter(|(_, k)| **k) {
             let mut dc = DeckCard::new(&c.front, &c.back);
+            dc.src = Some(c.key(d.page));
             if !c.ink.is_empty() {
                 let strokes: Vec<&Stroke> = page.strokes.iter().filter(|s| c.ink.contains(&s.id)).collect();
                 if let Some(png) = study_pack::ink_png(&strokes, INK_PX) {
@@ -107,10 +108,16 @@ impl NotesApp {
         let section = &mut self.store.notebooks[nb].sections[sec];
         if let Some(deck) = section.pages.iter_mut().find(|p| p.kind == PageKind::Deck && p.title == name) {
             let snap = deck.clone();
-            let before = deck.cards.len();
             deck.cards.retain(|c| !c.front.trim().is_empty() || !c.back.trim().is_empty());
+            let before = deck.cards.len();
             for c in out {
-                if !deck.cards.iter().any(|x| x.front.trim() == c.front.trim()) {
+                // a card of this pack is known by what it was made from (two flags' cards can read the same);
+                // a card someone wrote into the deck by hand, by its question
+                let known = deck.cards.iter().any(|x| match &x.src {
+                    Some(s) => Some(s) == c.src.as_ref(),
+                    None => x.front.trim() == c.front.trim() && card_key(&c.front) == *c.src.as_deref().unwrap_or(""),
+                });
+                if !known {
                     deck.cards.push(c);
                 }
             }
@@ -130,17 +137,25 @@ impl NotesApp {
     /// The chosen cards as Anki cards and their media (ink pictures, recording clips).
     pub(crate) fn pack_to_anki(&mut self, d: &PackDraft) -> (Vec<anki::AnkiCard>, Vec<anki::Media>) {
         let page = self.find_page(d.page).map(|p| p.clone());
+        // the deck this pack was kept as: its cards studied here carry their progress into Anki
+        let name = deck_name(&d.title);
+        let kept: Vec<(String, u64)> = self
+            .locate(d.page)
+            .and_then(|(nb, sec, _)| self.store.notebooks[nb].sections[sec].pages.iter().find(|p| p.kind == PageKind::Deck && p.title == name))
+            .map(|deck| deck.cards.iter().filter_map(|c| Some((c.src.clone()?, c.id))).collect())
+            .unwrap_or_default();
         let mut cards = vec![];
         let mut media = vec![];
-        for (i, (c, _)) in d.cards.iter().zip(&d.keep).enumerate().filter(|(_, (_, k))| **k) {
-            let key = card_key(&c.front);
+        for (c, _) in d.cards.iter().zip(&d.keep).filter(|(_, k)| **k) {
+            // stable and one per card: Anki's GUID, and the media names, so a second export updates the same notes
+            let key = c.key(d.page);
             let mut front = anki::html(&c.front);
             let mut back = anki::html(&c.back);
             if let Some(p) = &page {
                 if !c.ink.is_empty() {
                     let strokes: Vec<&Stroke> = p.strokes.iter().filter(|s| c.ink.contains(&s.id)).collect();
                     if let Some(png) = study_pack::ink_png(&strokes, INK_PX) {
-                        let name = format!("leafnotes-{}-ink{i}.png", d.page);
+                        let name = format!("leafnotes-{key}-ink.png");
                         front.push_str("<br>");
                         front.push_str(&anki::img_tag(&name));
                         media.push(anki::Media { name, bytes: png });
@@ -148,12 +163,14 @@ impl NotesApp {
                 }
             }
             if let Some(wav) = c.clip.as_ref().and_then(clip_wav) {
-                let name = format!("leafnotes-{}-clip{i}.wav", d.page);
+                let name = format!("leafnotes-{key}-clip.wav");
                 back.push_str("<br>");
                 back.push_str(&anki::sound_tag(&name));
                 media.push(anki::Media { name, bytes: wav });
             }
-            cards.push(anki::AnkiCard { key: key.clone(), front, back, state: self.store.study.get(&key).copied() });
+            let studied_here = kept.iter().find(|(s, _)| *s == key).and_then(|(_, id)| self.store.study.get(&format!("card{id}")));
+            let state = studied_here.or_else(|| self.store.study.get(&key)).copied();
+            cards.push(anki::AnkiCard { key, front, back, state });
         }
         (cards, media)
     }
