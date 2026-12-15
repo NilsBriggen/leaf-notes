@@ -414,6 +414,7 @@ fn recover_locked(dir: &Path) -> Result<Recovery, WalError> {
     for t in &parsed.txns {
         rep.files += apply(dir, &t.ops)?;
         rep.txns += 1;
+        notify(dir, &t.ops);
     }
     let header_ok = parsed.valid_len >= HEADER_LEN;
     let used = if header_ok { parsed.valid_len } else { 0 };
@@ -465,7 +466,112 @@ pub fn commit(dir: &Path, ops: &[Op]) -> Result<(), WalError> {
         return Err(std::io::Error::other("simulated crash").into());
     }
     apply(dir, ops)?;
-    checkpoint(dir)
+    checkpoint(dir)?;
+    notify(dir, ops);
+    Ok(())
+}
+
+/// Whether `ops` could go into a transaction: every path allowed, every change small enough for a
+/// record. [`commit`] fails the same way; this lets a caller that batches many callers' changes
+/// (see `groupcommit`) refuse one bad submission without spoiling the others.
+pub fn validate(ops: &[Op]) -> Result<(), WalError> {
+    for op in ops {
+        resolve(Path::new(""), op.path())?;
+        if let Op::Put { path, data } = op {
+            if data.len() + path.len() + 3 > MAX_RECORD {
+                return Err(WalError::TooBig(data.len()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A transaction that went through, as the change stream shows it.
+#[derive(Clone, Debug)]
+pub struct Committed {
+    /// The notes folder it was committed in.
+    pub dir: PathBuf,
+    pub ops: std::sync::Arc<Vec<Op>>,
+}
+
+struct Listener {
+    id: u64,
+    dir: PathBuf,
+    tx: std::sync::mpsc::SyncSender<Committed>,
+    lagged: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+static LISTENERS: std::sync::Mutex<Vec<Listener>> = std::sync::Mutex::new(Vec::new());
+
+/// How many committed transactions a [`Stream`] may fall behind before it is told it lost some.
+const STREAM_DEPTH: usize = 256;
+
+/// Tell the streams of this folder about a transaction that is complete (journalled, in its files
+/// and checkpointed, or replayed by recovery). Never blocks: a stream that has fallen too far
+/// behind is marked [`Stream::lagged`] instead, so a slow reader can't slow down saving.
+fn notify(dir: &Path, ops: &[Op]) {
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc::TrySendError;
+    let mut ls = LISTENERS.lock().unwrap_or_else(|e| e.into_inner());
+    if ls.is_empty() {
+        return;
+    }
+    let shared = std::sync::Arc::new(ops.to_vec());
+    ls.retain(|l| {
+        if l.dir != dir {
+            return true;
+        }
+        match l.tx.try_send(Committed { dir: dir.to_path_buf(), ops: shared.clone() }) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                l.lagged.store(true, Ordering::Release);
+                true
+            }
+            Err(TrySendError::Disconnected(_)) => false,
+        }
+    });
+}
+
+/// The stream of transactions committed in one notes folder by this process: what the search index
+/// follows, so it indexes exactly what the saves wrote, without reading the files again.
+/// Dropping the stream unsubscribes it.
+pub struct Stream {
+    rx: std::sync::mpsc::Receiver<Committed>,
+    lagged: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    id: u64,
+}
+
+impl Stream {
+    /// The next transaction, if one is waiting.
+    pub fn try_next(&self) -> Option<Committed> {
+        self.rx.try_recv().ok()
+    }
+
+    /// Wait up to `d` for the next transaction.
+    pub fn next_timeout(&self, d: std::time::Duration) -> Option<Committed> {
+        self.rx.recv_timeout(d).ok()
+    }
+
+    /// True (once) if transactions were missed because this stream wasn't read fast enough: the
+    /// reader must rebuild from the files.
+    pub fn lagged(&self) -> bool {
+        self.lagged.swap(false, std::sync::atomic::Ordering::AcqRel)
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).retain(|l| l.id != self.id);
+    }
+}
+
+/// Follow the transactions committed (or replayed) in `dir` from now on.
+pub fn stream(dir: &Path) -> Stream {
+    let (tx, rx) = std::sync::mpsc::sync_channel(STREAM_DEPTH);
+    let lagged = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let id = crate::model::new_id();
+    LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).push(Listener { id, dir: dir.to_path_buf(), tx, lagged: lagged.clone() });
+    Stream { rx, lagged, id }
 }
 
 /// Test hook: where the next [`commit`] on this thread stops, as if the process were killed.

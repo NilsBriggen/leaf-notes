@@ -54,6 +54,7 @@ mod undo_tests {
         assert_eq!(app.st.undo.len(), 1);
         let snap = app.page().clone();
         app.page().strokes.push(Stroke {
+            audio: None,
             id: 1,
             points: vec![[0.0, 0.0, 1.0]],
             color: [0, 0, 0, 255],

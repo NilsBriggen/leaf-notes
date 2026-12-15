@@ -2,6 +2,26 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## Unreleased — 0.9.0 "Lecture Flow" (engine)
+
+The core engine for the 0.9.0 lecture workflow, all on this device (no relay). The screens for the scroller, the scrubber and the PDF update are the UI team's part of 0.9.0; what is here is what they build on.
+
+### Ink that remembers the lecture
+- While a recording runs, every stroke is stamped with the **audio clock**: which recording and how many milliseconds into it the pen went down, counted from the samples that reached the file (not from the wall clock, which jumps and drifts). Tapping a stroke seeks the player to exactly that sample. Ink from before 0.9.0 still seeks, by its wall-clock time, with the old two seconds of lead-in. Older apps ignore the new `audio` field.
+
+### Continuous scroll engine (`leafnotes_core::scroll`)
+- Pages stacked into one canvas with a gap, found by binary search (thousands of pages cost nothing per frame). A stroke that runs over a seam is cut in the middle of the gap, each piece in its own page's coordinates and meeting at the exact crossing point. A page measured late no longer moves what you are reading. Prefetch follows your scroll speed: visible tiles first, then as far ahead as the next 0.6 s of scrolling, then a thin margin behind; tiles you flicked past are cancelled.
+
+### PDF deck re-import (`leafnotes_core::reimport`)
+- Each PDF page gets a fingerprint (its content, images and size, plus hashed runs of three words). A new version of the deck is matched page by page: same, moved, changed (edited text, added picture) or removed. Notes follow their slide; ink on a removed slide comes back as its own page, never dropped, and every moved or changed slide with ink is listed for a look. A property test checks that no edit to a deck ever loses or duplicates a stroke.
+
+### One search (`leafnotes_core::search`)
+- Typed notes, formulas, checklists, tables, code, links, flashcards, PDF text, transcripts and recognised handwriting in one index that follows the journal: a saved page replaces its own entries, a deleted page drops them, nothing is rescanned. Accents and case don't matter, the last word can be unfinished, titles count double. Every hit has a deep link (`leafnotes://page/…`): the block on the page, the page of the PDF, or the moment in the recording. Locked sections are never indexed.
+
+### Faster, calmer saving
+- **Group commit** (`GroupCommit`, about 8 ms): saves that arrive together are written as one journal transaction and one flush; every caller still returns only when its data is on the disk. A refused change can't spoil anyone else's.
+- **The tile cache gives memory back by distance × age** when the system asks (`SharedTiles::apply_pressure`, with Android's `onTrimMemory` levels), and never touches the tiles in view or the ring around them, nor goes below a floor, so scrolling never stalls.
+
 ## 0.8.0 — 2026-12-15
 
 A new layout for tablets and computers, after Goodnotes 6 with Apple's glass: two bars over a soft green ground, the notebooks, the page list and the page side by side under them. Phones keep their one-row layout.

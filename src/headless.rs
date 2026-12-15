@@ -898,6 +898,7 @@ mod clickthrough {
         let mut h = Harness::new();
         blank_page_with_pen(&mut h);
         let make = |id: u64| crate::model::Stroke {
+            audio: None,
             id,
             points: vec![[100.0 + id as f32 * 50.0, 200.0, 0.8], [140.0 + id as f32 * 50.0, 210.0, 0.8]],
             color: [30, 30, 30, 255],
@@ -958,6 +959,7 @@ mod clickthrough {
             let page = h.app.page();
             page.blocks.clear();
             page.strokes = vec![crate::model::Stroke {
+                audio: None,
                 id: 4242,
                 points: (0..40).map(|i| [200.0 + i as f32 * 8.0, 260.0, 1.0]).collect(),
                 color: stored,
@@ -995,6 +997,7 @@ mod clickthrough {
         blank_page_with_pen(&mut h);
         h.app.st.p.ink_dock = false;
         let make = |id: u64, x: f32| crate::model::Stroke {
+            audio: None,
             id,
             points: (0..12).map(|i| [x + i as f32 * 6.0, 150.0, 0.8]).collect(),
             color: [30, 30, 30, 255],
@@ -1500,6 +1503,7 @@ mod clickthrough {
                 .collect()
         };
         let mk = |id: u64, pts, color, width, highlighter| crate::model::Stroke {
+            audio: None,
             id,
             points: pts,
             color,
@@ -2463,6 +2467,7 @@ mod clickthrough {
 
     fn a_stroke() -> crate::Stroke {
         crate::Stroke {
+            audio: None,
             id: 1,
             points: vec![[10.0, 10.0, 0.8], [40.0, 30.0, 0.8]],
             color: [30, 30, 30, 255],

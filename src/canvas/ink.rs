@@ -190,7 +190,7 @@ pub(crate) fn paint_prediction(painter: &egui::Painter, s: &Stroke, o: Pos2, col
     let from = s.points.len().saturating_sub(3);
     let mut points: Vec<[f32; 3]> = s.points[from..].to_vec();
     points.extend(ahead.iter().map(|p| [p.x, p.y, last[2]]));
-    let tail = Stroke { id: s.id, points, color: s.color, width: s.width, highlighter: false, pen: s.pen, t: s.t };
+    let tail = Stroke { id: s.id, points, color: s.color, width: s.width, highlighter: false, pen: s.pen, t: s.t, audio: s.audio };
     paint_stroke_as(painter, &tail, o, color);
 }
 
@@ -314,6 +314,7 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                         highlighter: hl,
                         pen: pen.kind,
                         t: now_f(),
+                        audio: st.audio.stamp(page.id),
                     });
                 }
                 Tool::Eraser => st.canvas.snapped = false,
@@ -340,6 +341,7 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                         highlighter: false,
                         pen: PenKind::Ballpoint,
                         t: now_f(),
+                        audio: st.audio.stamp(page.id),
                     });
                 }
                 Tool::Type => {}
@@ -586,6 +588,7 @@ mod selection_tests {
         let st = &mut app.st;
         let mut page = Page::new("t");
         page.strokes.push(Stroke {
+            audio: None,
             id: 7,
             points: vec![[100.0, 100.0, 1.0], [200.0, 140.0, 1.0]],
             color: [0, 0, 0, 255],

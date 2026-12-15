@@ -101,15 +101,34 @@ pub type TileCache = LruCache<TileKey, Tile>;
 
 /// A cache several threads can use. Poisoning is ignored: a tile is plain data.
 #[derive(Clone)]
-pub struct SharedTiles(Arc<Mutex<TileCache>>);
+pub struct SharedTiles {
+    cache: Arc<Mutex<TileCache>>,
+    /// The budget the app asked for; under memory pressure the cache's own capacity is lowered
+    /// below it (see `pressure`) and goes back to this afterwards.
+    base: Arc<std::sync::atomic::AtomicUsize>,
+}
 
 impl SharedTiles {
     pub fn new(capacity_bytes: usize) -> Self {
-        Self(Arc::new(Mutex::new(LruCache::new(capacity_bytes))))
+        Self { cache: Arc::new(Mutex::new(LruCache::new(capacity_bytes))), base: Arc::new(std::sync::atomic::AtomicUsize::new(capacity_bytes)) }
     }
 
     fn lock(&self) -> MutexGuard<'_, TileCache> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Run `f` on the cache under its lock (for the pressure policy, which needs the whole cache).
+    pub(crate) fn with_cache<R>(&self, f: impl FnOnce(&mut TileCache) -> R) -> R {
+        f(&mut self.lock())
+    }
+
+    /// The budget the app set, before any memory-pressure reduction.
+    pub fn base_capacity(&self) -> usize {
+        self.base.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_base_capacity(&self, bytes: usize) {
+        self.base.store(bytes, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The tile (cheap clone: the pixels are shared), now the most recently used.
@@ -146,6 +165,7 @@ impl SharedTiles {
     }
 
     pub fn set_capacity(&self, bytes: usize) {
+        self.set_base_capacity(bytes);
         self.lock().set_capacity(bytes);
     }
 
@@ -399,7 +419,7 @@ mod tests {
     }
 
     fn stroke(points: Vec<[f32; 3]>, color: [u8; 4], width: f32, highlighter: bool) -> Stroke {
-        Stroke { id: 1, points, color, width, highlighter, pen: PenKind::Marker, t: 0.0 }
+        Stroke { id: 1, points, color, width, highlighter, pen: PenKind::Marker, t: 0.0, audio: None }
     }
 
     #[test]

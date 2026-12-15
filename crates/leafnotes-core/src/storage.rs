@@ -283,6 +283,26 @@ pub struct Saver {
     /// hash of the library as last written
     library: u64,
     started: bool,
+    /// When set, saves are written through the group committer (see `groupcommit`) instead of one
+    /// journal flush each.
+    group: Option<std::sync::Arc<crate::groupcommit::GroupCommit>>,
+}
+
+impl Saver {
+    /// Write this saver's transactions through `group`, which batches them with other writers'
+    /// saves in the same folder (≈ 8 ms) into one journal flush. The saver still only believes a
+    /// page is on disk once the call returned. Saves to another folder than the group's go the
+    /// ordinary way.
+    pub fn set_group_commit(&mut self, group: std::sync::Arc<crate::groupcommit::GroupCommit>) {
+        self.group = Some(group);
+    }
+
+    fn commit(&self, dir: &Path, ops: Vec<Op>) -> std::io::Result<()> {
+        match &self.group {
+            Some(g) if g.dir() == dir => Ok(g.commit(ops)?),
+            _ => Ok(wal::commit(dir, &ops)?),
+        }
+    }
 }
 
 impl Saver {
@@ -375,7 +395,7 @@ impl Saver {
                 ops.push(Op::delete(format!("pages/{id}.json")));
             }
         }
-        wal::commit(dir, &ops)?;
+        self.commit(dir, ops)?;
         self.written.extend(written);
         self.sigs.extend(sigs);
         self.library = library_hash;

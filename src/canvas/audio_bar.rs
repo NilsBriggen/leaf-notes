@@ -47,6 +47,25 @@ pub(crate) fn jump_to(page: &Page, st: &mut St, t: f64) {
     }
 }
 
+/// Play from the moment a stroke was written. A stroke stamped on the audio clock seeks to exactly
+/// that moment; an old one that only has a wall-clock time keeps the few seconds of lead-in
+/// ([`LEGACY_LEAD_IN`]) the guess needs.
+pub(crate) fn jump_to_target(page: &Page, st: &mut St, target: audio_sync::SeekTarget) {
+    let Some(i) = page.recordings.iter().position(|r| r.id == target.recording) else {
+        return;
+    };
+    if ensure_player(page, st, i) {
+        let secs = if target.exact { target.secs } else { target.with_pre_roll(LEGACY_LEAD_IN).secs };
+        if let Some(p) = st.audio.player.as_ref() {
+            p.seek(secs);
+            p.set_playing(true);
+        }
+    }
+}
+
+/// Seconds before the guessed moment of a stroke without an audio stamp.
+const LEGACY_LEAD_IN: f32 = 2.0;
+
 /// During playback: a test for "written later than the current moment" (those are shown faded).
 pub(crate) fn playback_moment(page: &Page, st: &mut St) -> Option<impl Fn(f64) -> bool> {
     let span = page.recordings.iter().fold(None, |acc: Option<(f64, f64)>, r| {
@@ -229,4 +248,72 @@ pub(crate) fn audio_bar(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
             });
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use leafnotes_core::audio_sync::{AudioStamp, SeekTarget};
+
+    fn app() -> crate::NotesApp {
+        let ctx = egui::Context::default();
+        crate::NotesApp::new(&eframe::CreationContext::_new_kittest(ctx), Some(std::env::temp_dir().join(format!("ln-audio-bar-{}.png", new_id()))))
+    }
+
+    fn lecture_page(rec: u64) -> Page {
+        let mut p = Page::new("Lecture");
+        p.recordings.push(Recording { id: rec, file: format!("{rec}.wav"), start: 1_000.0, secs: 90.0 });
+        p
+    }
+
+    #[test]
+    fn a_stroke_written_while_recording_carries_the_audio_clock() {
+        let mut a = app();
+        let (pid, rec) = (new_id(), new_id());
+        let path = std::env::temp_dir().join(format!("{rec}.wav"));
+        a.st.audio.recorder = Some((crate::audio::Recorder::silent(&path), pid, rec, now_f()));
+        assert_eq!(a.st.audio.stamp(pid), Some(AudioStamp { rec, ms: 0 }));
+        a.st.audio.recorder.as_ref().unwrap().0.advance(16_000 * 5 + 800);
+        assert_eq!(a.st.audio.stamp(pid), Some(AudioStamp { rec, ms: 5_050 }), "5.05 s of 16 kHz samples");
+        a.st.audio.recorder.as_ref().unwrap().0.advance(16_000);
+        assert_eq!(a.st.audio.stamp(pid).map(|s| s.ms), Some(6_050), "the clock only moves forward");
+        assert_eq!(a.st.audio.stamp(pid + 1), None, "ink on another page than the one recorded isn't stamped");
+        a.st.audio.recorder = None;
+        assert_eq!(a.st.audio.stamp(pid), None, "not recording: no stamp");
+    }
+
+    #[test]
+    fn tapping_a_stamped_stroke_seeks_the_player_to_that_exact_moment() {
+        let mut a = app();
+        let rec = new_id();
+        let mut page = lecture_page(rec);
+        a.st.audio.player = Some(crate::audio::Player::silent(rec, 90.0));
+        let stroke = |id, x, audio, t| Stroke {
+            id,
+            points: vec![[x, 10.0, 1.0], [x + 30.0, 10.0, 1.0]],
+            color: [0, 0, 0, 255],
+            width: 2.0,
+            highlighter: false,
+            pen: PenKind::Ballpoint,
+            t,
+            audio,
+        };
+        page.strokes.push(stroke(1, 0.0, Some(AudioStamp { rec, ms: 41_250 }), 0.0));
+        page.strokes.push(stroke(2, 100.0, None, 1_020.0)); // an old stroke: only a wall-clock time
+        let (_, target) = audio_sync::tap_to_seek(&page, [10.0, 10.0], 12.0).expect("the tap lands on the stamped stroke");
+        jump_to_target(&page, &mut a.st, target);
+        let p = a.st.audio.player.as_ref().unwrap();
+        assert!((p.time() - 41.25).abs() < 0.01, "exactly the moment of the stamp, not {}", p.time());
+        assert!(p.playing());
+        // the old stroke still works, with its lead-in
+        let (_, target) = audio_sync::tap_to_seek(&page, [110.0, 10.0], 12.0).expect("the old stroke seeks too");
+        assert!(!target.exact);
+        jump_to_target(&page, &mut a.st, target);
+        let p = a.st.audio.player.as_ref().unwrap();
+        assert!((p.time() - 18.0).abs() < 0.01, "20 s into the recording minus the 2 s lead-in, not {}", p.time());
+        // a stamp for a recording this page no longer has does nothing and doesn't panic
+        let gone = SeekTarget { recording: rec + 1, secs: 5.0, exact: true };
+        jump_to_target(&page, &mut a.st, gone);
+        assert!((a.st.audio.player.as_ref().unwrap().time() - 18.0).abs() < 0.01);
+    }
 }

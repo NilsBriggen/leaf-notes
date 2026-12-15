@@ -16,7 +16,7 @@ pub(crate) mod ruler;
 pub(crate) mod shapes;
 pub(crate) mod taper;
 
-pub(crate) use audio_bar::{audio_bar, jump_to, playback_moment};
+pub(crate) use audio_bar::{audio_bar, jump_to_target, playback_moment};
 pub(crate) use audio_pill::{audio_pill, recording_pill};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;
@@ -702,10 +702,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let typing = st.canvas.tool == Tool::Type || st.canvas.ink_pass;
     let heard = (clicked && typing && st.audio.listen && !page.recordings.is_empty()).then_some(click_pos).flatten().and_then(|p| {
         let q = p - o.to_vec2();
-        page.strokes.iter().find(|s| s.points.iter().any(|v| (v[0] - q.x).hypot(v[1] - q.y) < 12.0)).map(|s| s.t)
+        // the stroke under the finger (the topmost one that was written during a recording), and the moment it was written at
+        audio_sync::tap_to_seek(page, [q.x, q.y], 12.0).map(|(_, target)| target)
     });
-    if let Some(t) = heard {
-        jump_to(page, st, t);
+    if let Some(target) = heard {
+        jump_to_target(page, st, target);
     } else if clicked && typing && st.canvas.typing_at_start {
         // A tap on empty paper (or just beside a note) while a field has the keyboard: let go of the field. Nothing else
         // starts, or the cursor would only move to a new note and the keyboard would stay; the next tap starts one.

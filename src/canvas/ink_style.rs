@@ -240,7 +240,7 @@ mod tests {
     const BLACK: [u8; 4] = [0, 0, 0, 255];
 
     fn stroke(color: [u8; 4], highlighter: bool) -> Stroke {
-        Stroke { id: 1, points: vec![[0.0, 0.0, 1.0], [10.0, 0.0, 1.0]], color, width: 3.0, highlighter, pen: PenKind::Ballpoint, t: 0.0 }
+        Stroke { id: 1, points: vec![[0.0, 0.0, 1.0], [10.0, 0.0, 1.0]], color, width: 3.0, highlighter, pen: PenKind::Ballpoint, t: 0.0, audio: None }
     }
 
     #[test]

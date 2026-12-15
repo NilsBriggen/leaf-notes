@@ -2441,6 +2441,7 @@ dependencies = [
  "hayro",
  "hkdf 0.13.0",
  "image",
+ "lopdf",
  "proptest",
  "ring",
  "serde",

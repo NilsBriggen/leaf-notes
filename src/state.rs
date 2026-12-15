@@ -572,6 +572,15 @@ pub(crate) struct AudioState {
     pub pill_lift: f32,
 }
 
+impl AudioState {
+    /// Where on the audio clock the pen is right now, if a recording of `page` is running: what
+    /// a stroke started at this moment is stamped with (tapping it later seeks to exactly here).
+    pub(crate) fn stamp(&self, page: u64) -> Option<leafnotes_core::audio_sync::AudioStamp> {
+        let (rec, pid, id, _) = self.recorder.as_ref()?;
+        (*pid == page).then(|| leafnotes_core::audio_sync::AudioStamp::from_frames(*id, rec.frames(), audio::RATE))
+    }
+}
+
 impl Default for AudioState {
     fn default() -> Self {
         Self {

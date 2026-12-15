@@ -15,6 +15,8 @@ ureq = { version = "3", features = ["json"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 base64 = "0.22"
 hayro = "0.9"
+# page fingerprints and PDF text for deck re-import and search (the app crate already uses it, without its defaults)
+lopdf = { version = "0.47", default-features = false }
 # zeroize: scrubs the hash state on drop. HKDF (hkdf -> hmac -> sha2) keeps the keyed HMAC state, derived from key material
 sha2 = { version = "0.11", features = ["zeroize"] }
 getrandom = "0.3"

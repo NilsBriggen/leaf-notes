@@ -220,7 +220,7 @@ mod tests {
     use crate::canvas::paint_stroke;
 
     fn stroke(pen: PenKind, width: f32, points: Vec<[f32; 3]>) -> Stroke {
-        Stroke { id: 1, points, color: [0, 0, 0, 255], width, highlighter: false, pen, t: 0.0 }
+        Stroke { id: 1, points, color: [0, 0, 0, 255], width, highlighter: false, pen, t: 0.0, audio: None }
     }
 
     /// A hand-drawn looking line: wobbling, with uneven spacing.

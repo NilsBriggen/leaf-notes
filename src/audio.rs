@@ -96,6 +96,16 @@ pub struct Recorder {
     pub path: PathBuf,
     /// The microphone's last error, for the window to show.
     pub error: Arc<std::sync::Mutex<Option<String>>>,
+    /// Samples handed to the writer so far: the audio clock. A sample that was dropped because the
+    /// disk stalled is not counted, so this is always the position in the file.
+    frames: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Recorder {
+    /// How many samples (at [`RATE`]) the recording holds so far.
+    pub fn frames(&self) -> u64 {
+        self.frames.load(std::sync::atomic::Ordering::Acquire)
+    }
 }
 
 impl Drop for Recorder {
@@ -212,6 +222,7 @@ fn input_stream<T: SizedSample>(
     tx: SyncSender<Vec<i16>>,
     pool_rx: Receiver<Vec<i16>>,
     error: Arc<std::sync::Mutex<Option<String>>>,
+    frames: Arc<std::sync::atomic::AtomicU64>,
 ) -> Result<cpal::Stream, String>
 where
     f32: FromSample<T>,
@@ -224,7 +235,11 @@ where
             let mut out = pool_rx.try_recv().unwrap_or_else(|_| Vec::with_capacity(2048));
             out.clear();
             dm.feed(data, &mut out);
-            let _ = tx.try_send(out);
+            let n = out.len() as u64;
+            // only samples that reach the file move the audio clock
+            if tx.try_send(out).is_ok() {
+                frames.fetch_add(n, std::sync::atomic::Ordering::Release);
+            }
         },
         move |e| {
             if let Ok(mut g) = error.lock() {
@@ -276,16 +291,17 @@ impl Recorder {
         .map_err(|e| e.to_string())?;
         let cfg: cpal::StreamConfig = sup.into();
         let error = Arc::new(std::sync::Mutex::new(None));
+        let frames = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let stream = match sup.sample_format() {
-            SampleFormat::F32 => input_stream::<f32>(&dev, cfg, tx, pool_rx, error.clone()),
-            SampleFormat::I16 => input_stream::<i16>(&dev, cfg, tx, pool_rx, error.clone()),
-            SampleFormat::U16 => input_stream::<u16>(&dev, cfg, tx, pool_rx, error.clone()),
-            SampleFormat::I24 => input_stream::<cpal::I24>(&dev, cfg, tx, pool_rx, error.clone()),
-            SampleFormat::I32 => input_stream::<i32>(&dev, cfg, tx, pool_rx, error.clone()),
+            SampleFormat::F32 => input_stream::<f32>(&dev, cfg, tx, pool_rx, error.clone(), frames.clone()),
+            SampleFormat::I16 => input_stream::<i16>(&dev, cfg, tx, pool_rx, error.clone(), frames.clone()),
+            SampleFormat::U16 => input_stream::<u16>(&dev, cfg, tx, pool_rx, error.clone(), frames.clone()),
+            SampleFormat::I24 => input_stream::<cpal::I24>(&dev, cfg, tx, pool_rx, error.clone(), frames.clone()),
+            SampleFormat::I32 => input_stream::<i32>(&dev, cfg, tx, pool_rx, error.clone(), frames.clone()),
             f => Err(tf!("Unsupported microphone format {f}", f = format!("{:?}", f))),
         }?;
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Recorder { stream: Some(stream), writer: Some(writer), path: path.to_path_buf(), error })
+        Ok(Recorder { stream: Some(stream), writer: Some(writer), path: path.to_path_buf(), error, frames })
     }
 
     /// A recorder with no microphone behind it, for tests: stopping it finishes an empty file.
@@ -297,7 +313,14 @@ impl Recorder {
             writer: crate::jobs::spawn_service("test-writer", || Ok(0u64)).ok(),
             path: path.to_path_buf(),
             error: Arc::new(std::sync::Mutex::new(None)),
+            frames: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
+    }
+
+    /// Test hook: pretend `n` samples reached the file.
+    #[cfg(test)]
+    pub(crate) fn advance(&self, n: u64) {
+        self.frames.fetch_add(n, std::sync::atomic::Ordering::Release);
     }
 
     /// Stop and finish the file; returns its length in seconds.

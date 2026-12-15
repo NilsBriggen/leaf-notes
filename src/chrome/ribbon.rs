@@ -508,7 +508,8 @@ impl NotesApp {
                 }
                 let dark = ui.visuals().dark_mode;
                 let preview_col = crate::canvas::ink_style::display_color(pen.color, dark);
-                let sample = Stroke { id: 0, points: pts, color: preview_col, width: pen.width.min(6.0), highlighter: false, pen: pen.kind, t: 0.0 };
+                let sample =
+                    Stroke { id: 0, points: pts, color: preview_col, width: pen.width.min(6.0), highlighter: false, pen: pen.kind, t: 0.0, audio: None };
                 let (r, _) = ui.allocate_exact_size(Vec2::new(64.0, 40.0), Sense::hover());
                 ui.painter().rect(
                     r,
