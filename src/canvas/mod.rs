@@ -936,6 +936,8 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
     go.then(|| std::mem::take(&mut st.locks.unlock_pw))
 }
 
+/// The notes folder in the file manager (desktop only: Android has no such button).
+#[cfg(not(target_os = "android"))]
 pub(crate) fn open_path(p: &std::path::Path) {
     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     open_path_named(p, &name);

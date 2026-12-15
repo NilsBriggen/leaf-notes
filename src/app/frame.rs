@@ -561,6 +561,27 @@ impl eframe::App for NotesApp {
         if self.st.dirty && self.st.since_save > 1.5 {
             self.save_now();
         }
+        // Android: onPause gives this frame as the last one before the app stops drawing, and the system may kill the
+        // process any time after that. Write everything out now instead of waiting for the next timer.
+        #[cfg(target_os = "android")]
+        if winit::platform::android::in_background() {
+            if !self.bg_flushed {
+                self.bg_flushed = true;
+                let was_dirty = self.st.dirty;
+                if self.st.persist {
+                    if self.st.dirty {
+                        self.st.full_save = true;
+                        self.save_now();
+                    }
+                    if let Some(w) = &self.st.save_worker {
+                        w.flush();
+                    }
+                }
+                droid_log(&format!("paused: notes written (unsaved changes: {was_dirty})"));
+            }
+        } else {
+            self.bg_flushed = false;
+        }
         if self.st.dirty {
             ctx.request_repaint_after(std::time::Duration::from_millis(600));
         }
@@ -675,21 +696,27 @@ impl eframe::App for NotesApp {
                 || self.st.jobs.transcribe.is_some()
                 || now_f() - self.st.picking_since < 120.0;
             WAKE_FAST.store(busy, std::sync::atomic::Ordering::Relaxed);
-            static TICKER: std::sync::Once = std::sync::Once::new();
+            // One wake-up thread per activity: it ends when the activity does (ANDROID_ACTIVE false), and the next
+            // activity of this process (a relaunch) starts its own. TICKER_GEN tells a stale thread to stop even if
+            // the next activity set ANDROID_ACTIVE again before the old thread noticed.
+            static TICKER_GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             static WAKE_CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
             if let Ok(mut c) = WAKE_CTX.lock() {
                 if c.as_ref() != Some(&ctx) {
                     *c = Some(ctx.clone());
                 }
             }
-            TICKER.call_once(|| {
-                // lives as long as the app is in front: a service thread, not a pool job
+            if self.ticker_gen == 0 {
+                let me = TICKER_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+                self.ticker_gen = me;
+                // lives as long as the activity: a service thread, not a pool job
                 let _ = jobs::spawn_service("wake-ticker", move || {
                     let mut idle = 0u32;
-                    while ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
+                    let current = || ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) && TICKER_GEN.load(std::sync::atomic::Ordering::Acquire) == me;
+                    while current() {
                         let fast = WAKE_FAST.load(std::sync::atomic::Ordering::Relaxed);
                         std::thread::sleep(std::time::Duration::from_millis(if fast { 400 } else { 2000 }));
-                        if !ANDROID_ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
+                        if !current() {
                             break;
                         }
                         idle += 1;
@@ -701,7 +728,7 @@ impl eframe::App for NotesApp {
                         }
                     }
                 });
-            });
+            }
         }
 
         if let Some(path) = self.screenshot.clone() {
@@ -735,8 +762,11 @@ impl eframe::App for NotesApp {
         if self.st.canvas.capture.is_some() {
             self.cancel_capture("");
         }
+        // Android: the activity's main thread is blocked in onDestroy until this returns, so only local writes here:
+        // no waiting for a running sync and no final network sync (the next start syncs again).
         // If a background sync is already in flight, give it a brief window to finish cleanly so its merge & base aren't lost.
         // One that is still running after that is cancelled (it stops before its next file or page and commits nothing).
+        #[cfg(not(target_os = "android"))]
         if self.st.sync_st.rx.is_some() {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
             while self.st.sync_st.rx.is_some() && std::time::Instant::now() < until {
@@ -754,6 +784,7 @@ impl eframe::App for NotesApp {
                 }
             }
         }
+        #[cfg(not(target_os = "android"))]
         let unsynced = self.st.sync_st.pending || self.st.dirty;
         self.st.full_save = true;
         self.save_now();
@@ -761,6 +792,7 @@ impl eframe::App for NotesApp {
             w.flush();
         }
         self.st.index.flush_with(Some(&self.store), self.st.persist);
+        #[cfg(not(target_os = "android"))]
         if self.st.persist && self.st.sync_st.settings.on() && self.st.sync_st.rx.is_none() && !self.st.modals.has_sync_ask() && unsynced {
             let sealed = self.sealed();
             if let Ok(sync::Outcome::Synced { store, base, .. }) =
@@ -780,6 +812,7 @@ impl eframe::App for NotesApp {
         }
         #[cfg(target_os = "android")]
         {
+            droid_log("on_exit: notes written");
             ANDROID_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
             audio::clear_activity();
         }

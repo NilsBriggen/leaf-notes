@@ -75,6 +75,7 @@ impl NotesApp {
     }
 
     /// Stop the running sync round (it stops before its next file or page; nothing is committed).
+    #[cfg(not(target_os = "android"))]
     pub(crate) fn cancel_sync(&mut self) {
         if let Some((_, job)) = &self.st.sync_st.rx {
             job.cancel();

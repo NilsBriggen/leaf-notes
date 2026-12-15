@@ -130,6 +130,16 @@ pub trait WindowAttributesExtAndroid {}
 
 impl WindowAttributesExtAndroid for WindowAttributes {}
 
+/// Leaf Notes: set from onPause (after one last frame) until onResume, and from onStop/onDestroy on:
+/// the app isn't drawing and the process may be killed at any time. Applications save what they have
+/// while this is true.
+pub(crate) static IN_BACKGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Leaf Notes: see [`IN_BACKGROUND`].
+pub fn in_background() -> bool {
+    IN_BACKGROUND.load(std::sync::atomic::Ordering::Acquire)
+}
+
 pub trait EventLoopBuilderExtAndroid {
     /// Associates the [`AndroidApp`] that was passed to `android_main()` with the event loop
     ///

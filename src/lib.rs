@@ -410,6 +410,12 @@ pub struct NotesApp {
     /// Android: the system bars were last hidden (true) or shown (writing mode).
     #[cfg(target_os = "android")]
     immersive: Option<bool>,
+    /// Android: which wake-up thread belongs to this app instance (0 = none started yet).
+    #[cfg(target_os = "android")]
+    ticker_gen: u32,
+    /// Android: the notes were already written for the current pause (see `update`).
+    #[cfg(target_os = "android")]
+    bg_flushed: bool,
 }
 
 /// Set by the window-less drawing (`headless`): use only the fonts built into egui, never the machine's, so a
@@ -762,8 +768,18 @@ impl NotesApp {
             bars_light: None,
             #[cfg(target_os = "android")]
             immersive: None,
+            #[cfg(target_os = "android")]
+            ticker_gen: 0,
+            #[cfg(target_os = "android")]
+            bg_flushed: false,
         };
         app.clamp();
+        #[cfg(target_os = "android")]
+        droid_log(&format!(
+            "notes loaded: {} notebook(s), {} page(s)",
+            app.store.notebooks.len(),
+            app.store.notebooks.iter().flat_map(|n| &n.sections).map(|s| s.pages.len()).sum::<usize>()
+        ));
         app.st.dirty = app.st.persist;
         if let Some(m) = load_msg {
             app.st.say(m);
@@ -816,8 +832,12 @@ fn android_main(app: android_activity::AndroidApp) {
     audio::set_activity(app.activity_as_ptr());
     // the core crate can't see the JNI bridge: it asks this function for the system language
     leafnotes_core::i18n::set_system_language_source(droid::language);
+    droid_log("android_main: start");
     let options = eframe::NativeOptions { android_app: Some(app.clone()), ..Default::default() };
-    let _ = eframe::run_native(
+    // Returns once the activity is destroyed (winit leaves its loop on MainEvent::Destroy, eframe saves in on_exit and
+    // drops the app). Android is waiting for exactly that in onDestroy: never block before returning from here.
+    // The process outlives the activity, so the next activity runs android_main again in the same process.
+    let r = eframe::run_native(
         "Leaf Notes",
         options,
         Box::new(move |cc| {
@@ -827,4 +847,14 @@ fn android_main(app: android_activity::AndroidApp) {
     );
     ANDROID_ACTIVE.store(false, std::sync::atomic::Ordering::Release);
     audio::clear_activity();
+    match r {
+        Ok(()) => droid_log("android_main: done"),
+        Err(e) => droid_log(&format!("android_main: the event loop ended with an error: {e}")),
+    }
+}
+
+/// Android: a line in logcat (tag RustStdoutStderr, forwarded by android-activity) for lifecycle and save events.
+#[cfg(target_os = "android")]
+fn droid_log(msg: &str) {
+    eprintln!("LeafNotes: {msg}");
 }

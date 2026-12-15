@@ -4,7 +4,6 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
-<<<<<<< HEAD
 **A crash, a dead battery or an Android kill can no longer leave a save half done**
 - Saving now goes through a **write-ahead journal** (`journal.wal`). Everything one save changes (the pages that changed, the library, the files of deleted pages) is first written to the journal as one unit and flushed to the disk; only then are the note files written, and the journal is emptied. If the app is stopped anywhere in between, the next start **replays** the journal and finishes the save, or, if the unit never got completely onto the disk, drops it. Your notes are then exactly as before that save or exactly as after it, never half of each.
 - If a start had to put back changes, a notice says how many. Leftover temporary files of cut-off writes are cleaned up. Bytes of a journal that couldn't be used are kept in `journal.wal.discarded`.
@@ -56,7 +55,6 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Each release has `LeafNotes-<version>.cdx.json`, a CycloneDX bill of materials of every crate in it (all platforms), checked against `Cargo.lock` before it is published.
 - `SHA256SUMS` covers every file of the release and is signed with Sigstore (keyless, from the release workflow itself; `SHA256SUMS.sigstore.json`). The README says how to check a download.
 - The release no longer picks up the layout pictures CI keeps for pull requests.
-=======
 **Clean-up of the shared copy: no more delete-versus-re-upload race**
 - A device that had been away for more than a week could upload an unused-looking attachment or page and write `library.json` naming it in the instant between the clean-up's last check of `library.json` and its delete. The blob was gone while `library.json` named it, later rounds never uploaded it again (the manifest said it was there) and other devices skipped it as missing.
 - The clean-up now deletes in two phases: due blobs are moved to `LeafNotes/trash/` (same relative path; copy then delete where a server has no move). Right after the moves it reads `library.json` again and puts back at once whatever it names. A later clean-up deletes a trashed blob for good only if it is still unused then; if it is used again it goes back.
@@ -117,7 +115,6 @@ Sync that copes with bad networks, full servers and interrupted rounds, a Sync h
 - `src/sync/faults.rs` replays a realistic round (an edit, a new picture and a deleted page on one device, an edit and a picture already synced from the other) once for every call it makes to the shared copy, with that call failing: the connection dropping before it, the answer being lost after it did its work, a write cut off half way under the real name, a full server. After each: a failed round left this device's synced state and files untouched and reported the right kind of failure; no device holds a cut-off attachment; the shared copy still reads; and ordinary rounds afterwards bring both devices to the same notes with every edit, picture and deletion. It runs against an in-memory shared copy without atomic writes and against a real shared folder with its lease, and a whole round goes through a WebDAV server that drops every third request.
 - WebDAV and Drive are tested against small local servers: retries, `Retry-After`, chunked uploads that resume after an outage, a chunk cut off half way, expired sessions, full and refused accounts, a server whose clock is 30 years off.
 - A `library.json` cut off by a provider without atomic writes is still refused by every device and never overwritten (as before): your notes stay safe, but such a shared copy needs a person to put it right.
->>>>>>> e10d010d61a469db5a236ec977f6efcee164627b
 
 ## 0.5.0 — 2026-12-14
 
@@ -195,6 +192,9 @@ Sync safety and encrypted attachments, plus the touch, sharing and writing-mode 
 - The app now draws edge to edge and gets the status bar, navigation bar, display cutout and keyboard sizes pushed by Android the moment they change, instead of asking every 0.3–1 s. The page re-fits in the same frame the keyboard opens; a keyboard that floats takes no room, and a short or split keyboard is recognised too (there is no 150 dp rule any more).
 - The keyboard is shown when a text field gets focus and hidden shortly after the last one loses it. Tapping from one field to the next, or into the field you are already typing in, no longer makes it flicker; tapping the field again after pressing Back brings it back.
 - Settings fields keep their focus when the layout around them changes.
+**Android**
+- Fixed an ANR ("Leaf Notes isn't responding", then killed) whenever Android recreated the activity: a wallpaper or Material You change, a theme/font overlay, other `CONFIG_ASSETS_PATHS` changes. The event loop never ended on `onDestroy`, so Android waited for it forever. Now the app saves, shuts down and starts again in the same process, and notes are also written as soon as the app goes to the background.
+- The nightly smoke test switches a font overlay on and off mid-run and fails if the app doesn't survive both relaunches.
 
 ## 0.4.1 — 2026-11-27
 

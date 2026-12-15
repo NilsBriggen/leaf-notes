@@ -4,19 +4,42 @@
 #   sh tools/android-smoke.sh LeafNotes.apk [out-dir]
 # Used by .github/workflows/android-smoke.yml (nightly); works the same against a local emulator.
 # Leaves logcat.txt, screenshot.png, am-start.txt and verdict.txt in out-dir (default target/android-smoke).
-# Knobs: SMOKE_PACKAGE (org.leafnotes.app), SMOKE_SECS (how long it must stay up after the taps, 30).
+# Knobs: SMOKE_PACKAGE (org.leafnotes.app), SMOKE_SECS (how long it must stay up after the taps, 30),
+#        SMOKE_OVERLAY (a font overlay to switch on and off again mid-run, default com.android.theme.font.notoserifsource;
+#        empty = skip that part).
+# The overlay toggle makes Android relaunch the activity (Config changes=80000000, CONFIG_ASSETS_PATHS: the same thing
+# a wallpaper / Material You change or a package update does). Before the fix the native side never answered onDestroy
+# and the app ANRed; now the process must live on, the activity must come back (LeafActivity logs onCreate/onDestroy
+# under the tag LeafNotes) and the app must stay in front and responsive. The overlay is always put back, even on failure.
 set -u
 APK=${1:?usage: sh tools/android-smoke.sh LeafNotes.apk [out-dir]}
 OUT=${2:-target/android-smoke}
 PKG=${SMOKE_PACKAGE:-org.leafnotes.app}
 SECS=${SMOKE_SECS:-30}
+OVERLAY=${SMOKE_OVERLAY-com.android.theme.font.notoserifsource}
 ADB=adb
 command -v adb > /dev/null 2>&1 || ADB="${ANDROID_HOME:?put adb on PATH or set ANDROID_HOME}/platform-tools/adb"
 mkdir -p "$OUT"
 FAILED=0
+START_AT=$(date +%s)
 fail() { echo "::error::smoke: $*"; echo "FAIL: $*" >> "$OUT/verdict.txt"; FAILED=1; }
 sh_() { "$ADB" shell "$@" < /dev/null | tr -d '\r'; }
 : > "$OUT/verdict.txt"
+note() { echo "$*" | tee -a "$OUT/verdict.txt"; }
+
+# overlay helpers: `cmd overlay list` prints "[x] package" (enabled) or "[ ] package"
+overlay_state() { sh_ cmd overlay list | sed -n "s/^\[\(.\)\] $OVERLAY\$/\1/p" | head -1; }
+OVERLAY_WAS=""
+OVERLAY_TOUCHED=0
+overlay_set() { # overlay_set enable|disable
+    OVERLAY_TOUCHED=1
+    sh_ cmd overlay "$1" "$OVERLAY" | tee -a "$OUT/overlay.txt"
+}
+overlay_restore() {
+    [ "$OVERLAY_TOUCHED" = 1 ] || return 0
+    if [ "$OVERLAY_WAS" = x ]; then sh_ cmd overlay enable "$OVERLAY" > /dev/null 2>&1; else sh_ cmd overlay disable "$OVERLAY" > /dev/null 2>&1; fi
+}
+trap overlay_restore EXIT
 
 # 1. a booted device with the screen on
 "$ADB" wait-for-device
@@ -60,6 +83,40 @@ for xy in "50 50" "50 25" "50 75" "25 50" "75 50"; do
 done
 sh_ input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 300
 sleep "$SECS"
+
+# 4b. the activity relaunch: flip the overlay on, then off again (the second flip is a relaunch too).
+#     Each flip: wait for the relaunch, then tap (a hung main thread turns into an ANR within 5 s) and check the
+#     process is the same one, the activity was recreated and it is in front again.
+: > "$OUT/overlay.txt"
+relaunches() { "$ADB" logcat -d -s LeafNotes:I < /dev/null | tr -d '\r' | grep -c "onCreate"; }
+flip() { # flip enable|disable
+    FLIP_OK=1
+    BEFORE=$(relaunches)
+    overlay_set "$1"
+    sleep 10
+    sh_ input tap $((W / 2)) $((H / 2))
+    sleep 7
+    AFTER=$(relaunches)
+    [ "$AFTER" -gt "$BEFORE" ] || { fail "overlay $1: the activity was not recreated (LeafNotes onCreate count $BEFORE -> $AFTER), the test didn't exercise a relaunch"; FLIP_OK=0; }
+    NOW=$(sh_ pidof "$PKG")
+    [ "$NOW" = "$PID" ] || { fail "overlay $1: the app process changed (pid $PID -> ${NOW:-none}): it died during the relaunch"; FLIP_OK=0; }
+    sh_ dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|ResumedActivity:" | grep -q "$PKG/" \
+        || { fail "overlay $1: Leaf Notes isn't in front after the relaunch"; FLIP_OK=0; }
+    [ "$FLIP_OK" = 1 ] && note "overlay $1: relaunched (onCreate $BEFORE -> $AFTER), same process $NOW"
+}
+if [ -n "$OVERLAY" ]; then
+    OVERLAY_WAS=$(overlay_state)
+    if [ -z "$OVERLAY_WAS" ]; then
+        note "NOTE: overlay $OVERLAY isn't on this image (API $SDK), the relaunch part was skipped"
+    elif [ "$OVERLAY_WAS" = x ]; then
+        flip disable
+        flip enable
+    else
+        flip enable
+        flip disable
+    fi
+fi
+
 # a last input event: a main thread that hung during the wait (e.g. on an activity restart) shows up as an ANR now
 sh_ input tap $((W / 2)) $((H / 2))
 sleep 7
@@ -87,7 +144,7 @@ grep -qE "Process $PKG \(pid [0-9]+\) has died" "$L" && fail "the process died"
 grep -q "panicked at" "$L" && fail "a Rust panic was logged"
 
 if [ "$FAILED" = 0 ]; then
-    echo "PASS: $PKG started on API $SDK ($ABI) and stayed up and responsive for $((SECS + 20)) s" | tee -a "$OUT/verdict.txt"
+    echo "PASS: $PKG started on API $SDK ($ABI) and stayed up and responsive for $(( $(date +%s) - START_AT )) s$( [ -n "$OVERLAY_WAS" ] && echo ", incl. two activity relaunches (overlay $OVERLAY on/off)")" | tee -a "$OUT/verdict.txt"
 else
     echo "--- crash/ANR lines from logcat ---"
     grep -nE "FATAL EXCEPTION|Fatal signal|>>> $PKG <<<|ANR in|has died|panicked at|backtrace:|#[0-9]+ pc " "$L" | head -60
