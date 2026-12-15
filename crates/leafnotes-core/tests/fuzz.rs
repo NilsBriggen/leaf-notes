@@ -275,7 +275,7 @@ fn arb_page() -> impl Strategy<Value = Pg> {
         p.id = id >> 11; // ids stay under 2^53, like the app's own
         p.strokes = strokes
             .into_iter()
-            .map(|(id, points, color, width, highlighter)| Stroke { id, points, color, width, highlighter, pen: Default::default(), t: 1.0 })
+            .map(|(id, points, color, width, highlighter)| Stroke { id, points, color, width, highlighter, pen: Default::default(), t: 1.0, audio: None })
             .collect();
         for (i, t) in texts.into_iter().enumerate() {
             p.blocks.push(model::block(10.0 * i as f32, 4.0, 200.0, model::Kind::Text { text: t, heading: 0 }));

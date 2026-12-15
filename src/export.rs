@@ -560,6 +560,7 @@ pub(crate) mod tests {
         page.blocks.push(Block { kind: Kind::Image { file: "77-page1.png".into() }, ..block(0.0, 0.0, 640.0, Kind::Text { text: String::new(), heading: 0 }) });
         page.blocks.push(block(32.0, 32.0, 300.0, Kind::Text { text: "**Note** on top".into(), heading: 0 }));
         page.strokes.push(Stroke {
+            audio: None,
             id: 1,
             points: vec![[16.0, 80.0, 1.0], [300.0, 80.0, 1.0]],
             color: [220, 30, 30, 255],
@@ -609,6 +610,7 @@ pub(crate) mod tests {
         page.blocks.push(block(0.0, 0.0, 640.0, Kind::Image { file: "88-page1.png".into() }));
         page.blocks.push(block(20.0, 20.0, 300.0, Kind::Table { rows: vec![vec!["A".into(), "B".into()], vec!["1".into(), "2".into()]] }));
         page.strokes.push(Stroke {
+            audio: None,
             id: 2,
             points: vec![[10.0, 50.0, 1.0], [200.0, 50.0, 1.0]],
             color: [253, 224, 71, 120],
@@ -661,7 +663,16 @@ pub(crate) mod tests {
         let mut page = Page::new("p");
         page.blocks.push(block(0.0, 0.0, 400.0, Kind::Image { file: "66-page1.png".into() }));
         let curve: Vec<[f32; 3]> = (0..25).map(|i| [20.0 + i as f32 * 12.0, 200.0 + (i as f32 * 0.5).sin() * 20.0, 0.4 + (i % 5) as f32 * 0.12]).collect();
-        page.strokes.push(Stroke { id: 9, points: curve, color: [30, 30, 200, 255], width: 3.0, highlighter: false, pen: PenKind::Fountain, t: 0.0 });
+        page.strokes.push(Stroke {
+            id: 9,
+            points: curve,
+            color: [30, 30, 200, 255],
+            width: 3.0,
+            highlighter: false,
+            pen: PenKind::Fountain,
+            t: 0.0,
+            audio: None,
+        });
         let out = dir.join("out.pdf");
         assert_eq!(export_printout(&page, &dir, &|_| Some(400.0), 15.0, &out).unwrap(), 1);
         let re = Document::load(&out).unwrap();

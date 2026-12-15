@@ -166,6 +166,35 @@ impl<K: Hash + Eq + Clone, V: Weighted> LruCache<K, V> {
         self.bytes = 0;
     }
 
+    /// Evict the entries with the highest `score` first (`None`: this entry is protected) until
+    /// the total is at or under `limit`. The score also gets the entry's *age*: how many cache
+    /// operations ago it was last used (0 = the newest). Stops over the limit when only protected
+    /// entries remain. Returns how many were evicted.
+    pub fn trim_scored(&mut self, limit: usize, score: impl Fn(&K, &V, u64) -> Option<f64>) -> usize {
+        if self.bytes <= limit {
+            return 0;
+        }
+        let now = self.tick;
+        let mut scored: Vec<(f64, K)> =
+            self.map.iter().filter_map(|(k, s)| score(k, &s.value, now.saturating_sub(s.tick)).filter(|x| !x.is_nan()).map(|x| (x, k.clone()))).collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut n = 0;
+        for (_, k) in scored {
+            if self.bytes <= limit {
+                break;
+            }
+            self.remove(&k);
+            self.stats.evictions += 1;
+            n += 1;
+        }
+        n
+    }
+
+    /// Bytes of the entries `pred` says yes to.
+    pub fn bytes_where(&self, pred: impl Fn(&K, &V) -> bool) -> usize {
+        self.map.iter().filter(|(k, s)| pred(k, &s.value)).map(|(_, s)| s.weight).sum()
+    }
+
     fn evict_down_to(&mut self, limit: usize, evictable: impl Fn(&K, &V) -> bool) -> usize {
         if self.bytes <= limit {
             return 0;

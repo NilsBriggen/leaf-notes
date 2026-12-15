@@ -100,6 +100,7 @@ mod tests {
 
     fn line(id: u64, pts: &[(f32, f32)]) -> Stroke {
         Stroke {
+            audio: None,
             id,
             points: pts.iter().map(|p| [p.0, p.1, 0.7]).collect(),
             color: [10, 20, 30, 255],

@@ -525,7 +525,7 @@ mod tests {
     use lopdf::content::Content;
 
     fn ink(points: Vec<[f32; 3]>, color: [u8; 4], width: f32, pen: PenKind, highlighter: bool) -> Stroke {
-        Stroke { id: new_id(), points, color, width, highlighter, pen, t: 0.0 }
+        Stroke { id: new_id(), points, color, width, highlighter, pen, t: 0.0, audio: None }
     }
 
     /// Every operator in every content stream of page `n` (1-based), forms included.

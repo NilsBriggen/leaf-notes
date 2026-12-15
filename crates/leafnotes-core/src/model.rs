@@ -278,7 +278,7 @@ pub enum Kind {
     },
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Stroke {
     pub id: u64,
     pub points: Vec<[f32; 3]>,
@@ -290,6 +290,10 @@ pub struct Stroke {
     /** when drawn (Unix s), for audio sync */
     #[serde(default)]
     pub t: f64,
+    /// Where in a lecture recording the pen went down, on the audio clock (see `audio_sync`).
+    /// Absent for ink written outside a recording and before 0.9.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<crate::audio_sync::AudioStamp>,
 }
 
 impl Stroke {
@@ -881,7 +885,7 @@ pub fn scratched(pts: &[[f32; 3]], strokes: &[Stroke]) -> Vec<u64> {
     }
     let inside = |p: &[f32; 3]| p[0] >= lo[0] - 4.0 && p[0] <= hi[0] + 4.0 && p[1] >= lo[1] - 4.0 && p[1] <= hi[1] + 4.0;
     // The scribble must tightly cover the stroke (not just graze a wide highlighter or neighboring line).
-    let scribble = Stroke { id: 0, points: pts.to_vec(), color: [0; 4], width: 0.0, highlighter: false, pen: PenKind::Ballpoint, t: 0.0 };
+    let scribble = Stroke { id: 0, points: pts.to_vec(), color: [0; 4], width: 0.0, highlighter: false, pen: PenKind::Ballpoint, t: 0.0, audio: None };
     let covered = |s: &Stroke| {
         let hit_r = 4.0 + s.width.min(6.0) * 0.5;
         s.points.iter().filter(|q| stroke_hit(&scribble, [q[0], q[1]], hit_r)).count() * 10 >= s.points.len() * 6
@@ -980,7 +984,16 @@ pub fn sample() -> Store {
             [386.0 + x, 352.0 - 22.0 * (x / 18.0).sin(), 0.55 + 0.45 * (x / 40.0).sin().abs()]
         })
         .collect();
-    p.strokes.push(Stroke { id: new_id(), points: wave, color: [37, 99, 235, 255], width: 3.0, highlighter: false, pen: PenKind::Fountain, t: 0.0 });
+    p.strokes.push(Stroke {
+        id: new_id(),
+        points: wave,
+        color: [37, 99, 235, 255],
+        width: 3.0,
+        highlighter: false,
+        pen: PenKind::Fountain,
+        t: 0.0,
+        audio: None,
+    });
     p.strokes.push(Stroke {
         id: new_id(),
         points: vec![[376.0, 404.0, 1.0], [606.0, 404.0, 1.0]],
@@ -988,6 +1001,7 @@ pub fn sample() -> Store {
         width: 16.0,
         highlighter: true,
         pen: PenKind::Fountain,
+        audio: None,
         t: 0.0,
     });
     p.strokes.push(Stroke {
@@ -997,6 +1011,7 @@ pub fn sample() -> Store {
         width: 2.5,
         highlighter: false,
         pen: PenKind::Fountain,
+        audio: None,
         t: 0.0,
     });
     p.blocks.push(block(376.0, 388.0, 214.0, text("← odd harmonics build a square wave")));
@@ -1195,6 +1210,7 @@ mod tests {
             highlighter: false,
             pen: PenKind::Ballpoint,
             t: 0.0,
+            audio: None,
         };
         assert!(stroke_hit(&line, [100.0, 3.0], 5.0) && !stroke_hit(&line, [100.0, 30.0], 5.0));
         let mut v = vec![line];
@@ -1239,7 +1255,16 @@ mod tests {
     }
     #[test]
     fn scratch_out() {
-        let line = |id, pts: Vec<[f32; 3]>| Stroke { id, points: pts, color: [0, 0, 0, 255], width: 2.0, highlighter: false, pen: PenKind::Ballpoint, t: 0.0 };
+        let line = |id, pts: Vec<[f32; 3]>| Stroke {
+            id,
+            points: pts,
+            color: [0, 0, 0, 255],
+            width: 2.0,
+            highlighter: false,
+            pen: PenKind::Ballpoint,
+            t: 0.0,
+            audio: None,
+        };
         let word = line(1, (0..20).map(|i| [100.0 + i as f32 * 3.0, 50.0, 1.0]).collect());
         let far = line(2, (0..20).map(|i| [400.0 + i as f32 * 3.0, 300.0, 1.0]).collect());
         // a back-and-forth scribble across the word
@@ -1278,6 +1303,7 @@ mod tests {
             highlighter: false,
             pen: PenKind::Fountain,
             t: 0.0,
+            audio: None,
         };
         let png = rasterize(&[&s]).unwrap();
         assert_eq!(&png[1..4], b"PNG");
@@ -1386,6 +1412,7 @@ mod tests {
             highlighter: false,
             pen: PenKind::Fountain,
             t: 0.0,
+            audio: None,
         }];
         assert!(erase_partial(&mut s, [50.0, 0.0], 4.0));
         assert_eq!(s.len(), 2);

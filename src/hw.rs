@@ -881,7 +881,16 @@ fn expr(strokes: &[&Stroke], u: f32) -> String {
 mod tests {
     use super::*;
     fn stroke(pts: &[(f32, f32)]) -> Stroke {
-        Stroke { id: 0, points: pts.iter().map(|p| [p.0, p.1, 1.0]).collect(), color: [0; 4], width: 2.0, highlighter: false, pen: Default::default(), t: 0.0 }
+        Stroke {
+            id: 0,
+            points: pts.iter().map(|p| [p.0, p.1, 1.0]).collect(),
+            color: [0; 4],
+            width: 2.0,
+            highlighter: false,
+            pen: Default::default(),
+            t: 0.0,
+            audio: None,
+        }
     }
     #[test]
     fn rust_port_matches_pytorch() {
@@ -984,6 +993,7 @@ mod accent_tests {
     use super::*;
     fn stroke(p: &[(f32, f32)]) -> Stroke {
         Stroke {
+            audio: None,
             id: 0,
             points: p.iter().map(|q| [q.0, q.1, 1.0]).collect(),
             color: [0; 4],

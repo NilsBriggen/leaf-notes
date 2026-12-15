@@ -64,6 +64,7 @@ fn rich_page(title: &str, secret: &str, dir: &Path, made: &mut BTreeMap<String, 
         block(Kind::File { file: doc, name: "Lecture 3 – Übung.pdf".into(), size: 4096 + 777 }, 280.0),
     ];
     p.strokes = vec![Stroke {
+        audio: None,
         id: new_id(),
         points: vec![[0.1, 0.2, 0.3], [f32::MAX, f32::MIN_POSITIVE, -0.0]],
         color: [1, 2, 3, 200],
