@@ -1,6 +1,7 @@
 //! Everything around the page: title bar, ribbon, navigation, search, AI pane, status bar and dialogs.
 
 mod ai_pane;
+pub(crate) mod backlinks;
 pub(crate) mod capsules;
 mod compact;
 mod dialogs;
@@ -9,6 +10,8 @@ pub(crate) mod ink_dock;
 mod nav;
 pub(crate) mod panes;
 mod paper_picker;
+pub(crate) mod pen_slots;
+mod quick_pens;
 mod rail;
 mod ribbon;
 mod ribbon_compact;
@@ -16,6 +19,7 @@ mod search_tasks;
 mod share;
 pub(crate) mod sheet;
 mod status_bar;
+pub(crate) mod study_pack;
 mod title_bar;
 mod writing;
 

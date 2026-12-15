@@ -13,7 +13,9 @@ pub(crate) mod paper;
 mod popup;
 pub(crate) mod predict;
 pub(crate) mod ruler;
+pub(crate) mod scrubber;
 pub(crate) mod shapes;
+pub(crate) mod split;
 pub(crate) mod taper;
 
 pub(crate) use audio_bar::{audio_bar, jump_to_target, playback_moment};
@@ -44,6 +46,10 @@ pub(crate) enum PageAction {
     Retitled(String),
     /// Hide every bar (writing mode).
     Writing,
+    /// Show this page beside the one in front (split view).
+    Beside(u64),
+    /// Flashcards from this page: the Study pack.
+    StudyPack,
 }
 
 /// The headings (and printout page starts) of a page as `(y, text)`, top to bottom.
@@ -140,6 +146,12 @@ pub(crate) fn page_menu(ui: &mut egui::Ui, page: &Page, st: &mut St, linked_from
     }
     if page.kind == PageKind::Deck && ui.button(ti(icons::PLAY, "Study this deck")).clicked() {
         action = Some(PageAction::Study);
+        ui.close();
+    }
+    if page.kind == PageKind::Notes
+        && ui.button(ti(icons::STACK, "Study pack…")).tip("Flashcards from this page's star flags and notes, as a deck or for Anki").clicked()
+    {
+        action = Some(PageAction::StudyPack);
         ui.close();
     }
     if page.kind == PageKind::Notes {
@@ -424,18 +436,24 @@ pub(crate) fn page_view(
                             }
                             let p = crate::chrome::pal(ui);
                             if !backlinks.is_empty() {
-                                let r = crate::chrome::cap_btn(ui, icons::ARROW_LEFT, "Linked from", false);
-                                egui::Popup::menu(&r).show(|ui| {
-                                    ui.set_min_width(220.0);
-                                    ui.spacing_mut().interact_size.y = crate::touch::tap(30.0);
-                                    ui.label(RichText::new(tr("Linked from")).size(11.5).color(p.text2));
-                                    for (title, at) in backlinks {
-                                        let t = if title.trim().is_empty() { tr("Untitled page") } else { title.as_str() };
-                                        if ui.button(t).clicked() {
-                                            action = Some(PageAction::Go(at.0, at.1, at.2));
-                                            ui.close();
-                                        }
+                                let r = crate::chrome::cap_btn(ui, icons::LINK, "Linked from", false);
+                                // how many pages link here, on the button
+                                let n = backlinks.len().min(99).to_string();
+                                let g = ui.painter().layout_no_wrap(n, crate::chrome::bold(10.0), Color32::WHITE);
+                                let badge = Rect::from_center_size(r.rect.center() + Vec2::new(10.0, -10.0), Vec2::new((g.size().x + 8.0).max(16.0), 16.0));
+                                ui.painter().rect_filled(badge, 8.0, accent_base());
+                                ui.painter().galley(badge.center() - g.size() / 2.0, g, Color32::WHITE);
+                                let rows = st.cache.backlink_rows.clone();
+                                egui::Popup::menu(&r).show(|ui| match crate::chrome::backlinks::backlinks_panel(ui, &rows, &page.title) {
+                                    Some(crate::chrome::backlinks::BacklinkAction::Open(at)) => {
+                                        action = Some(PageAction::Go(at.0, at.1, at.2));
+                                        ui.close();
                                     }
+                                    Some(crate::chrome::backlinks::BacklinkAction::Beside(id)) => {
+                                        action = Some(PageAction::Beside(id));
+                                        ui.close();
+                                    }
+                                    None => {}
                                 });
                             }
                             ui.add_space(8.0);
@@ -466,10 +484,27 @@ pub(crate) fn page_view(
                 st.say("The page title is up here. Ink goes on the paper below the line.");
             }
             let r = ui.available_rect_before_wrap();
+            // the ink replay strip sits under the paper when the page has a timeline (timed ink or a recording)
+            let strip =
+                page.kind == PageKind::Notes && st.canvas.capture.is_none() && !st.nav.phone && r.height() > 240.0 && scrubber::timeline(page, 8).is_some();
+            let strip_h = if strip { scrubber::STRIP_H + 4.0 } else { 0.0 };
+            st.canvas.strip_h = strip_h;
+            if !strip && st.canvas.replay.is_some_and(|(id, _)| id == page.id) {
+                st.canvas.replay = None;
+            }
             let mut sheet = ui.new_child(
-                egui::UiBuilder::new().max_rect(Rect::from_min_max(Pos2::new(r.left() - ml as f32, r.top()), Pos2::new(r.right() + 12.0, r.bottom() - 10.0))),
+                egui::UiBuilder::new()
+                    .max_rect(Rect::from_min_max(Pos2::new(r.left() - ml as f32, r.top()), Pos2::new(r.right() + 12.0, r.bottom() - 10.0 - strip_h))),
             );
             ui.advance_cursor_after_rect(r);
+            if strip {
+                let sr = Rect::from_min_max(Pos2::new(r.left() - ml as f32 + 8.0, r.bottom() - 6.0 - strip_h), Pos2::new(r.right() + 4.0, r.bottom() - 10.0));
+                if let Some(scrubber::StripAction::ScrollTo(y)) = scrubber::replay_strip(ui, sr, page, st) {
+                    if let Some(v) = st.canvas.views.get(&page.id).copied() {
+                        st.canvas.views.insert(page.id, v.translate(Vec2::new(0.0, (y - 60.0).max(0.0) - v.top())));
+                    }
+                }
+            }
             let ui = &mut sheet;
             let avail = ui.available_size();
             let outer = Rect::from_min_size(ui.cursor().min, avail);
@@ -675,6 +710,12 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     let auto_pen = st.canvas.tool == Tool::Type && !st.p.draw_finger && (st.p.pen_detect || st.canvas.input == Input::Pen);
     let to_page = ui.ctx().layer_transform_from_global(ui.layer_id()).unwrap_or_default();
     let pressed_at = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.button_pressed(egui::PointerButton::Primary))).map(|q| to_page * q);
+    // a middle click on the paper opens the radial quick palette of the favourite pens there
+    if let Some(q) = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.button_clicked(egui::PointerButton::Middle))) {
+        if rect.contains(to_page * q) && ui.clip_rect().contains(to_page * q) {
+            st.canvas.radial = Some((q, ui.input(|i| i.time)));
+        }
+    }
     if auto_pen
         && st.canvas.input == Input::Pen
         && !egui::Popup::is_any_open(ui.ctx())
@@ -758,6 +799,9 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         ui.painter().galley(o + Vec2::new(28.0, 24.0), g, ui.visuals().weak_text_color());
     }
     let later = playback_moment(page, st);
+    // ink replay: what was written after the replay moment fades out
+    let replay_at = st.canvas.replay.filter(|(id, _)| *id == page.id).map(|(_, t)| t);
+    let replayed_out = |t: f64| replay_at.is_some_and(|at| !scrubber::written_by(t, at));
     let mut remove = None;
     let mut dup = None;
     let mut changed = false;
@@ -782,7 +826,11 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         if !pictures {
             let dark = ui.visuals().dark_mode;
             for s in page.strokes.iter().filter(|s| s.highlighter) {
-                paint_stroke_as(&ui.painter_at(rect), s, o, ink_style::stroke_color(s, dark, false));
+                let mut col = ink_style::stroke_color(s, dark, false);
+                if replayed_out(s.t) {
+                    col[3] = (col[3] as f32 * scrubber::REPLAY_FADE) as u8;
+                }
+                paint_stroke_as(&ui.painter_at(rect), s, o, col);
             }
         }
         for b in page.blocks.iter_mut().filter(|b| matches!(b.kind, Kind::Image { .. }) == pictures) {
@@ -876,7 +924,9 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
     };
     for s in page.strokes.iter().filter(|s| !s.highlighter) {
         let mut col = shown(s);
-        if later.as_ref().is_some_and(|f| f(s.t)) {
+        if replayed_out(s.t) {
+            col[3] = (col[3] as f32 * scrubber::REPLAY_FADE) as u8;
+        } else if later.as_ref().is_some_and(|f| f(s.t)) {
             col[3] = (col[3] as f32 * 0.22) as u8;
         }
         paint_stroke_as(&painter, s, o, col);

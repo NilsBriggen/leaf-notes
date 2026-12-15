@@ -134,7 +134,7 @@ fn write_fixture() {
     plain.pages.push(binned);
     app.store.notebooks[0].sections.push(plain);
     app.delete(binned_id);
-    app.store.study.insert(card_key("What is ∮?"), CardState { bx: 3, due: 1_800_000_000 });
+    app.store.study.insert(card_key("What is ∮?"), CardState { bx: 3, due: 1_800_000_000, ..Default::default() });
 
     // saved twice, the plain page changed in between: page history on disk too
     let mut saver = Saver::default();

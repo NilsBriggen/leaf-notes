@@ -46,12 +46,12 @@ fn merges_note_by_note() {
         t: 0.0,
     });
     r.notebooks[0].sections[0].pages.push(Page::new("Week 3"));
-    r.study.insert("card1".into(), CardState { bx: 2, due: 5 });
+    r.study.insert("card1".into(), CardState { bx: 2, due: 5, ..Default::default() });
     let m = merge(&base, &l, &r).unwrap();
     let t = titles(&m);
     assert!(t.contains(&crate::tr("Week 1 — Introduction").to_string()) && t.contains(&"Week 3".to_string()) && !t.contains(&"Groceries".to_string()), "{t:?}");
     assert!(text(page_mut(&mut m.clone(), "Week 2 — Convolution")).contains("flip and slide"));
-    assert_eq!(m.study.get("card1"), Some(&CardState { bx: 2, due: 5 }));
+    assert_eq!(m.study.get("card1"), Some(&CardState { bx: 2, due: 5, ..Default::default() }));
 
     // The same text block edited on both sides: the page is kept twice, nothing lost, and inner IDs regenerated.
     let (mut l2, mut r2) = (m.clone(), m.clone());

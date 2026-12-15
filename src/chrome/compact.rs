@@ -460,7 +460,8 @@ impl NotesApp {
         egui::Area::new(egui::Id::unique("toasts"))
             .order(egui::Order::Foreground)
             .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(Pos2::new(r.center().x, r.bottom() - 12.0 - self.st.audio.pill_lift))
+            // above the replay strip, when the page has one
+            .fixed_pos(Pos2::new(r.center().x, r.bottom() - 12.0 - self.st.audio.pill_lift - self.st.canvas.strip_h))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
                     .fill(fill)

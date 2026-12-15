@@ -30,11 +30,75 @@ pub struct Store {
     pub study: std::collections::HashMap<String, CardState>,
 }
 
-/// Spaced-repetition state of one flashcard (Leitner box and when it's next due).
+/// Spaced-repetition state of one flashcard: SM-2 (ease, interval in days, successful reviews in a row) and
+/// when it's next due. `bx` is the Leitner box older versions used; it's kept (as `reps`, at most 5) so an older
+/// device still schedules the card sensibly.
 #[derive(Clone, Copy, Serialize, Deserialize, Default, Debug, PartialEq)]
 pub struct CardState {
     pub bx: u8,
     pub due: u64,
+    /// SM-2 ease factor (0: not reviewed with SM-2 yet, then 2.5 to start).
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub ef: f32,
+    /// Days until the next review after the last good answer.
+    #[serde(default, skip_serializing_if = "is_zero_u")]
+    pub ivl: u32,
+    /// Good answers in a row.
+    #[serde(default, skip_serializing_if = "is_zero_u")]
+    pub reps: u32,
+}
+
+fn is_zero_f(x: &f32) -> bool {
+    *x == 0.0
+}
+fn is_zero_u(x: &u32) -> bool {
+    *x == 0
+}
+
+/// The lowest SM-2 ease: a card answered wrong again and again still comes back a little later each time.
+pub const MIN_EASE: f32 = 1.3;
+/// A card missed comes back after ten minutes.
+pub const RELEARN_SECS: u64 = 600;
+
+impl CardState {
+    /// The ease to schedule with (2.5 for a card never reviewed with SM-2).
+    pub fn ease(&self) -> f32 {
+        if self.ef >= MIN_EASE {
+            self.ef
+        } else {
+            2.5
+        }
+    }
+
+    /// One SM-2 review at `now` (Unix s) answered with quality `q` (0 = blank … 5 = perfect; the study buttons
+    /// are Again = 1, Good = 4, Easy = 5). Progress made with the older Leitner boxes carries over.
+    pub fn review(&mut self, q: u8, now: u64) {
+        let q = q.min(5);
+        if self.ef < MIN_EASE {
+            self.ef = 2.5;
+            if self.reps == 0 && self.bx > 0 {
+                self.reps = self.bx as u32;
+                self.ivl = STUDY_DAYS[(self.bx as usize).min(STUDY_DAYS.len() - 1)] as u32;
+            }
+        }
+        if q < 3 {
+            // start the repetitions again; the ease stays (SM-2)
+            self.reps = 0;
+            self.ivl = 0;
+            self.due = now + RELEARN_SECS;
+        } else {
+            let d = 5.0 - q as f32;
+            self.ef = (self.ef + 0.1 - d * (0.08 + d * 0.02)).max(MIN_EASE);
+            self.reps += 1;
+            self.ivl = match self.reps {
+                1 => 1,
+                2 => 6,
+                _ => ((self.ivl.max(1) as f32) * self.ef).round().max(1.0) as u32,
+            };
+            self.due = now + self.ivl as u64 * 86_400;
+        }
+        self.bx = self.reps.min(5) as u8;
+    }
 }
 
 /// An audio recording on a page; `start` is when it began (Unix seconds), so notes taken
@@ -140,6 +204,14 @@ pub fn collect_page_files(pages: &[Page]) -> Vec<String> {
                 set.insert(r.file.clone());
             }
         }
+        // a deck's ink pictures and the recordings its clips play from
+        for c in &p.cards {
+            for f in c.img.iter().chain(c.clip.as_ref().map(|k| &k.file)) {
+                if safe_name(f) {
+                    set.insert(f.clone());
+                }
+            }
+        }
     }
     set.into_iter().collect()
 }
@@ -185,17 +257,34 @@ pub enum PageKind {
     Locked,
 }
 
-/// One flashcard in a deck page.
+/// One flashcard in a deck page. A card made from a lecture can carry a picture of the ink written then (`img`, a
+/// file in `files/`) and the moment of the recording (`clip`) that goes with it.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct DeckCard {
     pub id: u64,
     pub front: String,
     pub back: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub img: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Clip>,
+    /// What the card was made from, for a card of a study pack (see `study_pack::PackCard::key`): a second pack
+    /// of the same page recognises its cards by it, even when two of them read the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
+}
+
+/// A stretch of a recording: its file and the seconds from its start.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct Clip {
+    pub file: String,
+    pub from: f32,
+    pub to: f32,
 }
 
 impl DeckCard {
     pub fn new(front: &str, back: &str) -> Self {
-        DeckCard { id: new_id(), front: front.into(), back: back.into() }
+        DeckCard { id: new_id(), front: front.into(), back: back.into(), img: None, clip: None, src: None }
     }
 }
 
@@ -689,6 +778,10 @@ pub struct Card {
     pub key: String,
     pub front: String,
     pub back: String,
+    /// A picture shown under the question (a deck card made from lecture ink).
+    pub img: Option<String>,
+    /// The stretch of a recording that plays with the answer.
+    pub clip: Option<Clip>,
 }
 
 impl Page {
@@ -700,7 +793,7 @@ impl Page {
         self.cards
             .iter()
             .filter(|c| !c.front.trim().is_empty() && !c.back.trim().is_empty())
-            .map(|c| Card { key: format!("card{}", c.id), front: c.front.clone(), back: c.back.clone() })
+            .map(|c| Card { key: format!("card{}", c.id), front: c.front.clone(), back: c.back.clone(), img: c.img.clone(), clip: c.clip.clone() })
             .collect()
     }
 }
@@ -711,7 +804,7 @@ pub const STUDY_DAYS: [u64; 6] = [0, 1, 3, 7, 16, 35];
 fn push_card(cards: &mut Vec<Card>, f: &str, b: &str) {
     let (f, b) = (f.trim().to_string(), b.trim().to_string());
     if !f.is_empty() && !b.is_empty() && !cards.iter().any(|c| c.front == f) {
-        cards.push(Card { key: card_key(&f), front: f, back: b.chars().take(600).collect() });
+        cards.push(Card { key: card_key(&f), front: f, back: b.chars().take(600).collect(), img: None, clip: None });
     }
 }
 
@@ -1190,7 +1283,7 @@ mod tests {
     #[test]
     fn old_card_progress_moves_to_hashed_keys() {
         let mut s = Store { notebooks: vec![], trash: vec![], study: Default::default() };
-        let st = CardState { bx: 3, due: 9 };
+        let st = CardState { bx: 3, due: 9, ..Default::default() };
         s.study.insert("What is a pole?".into(), st);
         s.study.insert("card42".into(), st);
         rekey_study(&mut s);

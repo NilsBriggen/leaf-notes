@@ -101,6 +101,8 @@ pub(crate) enum ActiveModal {
     Share(crate::share::ShareDraft),
     /// Save or restore an encrypted `.leafbak` backup: its password, and its job while it runs.
     Leafbak(crate::vaultbak::BackupPrompt),
+    /// Flashcards proposed from the page in front (star flags and card-like notes), to keep or export to Anki.
+    StudyPack(chrome::study_pack::PackDraft),
 }
 
 impl ActiveModal {
@@ -126,6 +128,7 @@ impl ActiveModal {
             Self::Shortcuts => 17,
             Self::Share(_) => 18,
             Self::Leafbak(_) => 19,
+            Self::StudyPack(_) => 20,
         }
     }
 
@@ -348,6 +351,18 @@ pub(crate) struct CanvasState {
     /// A tap on a printed PDF page: start a note there (screen position).
     pub note_at: Option<Pos2>,
     pub heights: HashMap<u64, f32>,
+    /// The radial quick palette is open around this screen point (and since when).
+    pub radial: Option<(Pos2, f64)>,
+    /// A barrel-button press of the S Pen that may still be a tap (it opens the radial palette).
+    pub barrel: crate::chrome::pen_slots::BarrelTap,
+    /// A press on one of the favourite pen slots, until it lifts.
+    pub slot_press: Option<crate::chrome::pen_slots::SlotPress>,
+    /// Ink replay: this page (id) shows its ink as it was at this moment (Unix s); `None` shows all of it.
+    pub replay: Option<(u64, f64)>,
+    /// Height of the replay strip under the page as last drawn (the audio pill floats above it).
+    pub strip_h: f32,
+    /// A note of the split view's second page being dragged onto the page as a linked snippet.
+    pub snippet: Option<crate::canvas::split::Snippet>,
 }
 
 impl Default for CanvasState {
@@ -410,6 +425,12 @@ impl Default for CanvasState {
             make_card: None,
             note_at: None,
             heights: HashMap::new(),
+            radial: None,
+            barrel: Default::default(),
+            slot_press: None,
+            replay: None,
+            strip_h: 0.0,
+            snippet: None,
         }
     }
 }
@@ -814,6 +835,8 @@ pub(crate) const VRAM_BUDGET: usize = if cfg!(target_os = "android") { 64 * 1024
 pub(crate) struct CacheState {
     pub page_titles: Vec<String>,
     pub backlinks: Vec<(String, (usize, usize, usize))>,
+    /// The same pages with where they live and the line that links here (the backlinks panel).
+    pub backlink_rows: Vec<chrome::backlinks::Backlink>,
     pub backlinks_for: u64,
     pub open_tasks_n: usize,
     pub due_now: usize,
@@ -833,6 +856,7 @@ impl Default for CacheState {
         Self {
             page_titles: vec![],
             backlinks: vec![],
+            backlink_rows: vec![],
             backlinks_for: 0,
             open_tasks_n: 0,
             due_now: 0,

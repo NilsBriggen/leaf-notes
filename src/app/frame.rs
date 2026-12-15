@@ -68,6 +68,7 @@ impl eframe::App for NotesApp {
         let tap_on = self.st.p.tap_undo;
         // the toolbar floats over the page: a tap on it is not a tap on the page
         let toolbar = self.toolbar_rect(&ctx);
+        let mut radial_at: Option<Pos2> = None;
         ctx.input(|i| {
             let touched = i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. }));
             for e in &i.events {
@@ -103,8 +104,20 @@ impl eframe::App for NotesApp {
                             self.st.canvas.input = Input::Finger;
                         }
                     }
-                    egui::Event::Touch { force, phase, .. } => {
+                    egui::Event::Touch { force, phase, pos, .. } => {
                         let (tip, pressure) = stylus::decode(*force);
+                        // a quick, still tap with the barrel button held opens the radial quick palette there
+                        match phase {
+                            egui::TouchPhase::Start if tip == stylus::Tip::Barrel => self.st.canvas.barrel.press(i.time, *pos),
+                            egui::TouchPhase::Start => self.st.canvas.barrel.cancel(),
+                            egui::TouchPhase::Move => self.st.canvas.barrel.moved(*pos),
+                            egui::TouchPhase::End => {
+                                if let Some(at) = self.st.canvas.barrel.lift(i.time, *pos) {
+                                    radial_at = Some(at);
+                                }
+                            }
+                            egui::TouchPhase::Cancel => self.st.canvas.barrel.cancel(),
+                        }
                         if let Some(f) = pressure {
                             self.st.canvas.force = Some(f);
                             self.st.canvas.frame_force = Some(f);
@@ -136,6 +149,9 @@ impl eframe::App for NotesApp {
                 }
             }
         });
+        if let Some(at) = radial_at {
+            self.open_radial(&ctx, at);
+        }
         if let Some(act) = canvas::gestures::action(tap) {
             let redo = act == canvas::gestures::TapAction::Redo;
             self.st.canvas.current = None;
@@ -382,6 +398,7 @@ impl eframe::App for NotesApp {
         let (nb, sec, pg) = (self.nb, self.sec, self.pg);
         let crumb = format!("{}  ·  {}", self.store.notebooks[nb].name, self.store.notebooks[nb].sections[sec].name);
         let mut page_action = None;
+        let mut split_act: Option<canvas::split::SplitAction> = None;
 
         // Recompute derived library stats only when dirty, on page change, or once a minute (for newly due cards).
         let here_id = self.store.notebooks[nb].sections[sec].pages[pg].id;
@@ -392,30 +409,13 @@ impl eframe::App for NotesApp {
             self.st.cache.due_now = self.due_cards().len();
             self.st.cache.open_tasks_n = self.open_tasks().len();
             self.st.cache.conflict_pair = self.conflict_pair();
-            let here = self.store.notebooks[nb].sections[sec].pages[pg].title.trim().to_lowercase();
+            let here = self.store.notebooks[nb].sections[sec].pages[pg].title.clone();
             let all = || self.store.notebooks.iter().flat_map(|n| n.sections.iter()).flat_map(|s| s.pages.iter());
             rich::set_known_titles(all().map(|p| p.title.trim().to_lowercase()).filter(|t| !t.is_empty()).collect());
             self.st.cache.page_titles = all().filter(|p| p.id != here_id).map(|p| p.title.clone()).filter(|t| !t.trim().is_empty()).collect();
-            let needle = format!("[[{here}]]");
-            let mut backlinks = vec![];
-            if !here.is_empty() {
-                for (a, n) in self.store.notebooks.iter().enumerate() {
-                    for (b, s) in n.sections.iter().enumerate() {
-                        for (c, p) in s.pages.iter().enumerate() {
-                            if (a, b, c) != (nb, sec, pg)
-                                && p.blocks.iter().any(|bl| match &bl.kind {
-                                    Kind::Text { text, .. } => text.to_lowercase().contains(&needle),
-                                    Kind::Checklist { items } => items.iter().any(|(_, t)| t.to_lowercase().contains(&needle)),
-                                    _ => false,
-                                })
-                            {
-                                backlinks.push((p.title.clone(), (a, b, c)));
-                            }
-                        }
-                    }
-                }
-            }
-            self.st.cache.backlinks = backlinks;
+            let rows = chrome::backlinks::backlinks(&self.store, (nb, sec, pg), &here);
+            self.st.cache.backlinks = rows.iter().map(|l| (l.title.clone(), l.at)).collect();
+            self.st.cache.backlink_rows = rows;
         }
         let backlinks = self.st.cache.backlinks.clone();
         let fav = self.st.p.favorites.contains(&here_id);
@@ -464,9 +464,62 @@ impl eframe::App for NotesApp {
                     self.st.modals.push(ActiveModal::Compare { orig, copy });
                 }
             }
+            // split view: the page in front on the left, the second page on the right
+            let split_room = ui.available_width() >= canvas::split::MIN_SPLIT_W && v2 && !phone_covered && self.st.canvas.capture.is_none();
+            let other_at = self.st.p.split_with.filter(|id| *id != here_id && split_room).and_then(|id| {
+                self.store.notebooks.iter().enumerate().find_map(|(a, n)| {
+                    n.sections.iter().enumerate().find_map(|(b, s)| s.pages.iter().position(|p| p.id == id && !s.sealed()).map(|c| (a, b, c)))
+                })
+            });
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
-            page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
+            let Some(at) = other_at else {
+                page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
+                return;
+            };
+            let full = ui.available_rect_before_wrap();
+            let ratio = self.st.p.split_ratio;
+            let (left, div, right) = canvas::split::split_rects(full, ratio);
+            let mut lu = ui.new_child(egui::UiBuilder::new().max_rect(left).id_salt("split-front"));
+            page_action = canvas::page_view(&mut lu, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
+            if let Some(r) = canvas::split::divider(ui, div, full, ratio) {
+                self.st.p.split_ratio = r;
+                self.st.dirty = true;
+            }
+            let choices = self.split_choices();
+            let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(right).id_salt("split-beside"));
+            let other = &self.store.notebooks[at.0].sections[at.1].pages[at.2];
+            split_act = canvas::split::split_pane(&mut ru, other, &mut self.st, &choices, ratio);
+            ui.advance_cursor_after_rect(full);
         });
+        match split_act {
+            Some(canvas::split::SplitAction::Close) => {
+                self.st.p.split_with = None;
+                self.st.dirty = true;
+            }
+            Some(canvas::split::SplitAction::Swap) => self.swap_split(),
+            Some(canvas::split::SplitAction::Show(id)) => self.show_beside(id),
+            Some(canvas::split::SplitAction::Ratio(r)) => {
+                self.st.p.split_ratio = r;
+                self.st.dirty = true;
+            }
+            None => {}
+        }
+        // a note dragged out of the second page: under the finger until it is let go of over the page in front
+        if let Some(sn) = self.st.canvas.snippet.clone() {
+            let (pos, down) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+            match (pos, down) {
+                (Some(p), true) => {
+                    canvas::split::paint_ghost(&ctx, &sn, p);
+                    ctx.request_repaint();
+                }
+                (Some(p), false) => {
+                    self.st.canvas.snippet = None;
+                    self.drop_snippet(sn, p);
+                }
+                (None, _) => self.st.canvas.snippet = None,
+            }
+        }
+        self.radial_palette(&ctx);
         // the capsule layout carries the pen tools in its bar: no floating toolbar over the paper
         if !phone_covered && !v2 && !self.st.canvas.typing_kb && self.st.canvas.capture.is_none() && self.st.modals.is_empty() {
             self.st.canvas.dock.paper_now = self.page().paper;
@@ -487,8 +540,14 @@ impl eframe::App for NotesApp {
         // touch, capsule layout and writing mode: the lecture audio is a small pill over the page (the old desktop layout has its bar under the title)
         let pills = (self.st.nav.compact || self.st.nav.v2 || self.st.p.writing_mode) && !phone_covered;
         if pills {
+            // the pill floats over the page in front, above the replay strip
+            let mut pill_area = paper_area;
+            pill_area.max.y -= self.st.canvas.strip_h;
+            if self.st.p.split_with.is_some() && v2 && pill_area.width() >= canvas::split::MIN_SPLIT_W {
+                pill_area.max.x = canvas::split::split_rects(pill_area, self.st.p.split_ratio).0.right();
+            }
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
-            if let Some(id) = canvas::audio_pill(&ctx, paper_area, page, &mut self.st) {
+            if let Some(id) = canvas::audio_pill(&ctx, pill_area, page, &mut self.st) {
                 if let Some((a, b, c)) = self.locate(id) {
                     self.go_to(a, b, c);
                 }
@@ -590,6 +649,8 @@ impl eframe::App for NotesApp {
             Some(canvas::PageAction::Pdf(whole)) => self.export_pdf(whole),
             Some(canvas::PageAction::PdfPicture) => self.export_pdf_picture(),
             Some(canvas::PageAction::Writing) => self.set_writing_mode(true),
+            Some(canvas::PageAction::Beside(id)) => self.show_beside(id),
+            Some(canvas::PageAction::StudyPack) => self.open_study_pack(),
             Some(canvas::PageAction::ToggleFav) => {
                 let id = self.page().id;
                 if fav {

@@ -110,7 +110,7 @@ fn backup_and_restore_into_a_fresh_folder_keeps_everything() {
     app.store.notebooks[0].sections.push(plain);
     app.delete(binned_id);
     assert!(app.store.trash.iter().any(|t| matches!(&t.item, TrashItem::Page { page, .. } if page.id == binned_id)), "binned page kept with its files");
-    app.store.study.insert(card_key("What is ∮?"), CardState { bx: 3, due: 1_800_000_000 });
+    app.store.study.insert(card_key("What is ∮?"), CardState { bx: 3, due: 1_800_000_000, ..Default::default() });
 
     // one locked section opened in this session, one closed
     app.lock_section(open_sec, PW_OPEN).unwrap();

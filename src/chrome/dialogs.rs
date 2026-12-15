@@ -184,6 +184,11 @@ impl NotesApp {
                     self.st.modals.push(ActiveModal::Share(d));
                 }
             }
+            ActiveModal::StudyPack(d) => {
+                if let Some(d) = self.study_pack_window(ctx, d) {
+                    self.st.modals.push(ActiveModal::StudyPack(d));
+                }
+            }
         }
     }
 
@@ -329,11 +334,47 @@ impl NotesApp {
                             egui::ScrollArea::vertical().id_salt(("study-card", i)).max_height(max_card_h).show(ui, |ui| {
                                 ui.set_min_height(140.0f32.min(max_card_h));
                                 let _ = rich::view(ui, &card.front, 20.0, 0, &colors);
+                                // a lecture card: the ink written then
+                                if let Some(file) = &card.img {
+                                    if let Some(t) = crate::canvas::split::texture(ui, &mut self.st, file) {
+                                        let s = t.size_vec2();
+                                        let w = s.x.min(ui.available_width()).min(520.0);
+                                        let size = Vec2::new(w, w * s.y / s.x.max(1.0)).min(Vec2::new(520.0, 260.0));
+                                        let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+                                        ui.painter().rect_filled(r.expand(4.0), 8.0, Color32::WHITE);
+                                        ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                                    } else {
+                                        ui.spinner();
+                                    }
+                                }
                                 if sd.shown {
                                     ui.add_space(10.0);
                                     ui.separator();
                                     ui.add_space(10.0);
                                     let _ = rich::view(ui, &card.back, 16.0, 0, &colors);
+                                    // … and what was said
+                                    if let Some(clip) = &card.clip {
+                                        ui.add_space(6.0);
+                                        if ui
+                                            .add(crate::touch::button(tfi!(
+                                                icons::PLAY,
+                                                "Play the lecture ({len} s)",
+                                                len = format!("{:.0}", clip.to - clip.from)
+                                            )))
+                                            .clicked()
+                                        {
+                                            match crate::audio::Player::open(&files_path(&clip.file), new_id()) {
+                                                Ok(pl) => {
+                                                    pl.set_speed(self.st.audio.speed);
+                                                    pl.seek(clip.from);
+                                                    pl.set_playing(true);
+                                                    self.st.audio.player = Some(pl);
+                                                    self.st.audio.player_page = None;
+                                                }
+                                                Err(e) => self.st.warn(tf!("Can't play the recording: {e}", e = e)),
+                                            }
+                                        }
+                                    }
                                 }
                             });
                         });
@@ -415,19 +456,13 @@ impl NotesApp {
             });
             let state = self.store.study.entry(key).or_default();
             sd.queue.remove(0);
-            match k {
-                0 => {
-                    state.bx = state.bx.saturating_sub(2);
-                    state.due = now_secs() + 600;
-                    let at = sd.queue.len().min(3);
-                    sd.queue.insert(at, i);
-                    if !sd.missed.contains(&i) {
-                        sd.missed.push(i);
-                    }
-                }
-                n => {
-                    state.bx = (state.bx + n as u8).min(5);
-                    state.due = now_secs() + STUDY_DAYS[state.bx as usize] * 86_400;
+            // SM-2: Again = quality 1, Good = 4, Easy = 5
+            state.review([1, 4, 5][k.min(2)], now_secs());
+            if k == 0 {
+                let at = sd.queue.len().min(3);
+                sd.queue.insert(at, i);
+                if !sd.missed.contains(&i) {
+                    sd.missed.push(i);
                 }
             }
             sd.tally[k] += 1;
