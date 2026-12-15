@@ -215,7 +215,10 @@ jobs:
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.1.12297006"
           # cargo-apk has no --locked flag: check Cargo.lock up front, so the build can't change it
           cargo fetch --locked
-          cargo apk build --release --lib -p leafnotes
+          # cargo-apk 0.10.0 rejects a root Cargo.toml containing [workspace]; strip the
+          # 2-line [workspace] header for the APK build only (leafnotes-core is a path dep).
+          python3 -c 'import pathlib, re; p = pathlib.Path("Cargo.toml"); p.write_text(re.sub(r"(?ms)^\[workspace\]\n.*?\n\n", "", p.read_text(), count=1))'
+          cargo apk build --release --lib
           # the Java part (file picker, sharing, key store); the app can't start without it
           sh tools/android-java.sh target/release/apk/LeafNotes.apk
           cp target/release/apk/LeafNotes.apk "LeafNotes-${{ env.VERSION }}-arm64.apk"
