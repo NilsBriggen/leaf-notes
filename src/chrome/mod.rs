@@ -57,23 +57,14 @@ pub(crate) fn warn_color(ui: &egui::Ui) -> Color32 {
 /// Ribbon button: icon over a small label.
 pub(crate) fn rbtn(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -> egui::Response {
     let label = tr(label);
-    let lw = ui
-        .painter()
-        .layout_no_wrap(
-            label.to_string(),
-            FontId::proportional(11.0),
-            Color32::WHITE,
-        )
-        .size()
-        .x;
+    let lw = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(11.0), Color32::WHITE).size().x;
     let (rect, r) = ui.allocate_exact_size(Vec2::new((lw + 14.0).max(50.0), 50.0), Sense::click());
     let v = ui.visuals();
     let acc = accent(ui);
     if selected {
         ui.painter().rect_filled(rect, 6.0, v.selection.bg_fill);
     } else if r.hovered() {
-        ui.painter()
-            .rect_filled(rect, 6.0, v.widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(rect, 6.0, v.widgets.hovered.weak_bg_fill);
     }
     let col = if !ui.is_enabled() {
         v.weak_text_color()
@@ -82,116 +73,52 @@ pub(crate) fn rbtn(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -
     } else {
         v.text_color()
     };
-    ui.painter().text(
-        rect.center_top() + Vec2::new(0.0, 17.0),
-        Align2::CENTER_CENTER,
-        icon,
-        FontId::proportional(18.0),
-        col,
-    );
+    ui.painter().text(rect.center_top() + Vec2::new(0.0, 17.0), Align2::CENTER_CENTER, icon, FontId::proportional(18.0), col);
     ui.painter().text(
         rect.center_bottom() - Vec2::new(0.0, 10.0),
         Align2::CENTER_CENTER,
         label,
         FontId::proportional(11.0),
-        if ui.is_enabled() {
-            v.text_color()
-        } else {
-            v.weak_text_color()
-        },
+        if ui.is_enabled() { v.text_color() } else { v.weak_text_color() },
     );
     focus_ring(ui, &r, rect, 6.0);
-    r.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
-    });
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label));
     r
 }
 
 /// A visible ring around the widget that keyboard focus is on (Tab moves it).
 pub(crate) fn focus_ring(ui: &egui::Ui, r: &egui::Response, rect: Rect, radius: f32) {
     if r.has_focus() {
-        ui.painter().rect_stroke(
-            rect.expand(2.0),
-            radius + 2.0,
-            EStroke::new(2.0, accent(ui)),
-            egui::StrokeKind::Outside,
-        );
+        ui.painter().rect_stroke(rect.expand(2.0), radius + 2.0, EStroke::new(2.0, accent(ui)), egui::StrokeKind::Outside);
     }
 }
 
 /// A two-or-more-way switch drawn as one pill (like the tabs): returns the option clicked.
-pub(crate) fn segmented(
-    ui: &mut egui::Ui,
-    options: &[(&str, &str)],
-    selected: usize,
-) -> Option<usize> {
+pub(crate) fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], selected: usize) -> Option<usize> {
     let font = FontId::proportional(13.0);
     let w = crate::touch::tap(
-        options
-            .iter()
-            .map(|(l, _)| {
-                ui.painter()
-                    .layout_no_wrap(tr(l).to_string(), font.clone(), Color32::WHITE)
-                    .size()
-                    .x
-            })
-            .fold(0.0, f32::max)
-            + 22.0,
+        options.iter().map(|(l, _)| ui.painter().layout_no_wrap(tr(l).to_string(), font.clone(), Color32::WHITE).size().x).fold(0.0, f32::max) + 22.0,
     );
     let h = ui.spacing().interact_size.y.max(26.0);
-    let (track, _) =
-        ui.allocate_exact_size(Vec2::new(w * options.len() as f32 + 6.0, h), Sense::hover());
+    let (track, _) = ui.allocate_exact_size(Vec2::new(w * options.len() as f32 + 6.0, h), Sense::hover());
     let v = ui.visuals().clone();
-    ui.painter().rect_filled(
-        track,
-        h / 2.0,
-        if v.dark_mode {
-            Color32::from_rgb(30, 36, 37)
-        } else {
-            Color32::from_rgb(222, 229, 226)
-        },
-    );
+    ui.painter().rect_filled(track, h / 2.0, if v.dark_mode { Color32::from_rgb(30, 36, 37) } else { Color32::from_rgb(222, 229, 226) });
     let mut picked = None;
     for (i, (label, tip)) in options.iter().enumerate() {
-        let r = Rect::from_min_size(
-            track.min + Vec2::new(3.0 + i as f32 * w, 3.0),
-            Vec2::new(w, h - 6.0),
-        );
+        let r = Rect::from_min_size(track.min + Vec2::new(3.0 + i as f32 * w, 3.0), Vec2::new(w, h - 6.0));
         // the pill is drawn inside the track; the finger target is the track's full height
-        let hit = if crate::touch::on() {
-            Rect::from_min_size(Pos2::new(r.left(), track.top()), Vec2::new(r.width(), h))
-        } else {
-            r
-        };
+        let hit = if crate::touch::on() { Rect::from_min_size(Pos2::new(r.left(), track.top()), Vec2::new(r.width(), h)) } else { r };
         let resp = ui.interact(hit, ui.scope_id().with(("seg", label)), Sense::click());
         focus_ring(ui, &resp, r, (h - 6.0) / 2.0);
         let label = tr(label).to_string();
-        resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == selected, &label)
-        });
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == selected, &label));
         if i == selected {
-            ui.painter().add(egui::Shape::rect_filled(
-                r.translate(Vec2::new(0.0, 1.0)),
-                (h - 6.0) / 2.0,
-                Color32::from_black_alpha(18),
-            ));
-            ui.painter()
-                .rect_filled(r, (h - 6.0) / 2.0, v.extreme_bg_color);
+            ui.painter().add(egui::Shape::rect_filled(r.translate(Vec2::new(0.0, 1.0)), (h - 6.0) / 2.0, Color32::from_black_alpha(18)));
+            ui.painter().rect_filled(r, (h - 6.0) / 2.0, v.extreme_bg_color);
         } else if resp.hovered() {
-            ui.painter()
-                .rect_filled(r, (h - 6.0) / 2.0, v.widgets.hovered.weak_bg_fill);
+            ui.painter().rect_filled(r, (h - 6.0) / 2.0, v.widgets.hovered.weak_bg_fill);
         }
-        ui.painter().text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            &label,
-            font.clone(),
-            if i == selected {
-                accent(ui)
-            } else {
-                v.text_color()
-            },
-        );
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, &label, font.clone(), if i == selected { accent(ui) } else { v.text_color() });
         if resp.tip(*tip).clicked() {
             picked = Some(i);
         }
@@ -215,30 +142,15 @@ pub(crate) const PEN_COLORS: [[u8; 4]; 8] = [
 pub(crate) fn swatch(ui: &mut egui::Ui, c: [u8; 4], selected: bool) -> egui::Response {
     // drawn 18 dp; on a finger layout the hit rect around the dot is 44 dp
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(crate::touch::tap(18.0)), Sense::click());
-    ui.painter()
-        .circle_filled(r.center(), 7.0, c4([c[0], c[1], c[2], 255]));
+    ui.painter().circle_filled(r.center(), 7.0, c4([c[0], c[1], c[2], 255]));
     let lum = 0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32;
     if ui.visuals().dark_mode && lum < 95.0 {
-        ui.painter().circle_stroke(
-            r.center(),
-            7.0,
-            EStroke::new(1.0, Color32::from_white_alpha(150)),
-        );
+        ui.painter().circle_stroke(r.center(), 7.0, EStroke::new(1.0, Color32::from_white_alpha(150)));
     }
     if selected || resp.hovered() {
-        ui.painter().circle_stroke(
-            r.center(),
-            8.5,
-            EStroke::new(1.5, ui.visuals().text_color()),
-        );
+        ui.painter().circle_stroke(r.center(), 8.5, EStroke::new(1.5, ui.visuals().text_color()));
     }
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
-        )
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])));
     resp
 }
 
@@ -252,41 +164,23 @@ pub(crate) fn remember_color(v: &mut Vec<[u8; 4]>, c: [u8; 4]) {
     v.truncate(4);
 }
 
-pub(crate) fn labelled_slider(
-    ui: &mut egui::Ui,
-    caption: &str,
-    width: f32,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    tip: &str,
-) {
+pub(crate) fn labelled_slider(ui: &mut egui::Ui, caption: &str, width: f32, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
     ui.horizontal(|ui| {
         let start = ui.cursor().left();
         let label = ui.label(RichText::new(tr(caption)).size(11.5).weak());
-        ui.spacing_mut().slider_width =
-            (width - (ui.cursor().left() - start)).max(crate::touch::tap(40.0));
-        ui.add(egui::Slider::new(value, range).show_value(false))
-            .labelled_by(label.id)
-            .tip(tip);
+        ui.spacing_mut().slider_width = (width - (ui.cursor().left() - start)).max(crate::touch::tap(40.0));
+        ui.add(egui::Slider::new(value, range).show_value(false)).labelled_by(label.id).tip(tip);
     });
 }
 
 /// Small square ribbon button used for text formatting.
 pub(crate) fn sbtn(ui: &mut egui::Ui, text: RichText, tip: &str, selected: bool) -> egui::Response {
-    let b = crate::touch::button(text)
-        .min_tap(Vec2::new(28.0, 22.0))
-        .selected(selected)
-        .frame_when_inactive(false);
+    let b = crate::touch::button(text).min_tap(Vec2::new(28.0, 22.0)).selected(selected).frame_when_inactive(false);
     ui.add(b).tip(tip)
 }
 
 /// A captioned ribbon group optionally followed by a vertical divider.
-pub(crate) fn group(
-    ui: &mut egui::Ui,
-    caption: &str,
-    divider: bool,
-    add: impl FnOnce(&mut egui::Ui),
-) {
+pub(crate) fn group(ui: &mut egui::Ui, caption: &str, divider: bool, add: impl FnOnce(&mut egui::Ui)) {
     let caption = tr(caption);
     // room for two rows of controls in every group: captions line up and the ribbon keeps its height across tabs
     let h = (ui.spacing().interact_size.y * 2.0 + 6.0).max(52.0);
@@ -300,32 +194,14 @@ pub(crate) fn group(
             .response
             .rect;
         if captions {
-            let g = ui.painter().layout_no_wrap(
-                caption.to_string(),
-                FontId::proportional(10.5),
-                ui.visuals().weak_text_color(),
-            );
-            let (cr, _) = ui.allocate_exact_size(
-                Vec2::new(r.width().max(g.size().x + 8.0), 13.0),
-                Sense::hover(),
-            );
-            ui.painter().galley(
-                cr.center() - g.size() / 2.0,
-                g,
-                ui.visuals().weak_text_color(),
-            );
+            let g = ui.painter().layout_no_wrap(caption.to_string(), FontId::proportional(10.5), ui.visuals().weak_text_color());
+            let (cr, _) = ui.allocate_exact_size(Vec2::new(r.width().max(g.size().x + 8.0), 13.0), Sense::hover());
+            ui.painter().galley(cr.center() - g.size() / 2.0, g, ui.visuals().weak_text_color());
         }
     });
     if divider {
-        let (r, _) = ui.allocate_exact_size(
-            Vec2::new(9.0, if captions { h + 12.0 } else { h }),
-            Sense::hover(),
-        );
-        ui.painter().vline(
-            r.center().x,
-            r.y_range().shrink(6.0),
-            EStroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
-        );
+        let (r, _) = ui.allocate_exact_size(Vec2::new(9.0, if captions { h + 12.0 } else { h }), Sense::hover());
+        ui.painter().vline(r.center().x, r.y_range().shrink(6.0), EStroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
     }
 }
 
@@ -338,10 +214,7 @@ pub(crate) fn day_name(secs: u64) -> String {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let (day, m) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
+    let (day, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
     format!("{:04}-{m:02}-{day:02}", yoe + era * 400 + (m <= 2) as i64)
 }
 
@@ -354,8 +227,7 @@ pub(crate) fn short_date(secs: u64) -> String {
     without_year(&format_date(secs, false))
 }
 fn without_year(d: &str) -> String {
-    d.rsplit_once(' ')
-        .map_or(d.to_string(), |(a, _)| a.trim_end_matches(',').to_string())
+    d.rsplit_once(' ').map_or(d.to_string(), |(a, _)| a.trim_end_matches(',').to_string())
 }
 
 /// This device's offset from UTC in seconds at that moment (summer time included).
@@ -376,13 +248,7 @@ pub(crate) fn local_offset(secs: u64) -> i64 {
         let mut tz: TIME_ZONE_INFORMATION = std::mem::zeroed();
         let r = GetTimeZoneInformation(&mut tz);
         if r != u32::MAX {
-            return -((tz.Bias
-                + if r == 2 {
-                    tz.DaylightBias
-                } else {
-                    tz.StandardBias
-                }) as i64)
-                * 60;
+            return -((tz.Bias + if r == 2 { tz.DaylightBias } else { tz.StandardBias }) as i64) * 60;
         }
     }
     #[allow(unreachable_code)]
@@ -405,37 +271,12 @@ fn format_utc(secs: u64, time: bool) -> String {
         let m = if mp < 10 { mp + 3 } else { mp - 9 };
         (yoe + era * 400 + (m <= 2) as i64, m, d)
     };
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    const DAYS: [&str; 7] = [
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-    ];
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const DAYS: [&str; 7] = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
     let (wd, mo) = (DAYS[days.rem_euclid(7) as usize], MONTHS[(m - 1) as usize]);
     let mut s = match crate::i18n::code() {
         "de" => format!("{}, {d}. {} {y}", tr(wd), tr(mo)),
-        "fr" => format!(
-            "{} {d} {} {y}",
-            tr(wd).to_lowercase(),
-            tr(mo).to_lowercase()
-        ),
+        "fr" => format!("{} {d} {} {y}", tr(wd).to_lowercase(), tr(mo).to_lowercase()),
         _ => format!("{wd}, {mo} {d}, {y}"),
     };
     if time {
@@ -448,11 +289,7 @@ fn format_utc(secs: u64, time: bool) -> String {
 pub(crate) fn due_day(text: &str) -> Option<i64> {
     let at = text.find('@')?;
     let d = text.get(at + 1..at + 11)?;
-    let (y, m, day) = (
-        d.get(0..4)?.parse::<i64>().ok()?,
-        d.get(5..7)?.parse::<i64>().ok()?,
-        d.get(8..10)?.parse::<i64>().ok()?,
-    );
+    let (y, m, day) = (d.get(0..4)?.parse::<i64>().ok()?, d.get(5..7)?.parse::<i64>().ok()?, d.get(8..10)?.parse::<i64>().ok()?);
     if !(1..=12).contains(&m) || !(1..=31).contains(&day) || d.as_bytes()[4] != b'-' {
         return None;
     }
@@ -485,15 +322,7 @@ pub(crate) const COMMANDS: [&str; 11] = [
 pub(crate) type SwitchHit = (f32, String, String, (usize, usize, usize));
 
 /// A search result: (only a near miss, where the page is, title, notebook › section, the page's text, match start, match end).
-pub(crate) type SearchHit = (
-    bool,
-    (usize, usize, usize),
-    String,
-    String,
-    String,
-    usize,
-    usize,
-);
+pub(crate) type SearchHit = (bool, (usize, usize, usize), String, String, String, usize, usize);
 
 /// A study session: the deck, what's left to go, and how it went.
 pub(crate) struct Study {
@@ -542,89 +371,57 @@ pub(crate) fn ago(t: u64) -> String {
 
 pub(crate) fn heading(ui: &mut egui::Ui, text: &str) {
     let text = tr(text);
-    ui.label(
-        RichText::new(text)
-            .font(rich::serif(22.0))
-            .color(ui.visuals().strong_text_color()),
-    );
+    ui.label(RichText::new(text).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
     ui.add_space(2.0);
 }
 
 /// One setting: name and explanation on the left, its control on the right.
 pub(crate) fn row(ui: &mut egui::Ui, title: &str, desc: &str, control: impl FnOnce(&mut egui::Ui)) {
     let (title, desc) = (tr(title), tr(desc));
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
-        .corner_radius(10)
-        .inner_margin(egui::Margin::symmetric(14, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if ui.available_width() < 420.0 {
-                ui.label(
-                    RichText::new(title)
-                        .size(14.0)
-                        .color(ui.visuals().strong_text_color()),
-                );
+    egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if ui.available_width() < 420.0 {
+            ui.label(RichText::new(title).size(14.0).color(ui.visuals().strong_text_color()));
+            ui.label(RichText::new(desc).size(12.0).weak());
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                control(ui)
+            });
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_max_width((ui.available_width() - 230.0).max(160.0));
+                ui.label(RichText::new(title).size(14.0).color(ui.visuals().strong_text_color()));
                 ui.label(RichText::new(desc).size(12.0).weak());
-                ui.add_space(2.0);
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     control(ui)
                 });
-                return;
-            }
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_max_width((ui.available_width() - 230.0).max(160.0));
-                    ui.label(
-                        RichText::new(title)
-                            .size(14.0)
-                            .color(ui.visuals().strong_text_color()),
-                    );
-                    ui.label(RichText::new(desc).size(12.0).weak());
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        control(ui)
-                    });
-                });
             });
         });
+    });
 }
 
 /// Settings row whose choices sit on their own line under the description, in reading order.
-pub(crate) fn row_below(
-    ui: &mut egui::Ui,
-    title: &str,
-    desc: &str,
-    control: impl FnOnce(&mut egui::Ui),
-) {
+pub(crate) fn row_below(ui: &mut egui::Ui, title: &str, desc: &str, control: impl FnOnce(&mut egui::Ui)) {
     let (title, desc) = (tr(title), tr(desc));
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
-        .corner_radius(10)
-        .inner_margin(egui::Margin::symmetric(14, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(title)
-                    .size(14.0)
-                    .color(ui.visuals().strong_text_color()),
-            );
-            ui.label(RichText::new(desc).size(12.0).weak());
-            ui.add_space(2.0);
-            ui.horizontal_wrapped(control);
-        });
+    egui::Frame::new().fill(ui.visuals().faint_bg_color).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(title).size(14.0).color(ui.visuals().strong_text_color()));
+        ui.label(RichText::new(desc).size(12.0).weak());
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(control);
+    });
 }
 
 /// An on/off switch in the accent colour.
 pub(crate) fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     // the switch is drawn 42x24; on a finger layout its hit rect grows around it to 44 dp
-    let (hit, mut r) = ui.allocate_exact_size(
-        crate::touch::tap_size(Vec2::new(42.0, 24.0)),
-        Sense::click(),
-    );
+    let (hit, mut r) = ui.allocate_exact_size(crate::touch::tap_size(Vec2::new(42.0, 24.0)), Sense::click());
     let rect = Rect::from_center_size(hit.center(), Vec2::new(42.0, 24.0));
     if r.clicked() {
         *on = !*on;
@@ -632,31 +429,14 @@ pub(crate) fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     }
     let t = ui.ctx().animate_bool_responsive(r.id, *on);
     let v = ui.visuals();
-    let track = if *on {
-        accent_base()
-    } else {
-        v.widgets
-            .inactive
-            .weak_bg_fill
-            .gamma_multiply(if v.dark_mode { 1.6 } else { 0.92 })
-    };
+    let track = if *on { accent_base() } else { v.widgets.inactive.weak_bg_fill.gamma_multiply(if v.dark_mode { 1.6 } else { 0.92 }) };
     ui.painter().rect_filled(rect, 12.0, track);
     if !*on {
-        ui.painter().rect_stroke(
-            rect,
-            12.0,
-            v.widgets.noninteractive.bg_stroke,
-            egui::StrokeKind::Inside,
-        );
+        ui.painter().rect_stroke(rect, 12.0, v.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
     }
     let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, t);
-    ui.painter().circle_filled(
-        Pos2::new(x, rect.center().y + 0.5),
-        9.5,
-        Color32::from_black_alpha(30),
-    );
-    ui.painter()
-        .circle_filled(Pos2::new(x, rect.center().y), 9.0, Color32::WHITE);
+    ui.painter().circle_filled(Pos2::new(x, rect.center().y + 0.5), 9.5, Color32::from_black_alpha(30));
+    ui.painter().circle_filled(Pos2::new(x, rect.center().y), 9.0, Color32::WHITE);
     focus_ring(ui, &r, rect, 12.0);
     let on = *on;
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, ""));
@@ -664,20 +444,9 @@ pub(crate) fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 }
 
 /// One line of text that ends in "…" where it doesn't fit, instead of being cut mid-letter.
-pub(crate) fn one_line(
-    painter: &egui::Painter,
-    text: &str,
-    font: FontId,
-    color: Color32,
-    max_width: f32,
-) -> std::sync::Arc<egui::Galley> {
+pub(crate) fn one_line(painter: &egui::Painter, text: &str, font: FontId, color: Color32, max_width: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
-    job.wrap = egui::text::TextWrapping {
-        max_width: max_width.max(10.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
+    job.wrap = egui::text::TextWrapping { max_width: max_width.max(10.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     painter.layout_job(job)
 }
 
@@ -695,11 +464,7 @@ pub(crate) fn nav_item(
 ) -> egui::Response {
     if let Some((rpanel, rid, buf)) = &mut st.nav.rename {
         if *rpanel == panel && *rid == id {
-            let r = ui.add(
-                egui::TextEdit::singleline(buf)
-                    .desired_width(f32::INFINITY)
-                    .id(egui::Id::unique(("rename", panel, id))),
-            );
+            let r = ui.add(egui::TextEdit::singleline(buf).desired_width(f32::INFINITY).id(egui::Id::unique(("rename", panel, id))));
             if !r.has_focus() && !r.lost_focus() {
                 r.request_focus();
             }
@@ -714,36 +479,22 @@ pub(crate) fn nav_item(
     let v = ui.visuals();
     let raised = color.is_some();
     if selected && raised {
-        ui.painter().rect_filled(
-            rect.translate(Vec2::new(0.0, 1.5)),
-            10.0,
-            Color32::from_black_alpha(if v.dark_mode { 60 } else { 14 }),
-        );
+        ui.painter().rect_filled(rect.translate(Vec2::new(0.0, 1.5)), 10.0, Color32::from_black_alpha(if v.dark_mode { 60 } else { 14 }));
         ui.painter().rect_filled(rect, 10.0, v.extreme_bg_color);
     } else if selected {
         ui.painter().rect_filled(rect, 10.0, v.selection.bg_fill);
     } else if r.hovered() {
-        ui.painter()
-            .rect_filled(rect, 10.0, v.widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(rect, 10.0, v.widgets.hovered.weak_bg_fill);
     }
     let mut x = rect.left() + 12.0 + indent as f32 * 16.0;
     if indent > 0 {
-        ui.painter().vline(
-            x - 9.0,
-            rect.y_range().shrink(9.0),
-            EStroke::new(1.5, v.widgets.noninteractive.bg_stroke.color),
-        );
+        ui.painter().vline(x - 9.0, rect.y_range().shrink(9.0), EStroke::new(1.5, v.widgets.noninteractive.bg_stroke.color));
     }
     if let Some(c) = color {
-        ui.painter()
-            .circle_filled(Pos2::new(x + 4.0, rect.center().y), 5.0, c);
+        ui.painter().circle_filled(Pos2::new(x + 4.0, rect.center().y), 5.0, c);
         x += 18.0;
     }
-    let top = if sub.is_some() {
-        rect.top() + 17.0
-    } else {
-        rect.center().y
-    };
+    let top = if sub.is_some() { rect.top() + 17.0 } else { rect.center().y };
     let painter = ui.painter_at(rect.shrink2(Vec2::new(10.0, 2.0)));
     let font = FontId::proportional(if indent > 0 { 13.5 } else { 14.5 });
     let room = rect.right() - 10.0 - x;
@@ -751,23 +502,9 @@ pub(crate) fn nav_item(
         let g = one_line(&painter, text, font, color, room);
         painter.galley(Pos2::new(x, y - g.size().y / 2.0), g, color);
     };
-    line(
-        name,
-        font,
-        if selected {
-            v.strong_text_color()
-        } else {
-            v.text_color()
-        },
-        top,
-    );
+    line(name, font, if selected { v.strong_text_color() } else { v.text_color() }, top);
     if let Some(s) = sub {
-        line(
-            &s,
-            FontId::proportional(11.5),
-            v.weak_text_color(),
-            rect.top() + 36.0,
-        );
+        line(&s, FontId::proportional(11.5), v.weak_text_color(), rect.top() + 36.0);
     }
     if r.double_clicked() {
         st.nav.rename = Some((panel, id, name.to_string()));
@@ -778,34 +515,12 @@ pub(crate) fn nav_item(
 }
 
 /// A pen in the case: pulled up a little when it's the one in hand (None = highlighter).
-pub(crate) fn pen_icon(
-    ui: &mut egui::Ui,
-    col: Color32,
-    selected: bool,
-    kind: Option<PenKind>,
-) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(
-        crate::touch::tap_size(Vec2::new(30.0, 54.0)),
-        Sense::click(),
-    );
+pub(crate) fn pen_icon(ui: &mut egui::Ui, col: Color32, selected: bool, kind: Option<PenKind>) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(crate::touch::tap_size(Vec2::new(30.0, 54.0)), Sense::click());
     if selected || r.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            8.0,
-            if selected {
-                ui.visuals().selection.bg_fill
-            } else {
-                ui.visuals().widgets.hovered.weak_bg_fill
-            },
-        );
+        ui.painter().rect_filled(rect, 8.0, if selected { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.hovered.weak_bg_fill });
     }
-    draw_pen(
-        ui.painter(),
-        rect.center_top() + Vec2::new(0.0, if selected { 3.0 } else { 8.0 }),
-        1.0,
-        kind,
-        col,
-    );
+    draw_pen(ui.painter(), rect.center_top() + Vec2::new(0.0, if selected { 3.0 } else { 8.0 }), 1.0, kind, col);
     focus_ring(ui, &r, rect, 8.0);
     let name = kind.map_or(tr("Highlighter"), |k| tr(k.name())).to_string();
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
@@ -816,11 +531,7 @@ pub(crate) fn pen_icon(
 fn draw_pen(p: &egui::Painter, tip: Pos2, scale: f32, kind: Option<PenKind>, col: Color32) {
     let at = |x: f32, y: f32| tip + Vec2::new(x, y) * scale;
     let poly = |pts: &[(f32, f32)], fill: Color32| {
-        p.add(egui::Shape::convex_polygon(
-            pts.iter().map(|q| at(q.0, q.1)).collect(),
-            fill,
-            EStroke::NONE,
-        ));
+        p.add(egui::Shape::convex_polygon(pts.iter().map(|q| at(q.0, q.1)).collect(), fill, EStroke::NONE));
     };
     let rect = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32, fill: Color32| {
         p.rect_filled(Rect::from_min_max(at(x0, y0), at(x1, y1)), r * scale, fill);
@@ -837,43 +548,22 @@ fn draw_pen(p: &egui::Painter, tip: Pos2, scale: f32, kind: Option<PenKind>, col
         Some(PenKind::Fountain) => {
             body(9.0, 17.0, col);
             rect(-4.5, 13.0, 4.5, 17.5, 1.0, dark);
-            poly(
-                &[
-                    (-4.0, 13.5),
-                    (4.0, 13.5),
-                    (1.1, 2.0),
-                    (0.0, 0.0),
-                    (-1.1, 2.0),
-                ],
-                gold,
-            );
-            p.line_segment(
-                [at(0.0, 2.5), at(0.0, 9.0)],
-                EStroke::new(0.9 * scale, dark),
-            );
+            poly(&[(-4.0, 13.5), (4.0, 13.5), (1.1, 2.0), (0.0, 0.0), (-1.1, 2.0)], gold);
+            p.line_segment([at(0.0, 2.5), at(0.0, 9.0)], EStroke::new(0.9 * scale, dark));
             p.circle_filled(at(0.0, 9.6), 1.1 * scale, dark);
             rect(-4.5, 24.0, 4.5, 25.5, 0.0, gold);
         }
         Some(PenKind::Ballpoint) => {
             body(7.5, 15.0, col);
-            poly(
-                &[(-3.75, 15.5), (3.75, 15.5), (1.0, 4.0), (-1.0, 4.0)],
-                metal,
-            );
+            poly(&[(-3.75, 15.5), (3.75, 15.5), (1.0, 4.0), (-1.0, 4.0)], metal);
             p.circle_filled(at(0.0, 3.2), 1.3 * scale, col);
             rect(3.0, 22.0, 4.8, 36.0, 0.8, metal);
         }
         Some(PenKind::Pencil) => {
             let wood = Color32::from_rgb(232, 196, 140);
             body(9.0, 16.0, col);
-            p.line_segment(
-                [at(-1.5, 16.0), at(-1.5, 38.0)],
-                EStroke::new(0.8 * scale, Color32::from_black_alpha(40)),
-            );
-            p.line_segment(
-                [at(1.5, 16.0), at(1.5, 38.0)],
-                EStroke::new(0.8 * scale, Color32::from_black_alpha(40)),
-            );
+            p.line_segment([at(-1.5, 16.0), at(-1.5, 38.0)], EStroke::new(0.8 * scale, Color32::from_black_alpha(40)));
+            p.line_segment([at(1.5, 16.0), at(1.5, 38.0)], EStroke::new(0.8 * scale, Color32::from_black_alpha(40)));
             poly(&[(-4.5, 16.5), (4.5, 16.5), (0.0, 1.0)], wood);
             poly(&[(-1.9, 7.0), (1.9, 7.0), (0.0, 1.0)], dark);
             rect(-4.5, 38.0, 4.5, 40.5, 0.0, metal);
@@ -883,22 +573,13 @@ fn draw_pen(p: &egui::Painter, tip: Pos2, scale: f32, kind: Option<PenKind>, col
             body(6.5, 18.0, col);
             rect(-4.0, 13.0, 4.0, 18.5, 1.5, dark);
             poly(&[(-4.0, 13.5), (4.0, 13.5), (4.0, 4.5), (-4.0, 1.0)], metal);
-            p.line_segment(
-                [at(-4.0, 1.2), at(4.0, 4.6)],
-                EStroke::new(1.6 * scale, col),
-            );
-            p.line_segment(
-                [at(0.0, 3.5), at(0.0, 10.0)],
-                EStroke::new(0.8 * scale, dark),
-            );
+            p.line_segment([at(-4.0, 1.2), at(4.0, 4.6)], EStroke::new(1.6 * scale, col));
+            p.line_segment([at(0.0, 3.5), at(0.0, 10.0)], EStroke::new(0.8 * scale, dark));
         }
         Some(PenKind::Marker) => {
             body(12.0, 15.0, col);
             rect(-6.0, 12.0, 6.0, 15.5, 1.0, dark);
-            poly(
-                &[(-3.5, 12.5), (3.5, 12.5), (2.6, 3.5), (-2.6, 3.5)],
-                Color32::from_rgb(235, 235, 235),
-            );
+            poly(&[(-3.5, 12.5), (3.5, 12.5), (2.6, 3.5), (-2.6, 3.5)], Color32::from_rgb(235, 235, 235));
             rect(-2.6, 1.5, 2.6, 5.0, 2.5, col);
         }
         None => {
@@ -914,42 +595,22 @@ fn draw_pen(p: &egui::Painter, tip: Pos2, scale: f32, kind: Option<PenKind>, col
 mod tests {
     #[test]
     fn dates() {
-        let _turn = crate::i18n::LANG_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::i18n::set("en");
-        assert_eq!(
-            super::format_utc(1_793_793_555, false),
-            "Wednesday, November 4, 2026"
-        );
-        assert_eq!(
-            super::due_day("hand in @2026-11-04 please"),
-            Some(1_793_793_555 / 86_400)
-        );
+        assert_eq!(super::format_utc(1_793_793_555, false), "Wednesday, November 4, 2026");
+        assert_eq!(super::due_day("hand in @2026-11-04 please"), Some(1_793_793_555 / 86_400));
         assert_eq!(super::due_day("mail me @ noon"), None);
-        for (lang, want) in [
-            ("de", "Mittwoch, 4. November"),
-            ("fr", "mercredi 4 novembre"),
-            ("en", "Wednesday, November 4"),
-        ] {
+        for (lang, want) in [("de", "Mittwoch, 4. November"), ("fr", "mercredi 4 novembre"), ("en", "Wednesday, November 4")] {
             crate::i18n::set(lang);
-            assert_eq!(
-                super::without_year(&super::format_utc(1_793_793_555, false)),
-                want
-            );
+            assert_eq!(super::without_year(&super::format_utc(1_793_793_555, false)), want);
         }
         assert!(super::local_offset(1_793_793_555).abs() <= 14 * 3600);
     }
 
     #[test]
     fn search_snippet_cleans_latex() {
-        let s = super::search_tasks::clean_snippet(
-            r"$$\sum_{k=0}^{\infty} \frac{\sin((2k+1)t)}{2k+1}$$",
-        );
+        let s = super::search_tasks::clean_snippet(r"$$\sum_{k=0}^{\infty} \frac{\sin((2k+1)t)}{2k+1}$$");
         assert!(s.contains('∑') && s.contains('∞'), "{s}");
-        assert!(
-            !s.contains("fracsin"),
-            "must not concatenate stripped LaTeX tokens: {s}"
-        );
+        assert!(!s.contains("fracsin"), "must not concatenate stripped LaTeX tokens: {s}");
     }
 }

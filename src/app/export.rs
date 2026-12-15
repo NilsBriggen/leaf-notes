@@ -6,19 +6,10 @@ impl NotesApp {
         let page = self.page().clone();
         let name = format!(
             "{}.md",
-            if page.title.trim().is_empty() {
-                "Untitled page"
-            } else {
-                page.title.as_str()
-            }
-            .replace(['/', '\\', ':', '?', '*', '"', '<', '>', '|'], "-")
+            if page.title.trim().is_empty() { "Untitled page" } else { page.title.as_str() }.replace(['/', '\\', ':', '?', '*', '"', '<', '>', '|'], "-")
         );
         #[cfg(not(target_os = "android"))]
-        if let Some(p) = rfd::FileDialog::new()
-            .set_file_name(&name)
-            .add_filter("Markdown", &["md"])
-            .save_file()
-        {
+        if let Some(p) = rfd::FileDialog::new().set_file_name(&name).add_filter("Markdown", &["md"]).save_file() {
             let files = data_dir().join("files");
             let (tx, rx) = channel();
             bg(jobs::Lane::Compute, jobs::Priority::Normal, move |_| {
@@ -27,10 +18,7 @@ impl NotesApp {
                     .map_err(|e| tf!("Export failed: {e}", e = e));
                 let _ = tx.send(r);
             });
-            self.st.jobs.bg_jobs.push(BgJob {
-                kind: BgJobKind::Note,
-                rx,
-            });
+            self.st.jobs.bg_jobs.push(BgJob { kind: BgJobKind::Note, rx });
             self.st.say("Exporting…");
         }
         #[cfg(target_os = "android")]
@@ -48,10 +36,7 @@ impl NotesApp {
     pub(crate) fn ask_save_path(&mut self, name: &str, ext: &str) -> Option<PathBuf> {
         #[cfg(not(target_os = "android"))]
         {
-            rfd::FileDialog::new()
-                .set_file_name(name)
-                .add_filter(ext.to_uppercase(), &[ext])
-                .save_file()
+            rfd::FileDialog::new().set_file_name(name).add_filter(ext.to_uppercase(), &[ext]).save_file()
         }
         #[cfg(target_os = "android")]
         {
@@ -66,15 +51,8 @@ impl NotesApp {
         let heights = self.st.canvas.heights.clone();
         let hf = move |id: u64| heights.get(&id).copied();
         let page = self.page().clone();
-        let title = if page.title.trim().is_empty() {
-            "Untitled page".to_string()
-        } else {
-            page.title.clone()
-        };
-        let file = format!(
-            "{}.pdf",
-            title.replace(['/', '\\', ':', '?', '*', '"', '<', '>', '|'], "-")
-        );
+        let title = if page.title.trim().is_empty() { "Untitled page".to_string() } else { page.title.clone() };
+        let file = format!("{}.pdf", title.replace(['/', '\\', ':', '?', '*', '"', '<', '>', '|'], "-"));
         if !whole && export::printout_source(&page, &hf).is_some() {
             let Some(out) = self.ask_save_path(&file, "pdf") else {
                 return;
@@ -86,30 +64,30 @@ impl NotesApp {
                 let r = export::export_printout(&page, &files, &hf, note_size, &out).map(|n| {
                     shared(&out);
                     let lost = export::unprintable(&page);
-                    let note = if lost > 0 { tf!(" ⚠ {k} character(s) (Greek, maths symbols…) can't be printed this way and show as ?. “Export whole page as PDF” keeps them.", k = lost) } else { String::new() };
+                    let note = if lost > 0 {
+                        tf!(
+                            " ⚠ {k} character(s) (Greek, maths symbols…) can't be printed this way and show as ?. “Export whole page as PDF” keeps them.",
+                            k = lost
+                        )
+                    } else {
+                        String::new()
+                    };
                     tf!("Exported the printout with your notes on {n} page(s) to {out}", n = n, out = where_saved(&out)) + &note
                 });
                 let _ = tx.send(r);
             });
-            self.st.jobs.bg_jobs.push(BgJob {
-                kind: BgJobKind::Note,
-                rx,
-            });
+            self.st.jobs.bg_jobs.push(BgJob { kind: BgJobKind::Note, rx });
             self.st.say("Exporting the page as PDF…");
             return;
         }
         let mut r: Option<egui::Rect> = None;
         for b in &page.blocks {
-            let br = egui::Rect::from_min_size(
-                Pos2::new(b.pos[0], b.pos[1]),
-                Vec2::new(b.width, hf(b.id).unwrap_or(40.0) + 12.0),
-            );
+            let br = egui::Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.width, hf(b.id).unwrap_or(40.0) + 12.0));
             r = Some(r.map_or(br, |r| r.union(br)));
         }
         for s in &page.strokes {
             for p in &s.points {
-                let pr =
-                    egui::Rect::from_center_size(Pos2::new(p[0], p[1]), Vec2::splat(s.width + 4.0));
+                let pr = egui::Rect::from_center_size(Pos2::new(p[0], p[1]), Vec2::splat(s.width + 4.0));
                 r = Some(r.map_or(pr, |r| r.union(pr)));
             }
         }

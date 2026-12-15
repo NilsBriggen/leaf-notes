@@ -50,11 +50,7 @@ pub enum StorageError {
     /// A file was written by a newer Leaf Notes. Loading it would drop what it knows and saving
     /// would then overwrite it, so nothing is loaded and nothing is saved.
     #[error("{} was saved by a newer version of Leaf Notes (format {found}, this app reads up to {supported}). Update the app; your files are untouched.", .path.display())]
-    Newer {
-        path: PathBuf,
-        found: u32,
-        supported: u32,
-    },
+    Newer { path: PathBuf, found: u32, supported: u32 },
     /// The crash-recovery journal holds saved changes that couldn't be put back.
     #[error("The crash-recovery journal couldn't be replayed ({0}). Your files are untouched.")]
     Journal(String),

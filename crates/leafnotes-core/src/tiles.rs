@@ -185,10 +185,7 @@ pub const fn default_budget_bytes() -> usize {
 pub fn tiles_in_view(view: [f32; 4], size: Option<[u32; 2]>) -> Vec<(i32, i32)> {
     let t = TILE as f32;
     let (mut c0, mut r0) = ((view[0] / t).floor() as i32, (view[1] / t).floor() as i32);
-    let (mut c1, mut r1) = (
-        ((view[2] / t).ceil() as i32) - 1,
-        ((view[3] / t).ceil() as i32) - 1,
-    );
+    let (mut c1, mut r1) = (((view[2] / t).ceil() as i32) - 1, ((view[3] / t).ceil() as i32) - 1);
     if let Some([w, h]) = size {
         let (cols, rows) = (w.div_ceil(TILE) as i32, h.div_ceil(TILE) as i32);
         c0 = c0.max(0);
@@ -202,10 +199,7 @@ pub fn tiles_in_view(view: [f32; 4], size: Option<[u32; 2]>) -> Vec<(i32, i32)> 
             out.push((c, r));
         }
     }
-    let (cx, cy) = (
-        (view[0] + view[2]) / 2.0 / t - 0.5,
-        (view[1] + view[3]) / 2.0 / t - 0.5,
-    );
+    let (cx, cy) = ((view[0] + view[2]) / 2.0 / t - 0.5, (view[1] + view[3]) / 2.0 / t - 0.5);
     out.sort_by(|a, b| {
         let d = |p: &(i32, i32)| (p.0 as f32 - cx).powi(2) + (p.1 as f32 - cy).powi(2);
         d(a).total_cmp(&d(b))
@@ -214,21 +208,14 @@ pub fn tiles_in_view(view: [f32; 4], size: Option<[u32; 2]>) -> Vec<(i32, i32)> 
 }
 
 /// Size in pixels of a PDF page at `zoom`.
-pub fn pdf_page_pixels(
-    bytes: &Arc<Vec<u8>>,
-    page: usize,
-    zoom: f32,
-) -> Result<[u32; 2], TileError> {
+pub fn pdf_page_pixels(bytes: &Arc<Vec<u8>>, page: usize, zoom: f32) -> Result<[u32; 2], TileError> {
     use hayro::hayro_syntax::Pdf;
     let data = bytes.clone();
     let doc = Pdf::new(data).map_err(|e| TileError::Pdf(format!("{e:?}")))?;
     let pages = doc.pages();
     let p = pages.get(page).ok_or(TileError::NoSuchPage(page))?;
     let (w, h) = p.render_dimensions();
-    Ok([
-        (w * zoom).ceil().max(1.0) as u32,
-        (h * zoom).ceil().max(1.0) as u32,
-    ])
+    Ok([(w * zoom).ceil().max(1.0) as u32, (h * zoom).ceil().max(1.0) as u32])
 }
 
 /// Render the given tiles of one PDF page. The document is parsed once for the whole batch, and
@@ -257,10 +244,7 @@ pub fn render_pdf_tiles(
         let pages = doc.pages();
         let p = pages.get(page).ok_or(TileError::NoSuchPage(page))?;
         let (pw, ph) = p.render_dimensions();
-        let (full_w, full_h) = (
-            (pw * zoom).ceil().max(1.0) as u32,
-            (ph * zoom).ceil().max(1.0) as u32,
-        );
+        let (full_w, full_h) = ((pw * zoom).ceil().max(1.0) as u32, (ph * zoom).ceil().max(1.0) as u32);
         let (cache, settings) = (RenderCache::new(), InterpreterSettings::default());
         let mut n = 0;
         for &(tx, ty) in coords {
@@ -271,40 +255,19 @@ pub fn render_pdf_tiles(
             if tx < 0 || ty < 0 || x0 >= full_w || y0 >= full_h {
                 continue; // outside the page: nothing to draw
             }
-            let (w, h) = (
-                (full_w - x0).min(TILE) as u16,
-                (full_h - y0).min(TILE) as u16,
-            );
+            let (w, h) = ((full_w - x0).min(TILE) as u16, (full_h - y0).min(TILE) as u16);
             let mut ctx = RenderContext::new(w, h);
             let shift = Affine::translate((-(x0 as f64), -(y0 as f64)));
-            let transform =
-                shift * Affine::scale(zoom as f64) * p.initial_transform(true).to_kurbo();
-            render_into(
-                p,
-                &cache,
-                &settings,
-                &RenderSettings::default(),
-                &mut ctx,
-                transform,
-            );
+            let transform = shift * Affine::scale(zoom as f64) * p.initial_transform(true).to_kurbo();
+            render_into(p, &cache, &settings, &RenderSettings::default(), &mut ctx, transform);
             ctx.flush();
             let mut pix = Pixmap::new(w, h);
             ctx.render_with(
                 &mut pix,
                 &mut Resources::default(),
-                RasterizerSettings {
-                    target_init: TargetInit::Clear(hayro::vello_cpu::color::palette::css::WHITE),
-                    ..Default::default()
-                },
+                RasterizerSettings { target_init: TargetInit::Clear(hayro::vello_cpu::color::palette::css::WHITE), ..Default::default() },
             );
-            on_tile(
-                (tx, ty),
-                Tile {
-                    width: w,
-                    height: h,
-                    rgba: Arc::from(pix.data_as_u8_slice()),
-                },
-            );
+            on_tile((tx, ty), Tile { width: w, height: h, rgba: Arc::from(pix.data_as_u8_slice()) });
             n += 1;
         }
         Ok(n)
@@ -315,19 +278,10 @@ pub fn render_pdf_tiles(
 /// Rasterise the strokes that touch one ink tile (`TILE` × `TILE` pixels at `zoom`; the tile at
 /// column `tx`, row `ty` covers page units `tx*TILE/zoom ..`). `strokes` can be every stroke of
 /// the page: those that miss the tile cost one bounding-box test. `None` if `cancel` turned.
-pub fn render_ink_tile(
-    strokes: &[Stroke],
-    zoom: f32,
-    tx: i32,
-    ty: i32,
-    cancel: &CancelToken,
-) -> Option<Tile> {
+pub fn render_ink_tile(strokes: &[Stroke], zoom: f32, tx: i32, ty: i32, cancel: &CancelToken) -> Option<Tile> {
     let zoom = zoom_milli(zoom) as f32 / 1000.0;
     let side = TILE as usize;
-    let (ox, oy) = (
-        (tx as i64 * TILE as i64) as f32,
-        (ty as i64 * TILE as i64) as f32,
-    );
+    let (ox, oy) = ((tx as i64 * TILE as i64) as f32, (ty as i64 * TILE as i64) as f32);
     let mut px = vec![0u8; side * side * 4];
     let mut mask: Vec<u8> = vec![];
     for s in strokes {
@@ -337,11 +291,7 @@ pub fn render_ink_tile(
         if s.points.is_empty() {
             continue;
         }
-        let pts: Vec<[f32; 2]> = s
-            .points
-            .iter()
-            .map(|p| [p[0] * zoom - ox, p[1] * zoom - oy])
-            .collect();
+        let pts: Vec<[f32; 2]> = s.points.iter().map(|p| [p[0] * zoom - ox, p[1] * zoom - oy]).collect();
         let widest = s
             .points
             .windows(2)
@@ -355,45 +305,23 @@ pub fn render_ink_tile(
                 hi[k] = hi[k].max(p[k]);
             }
         }
-        let (bx0, by0) = (
-            (lo[0] - reach).floor().max(0.0) as usize,
-            (lo[1] - reach).floor().max(0.0) as usize,
-        );
-        let (bx1, by1) = (
-            ((hi[0] + reach).ceil().min(side as f32)) as usize,
-            ((hi[1] + reach).ceil().min(side as f32)) as usize,
-        );
-        if hi[0] + reach < 0.0
-            || hi[1] + reach < 0.0
-            || lo[0] - reach > side as f32
-            || lo[1] - reach > side as f32
-            || bx0 >= bx1
-            || by0 >= by1
-        {
+        let (bx0, by0) = ((lo[0] - reach).floor().max(0.0) as usize, (lo[1] - reach).floor().max(0.0) as usize);
+        let (bx1, by1) = (((hi[0] + reach).ceil().min(side as f32)) as usize, ((hi[1] + reach).ceil().min(side as f32)) as usize);
+        if hi[0] + reach < 0.0 || hi[1] + reach < 0.0 || lo[0] - reach > side as f32 || lo[1] - reach > side as f32 || bx0 >= bx1 || by0 >= by1 {
             continue;
         }
         let (bw, bh) = (bx1 - bx0, by1 - by0);
         mask.clear();
         mask.resize(bw * bh, 0);
         let mut cover = |ax: f32, ay: f32, bxp: f32, byp: f32, radius: f32| {
-            let (sx0, sx1) = (
-                ((ax.min(bxp) - radius - 1.0).floor().max(bx0 as f32)) as usize,
-                ((ax.max(bxp) + radius + 1.0).ceil().min(bx1 as f32)) as usize,
-            );
-            let (sy0, sy1) = (
-                ((ay.min(byp) - radius - 1.0).floor().max(by0 as f32)) as usize,
-                ((ay.max(byp) + radius + 1.0).ceil().min(by1 as f32)) as usize,
-            );
+            let (sx0, sx1) = (((ax.min(bxp) - radius - 1.0).floor().max(bx0 as f32)) as usize, ((ax.max(bxp) + radius + 1.0).ceil().min(bx1 as f32)) as usize);
+            let (sy0, sy1) = (((ay.min(byp) - radius - 1.0).floor().max(by0 as f32)) as usize, ((ay.max(byp) + radius + 1.0).ceil().min(by1 as f32)) as usize);
             let (dx, dy) = (bxp - ax, byp - ay);
             let len2 = dx * dx + dy * dy;
             for y in sy0..sy1 {
                 for x in sx0..sx1 {
                     let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let t = if len2 > 0.0 {
-                        (((cx - ax) * dx + (cy - ay) * dy) / len2).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
+                    let t = if len2 > 0.0 { (((cx - ax) * dx + (cy - ay) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
                     let d = ((cx - (ax + t * dx)).powi(2) + (cy - (ay + t * dy)).powi(2)).sqrt();
                     let c = ((radius + 0.5 - d).clamp(0.0, 1.0) * 255.0) as u8;
                     let m = &mut mask[(y - by0) * bw + (x - bx0)];
@@ -409,21 +337,12 @@ pub fn render_ink_tile(
             for (i, w) in pts.windows(2).enumerate() {
                 let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
                 let pr = (s.points[i][2] + s.points[i + 1][2]) * 0.5;
-                let wid = if even {
-                    s.width_at(0.5, 1.0, 0.0)
-                } else {
-                    s.width_at(pr, dx, dy)
-                };
+                let wid = if even { s.width_at(0.5, 1.0, 0.0) } else { s.width_at(pr, dx, dy) };
                 cover(w[0][0], w[0][1], w[1][0], w[1][1], wid * zoom * 0.5);
             }
         }
         // one composite per stroke: overlaps inside a stroke never stack the colour
-        let alpha = s.color[3] as f32 / 255.0
-            * if s.pen == PenKind::Pencil && !s.highlighter {
-                0.8
-            } else {
-                1.0
-            };
+        let alpha = s.color[3] as f32 / 255.0 * if s.pen == PenKind::Pencil && !s.highlighter { 0.8 } else { 1.0 };
         let col = [s.color[0] as f32, s.color[1] as f32, s.color[2] as f32];
         for y in by0..by1 {
             for x in bx0..bx1 {
@@ -441,11 +360,7 @@ pub fn render_ink_tile(
             }
         }
     }
-    Some(Tile {
-        width: TILE as u16,
-        height: TILE as u16,
-        rgba: Arc::from(px),
-    })
+    Some(Tile { width: TILE as u16, height: TILE as u16, rgba: Arc::from(px) })
 }
 
 #[cfg(test)]
@@ -461,10 +376,7 @@ mod tests {
             "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R >>".to_string(),
-            format!(
-                "<< /Length {} >>\nstream\n{content}\nendstream",
-                content.len()
-            ),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
         ];
         let mut pdf = String::from("%PDF-1.4\n");
         let mut offs = vec![];
@@ -477,10 +389,7 @@ mod tests {
         for o in offs {
             pdf += &format!("{o:010} 00000 n \n");
         }
-        pdf += &format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            objs.len() + 1
-        );
+        pdf += &format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1);
         Arc::new(pdf.into_bytes())
     }
 
@@ -490,15 +399,7 @@ mod tests {
     }
 
     fn stroke(points: Vec<[f32; 3]>, color: [u8; 4], width: f32, highlighter: bool) -> Stroke {
-        Stroke {
-            id: 1,
-            points,
-            color,
-            width,
-            highlighter,
-            pen: PenKind::Marker,
-            t: 0.0,
-        }
+        Stroke { id: 1, points, color, width, highlighter, pen: PenKind::Marker, t: 0.0 }
     }
 
     #[test]
@@ -507,28 +408,12 @@ mod tests {
         // zoom 1: the page is 400 px, so tiles (0,0) (1,0) (0,1) (1,1); the square is 100..300
         assert_eq!(pdf_page_pixels(&pdf, 0, 1.0), Ok([400, 400]));
         let mut got = vec![];
-        let n = render_pdf_tiles(
-            &pdf,
-            0,
-            1.0,
-            &[(0, 0), (1, 1)],
-            &CancelToken::new(),
-            |c, t| got.push((c, t)),
-        )
-        .expect("renders");
+        let n = render_pdf_tiles(&pdf, 0, 1.0, &[(0, 0), (1, 1)], &CancelToken::new(), |c, t| got.push((c, t))).expect("renders");
         assert_eq!((n, got.len()), (2, 2));
         let (_, t00) = &got[0];
         assert_eq!((t00.width, t00.height), (256, 256));
-        assert_eq!(
-            px(t00, 10, 10),
-            [255, 255, 255, 255],
-            "paper corner is white"
-        );
-        assert_eq!(
-            px(t00, 200, 200),
-            [0, 0, 255, 255],
-            "inside the square is blue"
-        );
+        assert_eq!(px(t00, 10, 10), [255, 255, 255, 255], "paper corner is white");
+        assert_eq!(px(t00, 200, 200), [0, 0, 255, 255], "inside the square is blue");
         let (_, t11) = &got[1];
         // the last tile is only the 144 px that are left of the page
         assert_eq!((t11.width, t11.height), (144, 144));
@@ -552,20 +437,13 @@ mod tests {
             &RenderCache::new(),
             &InterpreterSettings::default(),
             &RenderSettings::default(),
-            &PixmapSettings {
-                x_scale: 2.0,
-                y_scale: 2.0,
-                bg_color: hayro::vello_cpu::color::palette::css::WHITE,
-            },
+            &PixmapSettings { x_scale: 2.0, y_scale: 2.0, bg_color: hayro::vello_cpu::color::palette::css::WHITE },
         );
         let whole = whole.data_as_u8_slice();
         // the same page as 4 × 4 tiles
         let coords: Vec<(i32, i32)> = (0..4).flat_map(|r| (0..4).map(move |c| (c, r))).collect();
         let mut tiles = vec![];
-        render_pdf_tiles(&pdf, 0, 2.0, &coords, &CancelToken::new(), |c, t| {
-            tiles.push((c, t))
-        })
-        .expect("renders");
+        render_pdf_tiles(&pdf, 0, 2.0, &coords, &CancelToken::new(), |c, t| tiles.push((c, t))).expect("renders");
         assert_eq!(tiles.len(), 16);
         let mut worst = 0u8;
         for ((c, r), t) in &tiles {
@@ -574,40 +452,22 @@ mod tests {
                     let (gx, gy) = (*c as usize * 256 + x, *r as usize * 256 + y);
                     let o = (gy * fw as usize + gx) * 4;
                     for k in 0..4 {
-                        worst = worst
-                            .max(t.rgba[(y * t.width as usize + x) * 4 + k].abs_diff(whole[o + k]));
+                        worst = worst.max(t.rgba[(y * t.width as usize + x) * 4 + k].abs_diff(whole[o + k]));
                     }
                 }
             }
         }
-        assert!(
-            worst <= 1,
-            "tiles differ from the whole render by up to {worst}"
-        );
+        assert!(worst <= 1, "tiles differ from the whole render by up to {worst}");
     }
 
     #[test]
     fn tiles_outside_the_page_are_skipped_and_a_bad_page_is_an_error() {
         let pdf = square_pdf();
-        let n = render_pdf_tiles(
-            &pdf,
-            0,
-            1.0,
-            &[(5, 5), (-1, 0)],
-            &CancelToken::new(),
-            |_, _| {},
-        )
-        .expect("renders");
+        let n = render_pdf_tiles(&pdf, 0, 1.0, &[(5, 5), (-1, 0)], &CancelToken::new(), |_, _| {}).expect("renders");
         assert_eq!(n, 0);
-        assert_eq!(
-            render_pdf_tiles(&pdf, 3, 1.0, &[(0, 0)], &CancelToken::new(), |_, _| {}),
-            Err(TileError::NoSuchPage(3))
-        );
+        assert_eq!(render_pdf_tiles(&pdf, 3, 1.0, &[(0, 0)], &CancelToken::new(), |_, _| {}), Err(TileError::NoSuchPage(3)));
         let junk = Arc::new(b"not a pdf".to_vec());
-        assert!(matches!(
-            render_pdf_tiles(&junk, 0, 1.0, &[(0, 0)], &CancelToken::new(), |_, _| {}),
-            Err(TileError::Pdf(_))
-        ));
+        assert!(matches!(render_pdf_tiles(&junk, 0, 1.0, &[(0, 0)], &CancelToken::new(), |_, _| {}), Err(TileError::Pdf(_))));
     }
 
     #[test]
@@ -615,17 +475,10 @@ mod tests {
         let pdf = square_pdf();
         let cancel = CancelToken::new();
         let mut seen = 0;
-        let r = render_pdf_tiles(
-            &pdf,
-            0,
-            1.0,
-            &[(0, 0), (1, 0), (0, 1), (1, 1)],
-            &cancel,
-            |_, _| {
-                seen += 1;
-                cancel.cancel(); // the person scrolled away after the first tile
-            },
-        );
+        let r = render_pdf_tiles(&pdf, 0, 1.0, &[(0, 0), (1, 0), (0, 1), (1, 1)], &cancel, |_, _| {
+            seen += 1;
+            cancel.cancel(); // the person scrolled away after the first tile
+        });
         assert_eq!(r, Err(TileError::Cancelled));
         assert_eq!(seen, 1, "no tile is rendered after the cancel");
     }
@@ -636,21 +489,12 @@ mod tests {
         let pdf = square_pdf();
         let cache = SharedTiles::new(default_budget_bytes());
         let doc = doc_id(&pdf);
-        let key = move |c: i32, r: i32| TileKey {
-            layer: Layer::Pdf { doc },
-            page: 0,
-            zoom_milli: zoom_milli(2.0),
-            tx: c,
-            ty: r,
-        };
+        let key = move |c: i32, r: i32| TileKey { layer: Layer::Pdf { doc }, page: 0, zoom_milli: zoom_milli(2.0), tx: c, ty: r };
         let rendered = Arc::new(AtomicUsize::new(0));
         let runner = JobRunner::new("t", 2, 8);
         let show = |view: [f32; 4]| {
             let size = pdf_page_pixels(&pdf, 0, 2.0).expect("size");
-            let wanted: Vec<TileKey> = tiles_in_view(view, Some(size))
-                .into_iter()
-                .map(|(c, r)| key(c, r))
-                .collect();
+            let wanted: Vec<TileKey> = tiles_in_view(view, Some(size)).into_iter().map(|(c, r)| key(c, r)).collect();
             let todo = cache.missing(&wanted);
             if !todo.is_empty() {
                 let (pdf, cache, rendered) = (pdf.clone(), cache.clone(), rendered.clone());
@@ -684,18 +528,8 @@ mod tests {
     fn the_tile_cache_stays_under_its_memory_cap() {
         let tile_bytes = (TILE * TILE * 4) as usize;
         let cache = SharedTiles::new(tile_bytes * 3 + 100);
-        let tile = || Tile {
-            width: TILE as u16,
-            height: TILE as u16,
-            rgba: Arc::from(vec![0u8; tile_bytes]),
-        };
-        let key = |i: i32| TileKey {
-            layer: Layer::Pdf { doc: 1 },
-            page: 0,
-            zoom_milli: 1000,
-            tx: i,
-            ty: 0,
-        };
+        let tile = || Tile { width: TILE as u16, height: TILE as u16, rgba: Arc::from(vec![0u8; tile_bytes]) };
+        let key = |i: i32| TileKey { layer: Layer::Pdf { doc: 1 }, page: 0, zoom_milli: 1000, tx: i, ty: 0 };
         for i in 0..10 {
             assert!(cache.insert(key(i), tile()));
             assert!(cache.bytes() <= cache.capacity());
@@ -704,11 +538,7 @@ mod tests {
         assert!(cache.contains(&key(9)) && !cache.contains(&key(0)));
         assert_eq!(cache.stats().evictions, 7);
         // a tile bigger than the whole cache is refused instead of blowing the cap
-        let huge = Tile {
-            width: 1024,
-            height: 1024,
-            rgba: Arc::from(vec![0u8; 1024 * 1024 * 4]),
-        };
+        let huge = Tile { width: 1024, height: 1024, rgba: Arc::from(vec![0u8; 1024 * 1024 * 4]) };
         assert!(!cache.insert(key(99), huge));
         assert!(cache.bytes() <= cache.capacity());
     }
@@ -727,26 +557,11 @@ mod tests {
 
     #[test]
     fn an_ink_tile_holds_the_strokes_that_touch_it() {
-        let s = stroke(
-            vec![[20.0, 20.0, 1.0], [220.0, 20.0, 1.0]],
-            [255, 0, 0, 255],
-            8.0,
-            false,
-        );
-        let far = stroke(
-            vec![[900.0, 900.0, 1.0], [950.0, 900.0, 1.0]],
-            [0, 255, 0, 255],
-            8.0,
-            false,
-        );
-        let t = render_ink_tile(&[s.clone(), far.clone()], 1.0, 0, 0, &CancelToken::new())
-            .expect("tile");
+        let s = stroke(vec![[20.0, 20.0, 1.0], [220.0, 20.0, 1.0]], [255, 0, 0, 255], 8.0, false);
+        let far = stroke(vec![[900.0, 900.0, 1.0], [950.0, 900.0, 1.0]], [0, 255, 0, 255], 8.0, false);
+        let t = render_ink_tile(&[s.clone(), far.clone()], 1.0, 0, 0, &CancelToken::new()).expect("tile");
         assert_eq!(px(&t, 120, 20), [255, 0, 0, 255], "on the line");
-        assert_eq!(
-            px(&t, 120, 60),
-            [0, 0, 0, 0],
-            "off the line stays transparent"
-        );
+        assert_eq!(px(&t, 120, 60), [0, 0, 0, 0], "off the line stays transparent");
         // the far stroke is on another tile and leaves this one alone
         let other = render_ink_tile(&[s, far], 1.0, 3, 3, &CancelToken::new()).expect("tile");
         assert_eq!(px(&other, (900 - 768) + 10, 900 - 768), [0, 255, 0, 255]);
@@ -756,21 +571,12 @@ mod tests {
     #[test]
     fn ink_tiles_follow_the_zoom_and_the_tile_offset() {
         // a vertical line at x = 150 units: at zoom 2 it is at pixel 300, i.e. tile 1, pixel 44
-        let s = stroke(
-            vec![[150.0, 0.0, 1.0], [150.0, 100.0, 1.0]],
-            [0, 0, 0, 255],
-            4.0,
-            false,
-        );
-        let t = render_ink_tile(std::slice::from_ref(&s), 2.0, 1, 0, &CancelToken::new())
-            .expect("tile");
+        let s = stroke(vec![[150.0, 0.0, 1.0], [150.0, 100.0, 1.0]], [0, 0, 0, 255], 4.0, false);
+        let t = render_ink_tile(std::slice::from_ref(&s), 2.0, 1, 0, &CancelToken::new()).expect("tile");
         assert_eq!(px(&t, 44, 50)[3], 255);
         assert_eq!(px(&t, 60, 50)[3], 0);
         let none = render_ink_tile(&[s], 2.0, 0, 0, &CancelToken::new()).expect("tile");
-        assert!(
-            none.rgba.iter().all(|b| *b == 0),
-            "tile 0 doesn't reach x = 300"
-        );
+        assert!(none.rgba.iter().all(|b| *b == 0), "tile 0 doesn't reach x = 300");
     }
 
     #[test]
@@ -787,44 +593,20 @@ mod tests {
     fn a_cancelled_ink_tile_is_not_produced() {
         let c = CancelToken::new();
         c.cancel();
-        let s = stroke(
-            vec![[0.0, 0.0, 1.0], [10.0, 10.0, 1.0]],
-            [0, 0, 0, 255],
-            2.0,
-            false,
-        );
+        let s = stroke(vec![[0.0, 0.0, 1.0], [10.0, 10.0, 1.0]], [0, 0, 0, 255], 2.0, false);
         assert!(render_ink_tile(&[s], 1.0, 0, 0, &c).is_none());
     }
 
     #[test]
     fn stale_ink_tiles_are_swept_when_the_strokes_change() {
         let cache = SharedTiles::new(default_budget_bytes());
-        let t = || Tile {
-            width: 1,
-            height: 1,
-            rgba: Arc::from(vec![0u8; 4]),
-        };
-        let key = |page, rev, tx| TileKey {
-            layer: Layer::Ink { page, rev },
-            page: 0,
-            zoom_milli: 1000,
-            tx,
-            ty: 0,
-        };
+        let t = || Tile { width: 1, height: 1, rgba: Arc::from(vec![0u8; 4]) };
+        let key = |page, rev, tx| TileKey { layer: Layer::Ink { page, rev }, page: 0, zoom_milli: 1000, tx, ty: 0 };
         for tx in 0..3 {
             cache.insert(key(7, 1, tx), t());
             cache.insert(key(8, 1, tx), t());
         }
-        cache.insert(
-            TileKey {
-                layer: Layer::Pdf { doc: 5 },
-                page: 0,
-                zoom_milli: 1000,
-                tx: 0,
-                ty: 0,
-            },
-            t(),
-        );
+        cache.insert(TileKey { layer: Layer::Pdf { doc: 5 }, page: 0, zoom_milli: 1000, tx: 0, ty: 0 }, t());
         assert_eq!(cache.drop_ink_before(7, 2), 3, "page 7's rev-1 tiles go");
         assert_eq!(cache.len(), 4, "page 8 and the PDF tile are untouched");
         assert_eq!(cache.drop_pdf(5), 1);
@@ -835,16 +617,6 @@ mod tests {
         assert_ne!(doc_id(b"a"), doc_id(b"b"));
         assert_eq!(doc_id(b"same"), doc_id(b"same"));
         assert_eq!(zoom_milli(1.5), 1500);
-        assert_eq!(
-            TileKey {
-                layer: Layer::Pdf { doc: 1 },
-                page: 0,
-                zoom_milli: 1500,
-                tx: 0,
-                ty: 0
-            }
-            .zoom(),
-            1.5
-        );
+        assert_eq!(TileKey { layer: Layer::Pdf { doc: 1 }, page: 0, zoom_milli: 1500, tx: 0, ty: 0 }.zoom(), 1.5);
     }
 }

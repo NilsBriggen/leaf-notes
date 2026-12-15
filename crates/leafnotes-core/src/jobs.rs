@@ -231,12 +231,7 @@ impl JobRunner {
     }
 
     /// Submit a job that watches an existing token (so the UI's own cancel flag keeps working).
-    pub fn submit_with<T, F>(
-        &self,
-        priority: Priority,
-        token: CancelToken,
-        job: F,
-    ) -> Result<JobHandle<T>, JobError>
+    pub fn submit_with<T, F>(&self, priority: Priority, token: CancelToken, job: F) -> Result<JobHandle<T>, JobError>
     where
         T: Send + 'static,
         F: FnOnce(&CancelToken) -> T + Send + 'static,
@@ -267,12 +262,7 @@ impl JobRunner {
                 }
             }
         });
-        self.enqueue(Queued {
-            priority,
-            seq: 0,
-            token: token.clone(),
-            run,
-        })?;
+        self.enqueue(Queued { priority, seq: 0, token: token.clone(), run })?;
         Ok(JobHandle { token, rx })
     }
 
@@ -296,12 +286,7 @@ impl JobRunner {
                 }
                 if st.queue.len() >= self.shared.queue_cap {
                     // the least important waiting job, the newest of those
-                    let weakest = st
-                        .queue
-                        .iter()
-                        .enumerate()
-                        .min_by_key(|(_, q)| (q.priority, std::cmp::Reverse(q.seq)))
-                        .map(|(i, q)| (i, q.priority));
+                    let weakest = st.queue.iter().enumerate().min_by_key(|(_, q)| (q.priority, std::cmp::Reverse(q.seq))).map(|(i, q)| (i, q.priority));
                     match weakest {
                         Some((i, p)) if p < job.priority => {
                             dropped.push((st.queue.remove(i), JobError::Evicted));
@@ -318,8 +303,7 @@ impl JobRunner {
                     st.queue.push(job);
                     self.shared.submitted.fetch_add(1, Ordering::Relaxed);
                     // more waiting jobs than idle workers: add a worker (up to the limit)
-                    let need_worker =
-                        st.queue.len() > st.idle && st.workers < self.shared.max_workers;
+                    let need_worker = st.queue.len() > st.idle && st.workers < self.shared.max_workers;
                     if need_worker {
                         st.workers += 1;
                     }
@@ -343,15 +327,10 @@ impl JobRunner {
     fn start_worker(&self) -> Result<(), JobError> {
         let shared = self.shared.clone();
         let n = shared.lock().workers;
-        let spawned = std::thread::Builder::new()
-            .name(format!("leafnotes-{}-{n}", self.shared.name))
-            .spawn(move || worker(shared));
+        let spawned = std::thread::Builder::new().name(format!("leafnotes-{}-{n}", self.shared.name)).spawn(move || worker(shared));
         match spawned {
             Ok(h) => {
-                self.threads
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(h);
+                self.threads.lock().unwrap_or_else(PoisonError::into_inner).push(h);
                 Ok(())
             }
             Err(e) => {
@@ -408,12 +387,7 @@ impl Drop for JobRunner {
         for q in waiting {
             (q.run)(Some(JobError::ShutDown));
         }
-        let threads: Vec<_> = self
-            .threads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drain(..)
-            .collect();
+        let threads: Vec<_> = self.threads.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect();
         for t in threads {
             let _ = t.join();
         }
@@ -430,12 +404,7 @@ fn worker(shared: Arc<Shared>) {
                     return;
                 }
                 // highest priority first, then the oldest
-                let best = st
-                    .queue
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|(_, q)| (q.priority, std::cmp::Reverse(q.seq)))
-                    .map(|(i, _)| i);
+                let best = st.queue.iter().enumerate().max_by_key(|(_, q)| (q.priority, std::cmp::Reverse(q.seq))).map(|(i, _)| i);
                 if let Some(i) = best {
                     break st.queue.remove(i);
                 }
@@ -449,10 +418,7 @@ fn worker(shared: Arc<Shared>) {
 }
 
 fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "unknown panic".into())
+    p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "unknown panic".into())
 }
 
 /// Which pool a job belongs to. Slow waiting (network, an AI answer, Argon2id) must not hold up
@@ -488,12 +454,7 @@ where
 }
 
 /// Like [`spawn`], watching an existing token.
-pub fn spawn_with<T, F>(
-    lane: Lane,
-    priority: Priority,
-    token: CancelToken,
-    job: F,
-) -> Result<JobHandle<T>, JobError>
+pub fn spawn_with<T, F>(lane: Lane, priority: Priority, token: CancelToken, job: F) -> Result<JobHandle<T>, JobError>
 where
     T: Send + 'static,
     F: FnOnce(&CancelToken) -> T + Send + 'static,
@@ -508,9 +469,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    std::thread::Builder::new()
-        .name(format!("leafnotes-{name}"))
-        .spawn(f)
+    std::thread::Builder::new().name(format!("leafnotes-{name}")).spawn(f)
 }
 
 #[cfg(test)]
@@ -551,11 +510,7 @@ mod tests {
         started.recv().expect("blocker started");
         let ran = Arc::new(AtomicBool::new(false));
         let ran2 = ran.clone();
-        let h = r
-            .submit(Priority::Normal, move |_| {
-                ran2.store(true, Ordering::SeqCst)
-            })
-            .expect("submit");
+        let h = r.submit(Priority::Normal, move |_| ran2.store(true, Ordering::SeqCst)).expect("submit");
         h.cancel();
         release.send(()).expect("release");
         assert_eq!(wait_done(&b), JobPoll::Done(()));
@@ -609,18 +564,10 @@ mod tests {
     fn an_existing_flag_works_as_the_token() {
         let r = JobRunner::new("t", 1, 8);
         let flag = Arc::new(AtomicBool::new(false));
-        let h = r
-            .submit_with(
-                Priority::Normal,
-                CancelToken::from_flag(flag.clone()),
-                |c| c.is_cancelled(),
-            )
-            .expect("submit");
+        let h = r.submit_with(Priority::Normal, CancelToken::from_flag(flag.clone()), |c| c.is_cancelled()).expect("submit");
         assert_eq!(h.join(), Ok(false));
         flag.store(true, Ordering::SeqCst);
-        let h = r
-            .submit_with(Priority::Normal, CancelToken::from_flag(flag), |_| 1)
-            .expect("submit");
+        let h = r.submit_with(Priority::Normal, CancelToken::from_flag(flag), |_| 1).expect("submit");
         assert_eq!(h.join(), Err(JobError::Cancelled));
     }
 
@@ -631,22 +578,9 @@ mod tests {
         started.recv().expect("started");
         let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
         let mut handles = vec![];
-        for (name, p) in [
-            ("low", Priority::Low),
-            ("normal-1", Priority::Normal),
-            ("high", Priority::High),
-            ("normal-2", Priority::Normal),
-        ] {
+        for (name, p) in [("low", Priority::Low), ("normal-1", Priority::Normal), ("high", Priority::High), ("normal-2", Priority::Normal)] {
             let order = order.clone();
-            handles.push(
-                r.submit(p, move |_| {
-                    order
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(name)
-                })
-                .expect("submit"),
-            );
+            handles.push(r.submit(p, move |_| order.lock().unwrap_or_else(PoisonError::into_inner).push(name)).expect("submit"));
         }
         release.send(()).expect("release");
         assert_eq!(wait_done(&b), JobPoll::Done(()));
@@ -689,19 +623,11 @@ mod tests {
         let first = r.submit(Priority::Normal, |_| 1).expect("room");
         let second = r.submit(Priority::Normal, |_| 2).expect("room");
         // full, and nothing waiting is weaker: equal priority is refused
-        assert_eq!(
-            r.submit(Priority::Normal, |_| 3).err(),
-            Some(JobError::QueueFull)
-        );
-        assert_eq!(
-            r.submit(Priority::Low, |_| 3).err(),
-            Some(JobError::QueueFull)
-        );
+        assert_eq!(r.submit(Priority::Normal, |_| 3).err(), Some(JobError::QueueFull));
+        assert_eq!(r.submit(Priority::Low, |_| 3).err(), Some(JobError::QueueFull));
         assert_eq!(r.stats().rejected, 2);
         // a high job pushes out the weakest waiting job, the newest of the weakest (the second)
-        let high = r
-            .submit(Priority::High, |_| 4)
-            .expect("replaces a normal job");
+        let high = r.submit(Priority::High, |_| 4).expect("replaces a normal job");
         assert_eq!(second.join(), Err(JobError::Evicted));
         assert_eq!(r.stats().queued, 2);
         release.send(()).expect("release");
@@ -732,9 +658,7 @@ mod tests {
         let c = r.submit(Priority::Normal, |_| 2).expect("room");
         a.cancel();
         c.cancel();
-        let d = r
-            .submit(Priority::Normal, |_| 3)
-            .expect("the cancelled jobs' places are free");
+        let d = r.submit(Priority::Normal, |_| 3).expect("the cancelled jobs' places are free");
         assert_eq!(a.join(), Err(JobError::Cancelled));
         assert_eq!(c.join(), Err(JobError::Cancelled));
         release.send(()).expect("release");
@@ -745,9 +669,7 @@ mod tests {
     #[test]
     fn a_panicking_job_reports_and_the_worker_survives() {
         let r = JobRunner::new("t", 1, 8);
-        let h = r
-            .submit(Priority::Normal, |_| -> u32 { panic!("boom") })
-            .expect("submit");
+        let h = r.submit(Priority::Normal, |_| -> u32 { panic!("boom") }).expect("submit");
         match h.join() {
             Err(JobError::Panicked(m)) => assert!(m.contains("boom"), "{m}"),
             other => panic!("expected a panic report, got {other:?}"),

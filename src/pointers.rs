@@ -51,14 +51,7 @@ impl Pointers {
         }
         let mut out = Vec::with_capacity(raw.events.len());
         for e in std::mem::take(&mut raw.events) {
-            let egui::Event::Touch {
-                device_id,
-                id,
-                phase,
-                pos,
-                force,
-            } = e
-            else {
+            let egui::Event::Touch { device_id, id, phase, pos, force } = e else {
                 if matches!(e, egui::Event::WindowFocused(false)) {
                     self.forget();
                 }
@@ -73,22 +66,12 @@ impl Pointers {
                 } else {
                     if phase == egui::TouchPhase::Start && !self.stylus_down() {
                         // fingers already down would form a gesture that must not exist: cancel them
-                        let mut fingers: Vec<u64> = self
-                            .kinds
-                            .iter()
-                            .filter(|(i, k)| **k == Input::Finger && !self.swallowed.contains(i))
-                            .map(|(i, _)| *i)
-                            .collect();
+                        let mut fingers: Vec<u64> =
+                            self.kinds.iter().filter(|(i, k)| **k == Input::Finger && !self.swallowed.contains(i)).map(|(i, _)| *i).collect();
                         fingers.sort_unstable();
                         for f in fingers {
                             let at = self.pos.get(&f).copied().unwrap_or(pos);
-                            out.push(egui::Event::Touch {
-                                device_id,
-                                id: egui::TouchId(f),
-                                phase: egui::TouchPhase::Cancel,
-                                pos: at,
-                                force: None,
-                            });
+                            out.push(egui::Event::Touch { device_id, id: egui::TouchId(f), phase: egui::TouchPhase::Cancel, pos: at, force: None });
                             self.kinds.remove(&f);
                             self.swallowed.insert(f);
                         }

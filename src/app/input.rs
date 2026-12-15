@@ -42,10 +42,7 @@ impl NotesApp {
                 self.set_writing_mode(false);
                 return;
             }
-            if !self.st.nav.search.is_empty()
-                || self.st.nav.tag_filter.is_some()
-                || self.st.nav.search_open
-            {
+            if !self.st.nav.search.is_empty() || self.st.nav.tag_filter.is_some() || self.st.nav.search_open {
                 self.st.nav.search.clear();
                 self.st.nav.tag_filter = None;
                 self.st.nav.search_open = false;
@@ -61,9 +58,7 @@ impl NotesApp {
         let typing = ctx.egui_wants_keyboard_input();
         let cmd = |k: Key| ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, k));
         if !typing {
-            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z))
-                || cmd(Key::Y)
-            {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) || cmd(Key::Y) {
                 self.undo(true);
             }
             if cmd(Key::Z) {
@@ -93,23 +88,14 @@ impl NotesApp {
                     self.st.canvas.selected = self.page().strokes.iter().map(|s| s.id).collect();
                 }
                 let ev = |f: fn(&egui::Event) -> bool| ctx.input(|i| i.events.iter().any(f));
-                if !self.st.canvas.selected.is_empty()
-                    && (cmd(Key::C) || ev(|e| matches!(e, egui::Event::Copy)))
-                {
+                if !self.st.canvas.selected.is_empty() && (cmd(Key::C) || ev(|e| matches!(e, egui::Event::Copy))) {
                     self.copy_ink(ctx, false);
                 }
-                if !self.st.canvas.selected.is_empty()
-                    && (cmd(Key::X) || ev(|e| matches!(e, egui::Event::Cut)))
-                {
+                if !self.st.canvas.selected.is_empty() && (cmd(Key::X) || ev(|e| matches!(e, egui::Event::Cut))) {
                     self.copy_ink(ctx, true);
                 }
             }
-            if ctx.input(|i| {
-                i.events
-                    .iter()
-                    .any(|e| matches!(e, egui::Event::Paste(t) if is_ink_mark(t)))
-            }) || cmd(Key::V)
-            {
+            if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(t) if is_ink_mark(t)))) || cmd(Key::V) {
                 self.paste_ink();
             }
             if let (Some(pl), false) = (&self.st.audio.player, ctx.input(|i| i.modifiers.alt)) {
@@ -120,20 +106,7 @@ impl NotesApp {
                     pl.seek(pl.time() + 10.0);
                 }
             }
-            for (i, k) in [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (i, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9].into_iter().enumerate() {
                 if i < self.st.p.pens.len() && key(k) {
                     self.st.p.pen = i;
                     self.st.canvas.tool = Tool::Pen;
@@ -172,12 +145,7 @@ impl NotesApp {
         if cmd(Key::PageUp) && pg > 0 {
             self.go_to(nb, sec, pg - 1);
         }
-        let (mb, mf) = ctx.input(|i| {
-            (
-                i.pointer.button_pressed(egui::PointerButton::Extra1),
-                i.pointer.button_pressed(egui::PointerButton::Extra2),
-            )
-        });
+        let (mb, mf) = ctx.input(|i| (i.pointer.button_pressed(egui::PointerButton::Extra1), i.pointer.button_pressed(egui::PointerButton::Extra2)));
         if mb || (!typing && ctx.input_mut(|i| i.consume_key(Modifiers::ALT, Key::ArrowLeft))) {
             self.go_back(true);
         }
@@ -233,10 +201,7 @@ impl NotesApp {
             }
         }
         if cmd(Key::K) || cmd(Key::P) {
-            self.st.modals.push(ActiveModal::Switcher {
-                query: String::new(),
-                sel: 0,
-            });
+            self.st.modals.push(ActiveModal::Switcher { query: String::new(), sel: 0 });
         }
     }
 
@@ -247,20 +212,14 @@ impl NotesApp {
         } else if self.st.canvas.popup.take().is_some() {
         } else if self.st.canvas.capture.is_some() {
             self.cancel_capture("PDF export cancelled.");
-        } else if self.st.modals.handle_escape(lock_busy)
-            || self.st.nav.rename.take().is_some()
-            || self.st.canvas.editing.take().is_some()
-        {
+        } else if self.st.modals.handle_escape(lock_busy) || self.st.nav.rename.take().is_some() || self.st.canvas.editing.take().is_some() {
         } else if !self.st.canvas.selected.is_empty() {
             self.st.clear_selection();
         } else if self.st.p.writing_mode {
             self.set_writing_mode(false);
         } else if self.st.nav.narrow && self.st.p.show_ai {
             self.st.p.show_ai = false;
-        } else if !self.st.nav.search.is_empty()
-            || self.st.nav.tag_filter.is_some()
-            || self.st.nav.search_open
-        {
+        } else if !self.st.nav.search.is_empty() || self.st.nav.tag_filter.is_some() || self.st.nav.search_open {
             self.st.nav.search.clear();
             self.st.nav.tag_filter = None;
             self.st.nav.search_open = false;
@@ -282,14 +241,7 @@ impl NotesApp {
         let (x, y) = if keep {
             (
                 r.at[0],
-                r.at[1]
-                    + p.strokes
-                        .iter()
-                        .filter(|s| r.strokes.contains(&s.id))
-                        .flat_map(|s| s.points.iter())
-                        .map(|q| q[1])
-                        .fold(r.at[1], f32::max)
-                    - r.at[1]
+                r.at[1] + p.strokes.iter().filter(|s| r.strokes.contains(&s.id)).flat_map(|s| s.points.iter()).map(|q| q[1]).fold(r.at[1], f32::max) - r.at[1]
                     + 16.0,
             )
         } else {
@@ -298,22 +250,11 @@ impl NotesApp {
         if !keep {
             p.strokes.retain(|s| !r.strokes.contains(&s.id));
         }
-        let kind = if r.math {
-            Kind::Math { src: r.text }
-        } else {
-            Kind::Text {
-                text: r.text,
-                heading: 0,
-            }
-        };
+        let kind = if r.math { Kind::Math { src: r.text } } else { Kind::Text { text: r.text, heading: 0 } };
         p.blocks.push(block(x.max(0.0), y.max(0.0), r.width, kind));
         self.st.snap(&snap);
         self.st.canvas.selected.clear();
-        self.st.say(if keep {
-            "Added the typed version under the handwriting."
-        } else {
-            "Ink converted. Undo brings the handwriting back."
-        });
+        self.st.say(if keep { "Added the typed version under the handwriting." } else { "Ink converted. Undo brings the handwriting back." });
     }
 
     pub(crate) fn copy_ink(&mut self, ctx: &egui::Context, cut: bool) {
@@ -321,22 +262,12 @@ impl NotesApp {
         if sel.is_empty() {
             return;
         }
-        self.st.canvas.ink_clip = self
-            .page()
-            .strokes
-            .iter()
-            .filter(|s| sel.contains(&s.id))
-            .cloned()
-            .collect();
+        self.st.canvas.ink_clip = self.page().strokes.iter().filter(|s| sel.contains(&s.id)).cloned().collect();
         ctx.copy_text(tr(INK_MARK).to_string());
         if cut {
             self.delete_selected_ink();
         }
-        self.st.say(if cut {
-            "Cut. Paste with Ctrl+V."
-        } else {
-            "Copied. Paste with Ctrl+V, also on another page."
-        });
+        self.st.say(if cut { "Cut. Paste with Ctrl+V." } else { "Copied. Paste with Ctrl+V, also on another page." });
     }
 
     pub(crate) fn paste_ink(&mut self) {
@@ -348,15 +279,7 @@ impl NotesApp {
             .canvas
             .ink_clip
             .iter()
-            .map(|s| Stroke {
-                id: new_id(),
-                points: s
-                    .points
-                    .iter()
-                    .map(|p| [p[0] + 24.0, p[1] + 24.0, p[2]])
-                    .collect(),
-                ..s.clone()
-            })
+            .map(|s| Stroke { id: new_id(), points: s.points.iter().map(|p| [p[0] + 24.0, p[1] + 24.0, p[2]]).collect(), ..s.clone() })
             .collect();
         self.st.canvas.ink_clip = copies.clone();
         let ids = copies.iter().map(|s| s.id).collect();

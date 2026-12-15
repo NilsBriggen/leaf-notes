@@ -122,9 +122,7 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 /// Every window looks like Settings: a rounded card with a serif title.
 #[allow(dead_code)]
 pub(crate) fn window_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::window(&ctx.global_style())
-        .inner_margin(egui::Margin::same(16))
-        .corner_radius(16)
+    egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(16)).corner_radius(16)
 }
 #[allow(dead_code)]
 pub(crate) fn window_title(t: impl Into<String>) -> egui::RichText {
@@ -355,11 +353,7 @@ impl Default for Prefs {
 }
 
 /// A Google sign-in waiting for the browser: the address it opened, the result (refresh token, email), and where a pasted address goes.
-pub(crate) type GoogleWait = (
-    String,
-    Receiver<Result<(String, String), String>>,
-    std::sync::mpsc::Sender<String>,
-);
+pub(crate) type GoogleWait = (String, Receiver<Result<(String, String), String>>, std::sync::mpsc::Sender<String>);
 
 /// The deck made from a page's notes (found again by this name to add more cards).
 fn deck_name(title: &str) -> String {
@@ -406,8 +400,7 @@ pub struct NotesApp {
 
 /// Set by the window-less drawing (`headless`): use only the fonts built into egui, never the machine's, so a
 /// text-sized button has the same size on every computer and layout checks give the same numbers in CI.
-pub(crate) static BUNDLED_FONTS_ONLY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(crate) static BUNDLED_FONTS_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Use the platform's own UI font (egui's as fallback), a bold face for **bold**, and math-capable fallbacks.
 fn setup_fonts(ctx: &egui::Context) {
@@ -450,14 +443,9 @@ fn setup_fonts(ctx: &egui::Context) {
     ];
     let read = |paths: &[&str]| paths.iter().find_map(|p| std::fs::read(p).ok());
     let mut defs = egui::FontDefinitions::default();
-    let mut prop = defs
-        .families
-        .get(&egui::FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
+    let mut prop = defs.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
     let add = |defs: &mut egui::FontDefinitions, name: &str, bytes: Vec<u8>| {
-        defs.font_data
-            .insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
+        defs.font_data.insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
     };
     if let Some(b) = read(REGULAR) {
         add(&mut defs, "ui", b);
@@ -474,8 +462,7 @@ fn setup_fonts(ctx: &egui::Context) {
         add(&mut defs, "bold", b);
         let mut fam = vec!["bold".to_string()];
         fam.extend(prop.iter().cloned());
-        defs.families
-            .insert(egui::FontFamily::Name("bold".into()), fam);
+        defs.families.insert(egui::FontFamily::Name("bold".into()), fam);
         rich::HAS_BOLD.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     const SERIF: &[&str] = &[
@@ -492,8 +479,7 @@ fn setup_fonts(ctx: &egui::Context) {
         add(&mut defs, "serif", b);
         let mut fam = vec!["serif".to_string()];
         fam.extend(prop.iter().cloned());
-        defs.families
-            .insert(egui::FontFamily::Name("serif".into()), fam);
+        defs.families.insert(egui::FontFamily::Name("serif".into()), fam);
         rich::HAS_SERIF.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     defs.families.insert(egui::FontFamily::Proportional, prop);
@@ -516,25 +502,18 @@ fn shared(path: &std::path::Path) {
 
 pub(crate) fn card(ui: &egui::Ui) -> egui::Frame {
     let v = ui.visuals();
-    egui::Frame::new()
-        .fill(v.extreme_bg_color)
-        .corner_radius(14)
-        .stroke(v.widgets.noninteractive.bg_stroke)
-        .shadow(egui::Shadow {
-            offset: [0, 2],
-            blur: 14,
-            spread: 0,
-            color: Color32::from_black_alpha(if v.dark_mode { 70 } else { 14 }),
-        })
+    egui::Frame::new().fill(v.extreme_bg_color).corner_radius(14).stroke(v.widgets.noninteractive.bg_stroke).shadow(egui::Shadow {
+        offset: [0, 2],
+        blur: 14,
+        spread: 0,
+        color: Color32::from_black_alpha(if v.dark_mode { 70 } else { 14 }),
+    })
 }
 
 pub(crate) fn apply_prefs(ctx: &egui::Context, p: &Prefs) {
     i18n::set(&p.lang);
     use std::sync::atomic::Ordering::Relaxed;
-    ACCENT.store(
-        u32::from_be_bytes([0, p.accent[0], p.accent[1], p.accent[2]]),
-        Relaxed,
-    );
+    ACCENT.store(u32::from_be_bytes([0, p.accent[0], p.accent[1], p.accent[2]]), Relaxed);
     rich::LINE_X100.store((p.line.clamp(1.2, 2.0) * 100.0) as u32, Relaxed);
     rich::USE_SERIF.store(p.serif, Relaxed);
     HIGH_CONTRAST.store(p.high_contrast, Relaxed);
@@ -542,11 +521,7 @@ pub(crate) fn apply_prefs(ctx: &egui::Context, p: &Prefs) {
 }
 
 pub(crate) fn apply_theme(ctx: &egui::Context, dark: bool) {
-    let mut v = if dark {
-        egui::Visuals::dark()
-    } else {
-        egui::Visuals::light()
-    };
+    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     if dark {
         v.panel_fill = Color32::from_rgb(17, 20, 21);
         v.window_fill = Color32::from_rgb(29, 34, 35);
@@ -577,61 +552,22 @@ pub(crate) fn apply_theme(ctx: &egui::Context, dark: bool) {
         v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(52, 64, 62);
         v.widgets.inactive.fg_stroke.color = Color32::from_rgb(40, 52, 50);
     }
-    for w in [
-        &mut v.widgets.noninteractive,
-        &mut v.widgets.inactive,
-        &mut v.widgets.hovered,
-        &mut v.widgets.active,
-        &mut v.widgets.open,
-    ] {
+    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = CornerRadius::same(8);
     }
-    v.widgets.inactive.bg_stroke = if dark {
-        EStroke::new(1.0, Color32::from_rgb(62, 72, 74))
-    } else {
-        EStroke::NONE
-    };
-    v.text_edit_bg_color = Some(if dark {
-        Color32::from_rgb(38, 45, 46)
-    } else {
-        Color32::from_rgb(240, 244, 242)
-    });
+    v.widgets.inactive.bg_stroke = if dark { EStroke::new(1.0, Color32::from_rgb(62, 72, 74)) } else { EStroke::NONE };
+    v.text_edit_bg_color = Some(if dark { Color32::from_rgb(38, 45, 46) } else { Color32::from_rgb(240, 244, 242) });
     v.window_corner_radius = CornerRadius::same(16);
     v.menu_corner_radius = CornerRadius::same(10);
-    v.window_shadow = egui::Shadow {
-        offset: [0, 10],
-        blur: 32,
-        spread: 0,
-        color: Color32::from_black_alpha(if dark { 130 } else { 34 }),
-    };
-    v.popup_shadow = egui::Shadow {
-        offset: [0, 6],
-        blur: 18,
-        spread: 0,
-        color: Color32::from_black_alpha(if dark { 110 } else { 28 }),
-    };
-    v.window_stroke = EStroke::new(
-        1.0,
-        if dark {
-            Color32::from_rgb(44, 52, 53)
-        } else {
-            Color32::from_rgb(225, 231, 228)
-        },
-    );
+    v.window_shadow = egui::Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(if dark { 130 } else { 34 }) };
+    v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if dark { 110 } else { 28 }) };
+    v.window_stroke = EStroke::new(1.0, if dark { Color32::from_rgb(44, 52, 53) } else { Color32::from_rgb(225, 231, 228) });
     v.window_fill = v.extreme_bg_color;
     if HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed) {
         let (fg, weak, line) = if dark {
-            (
-                Color32::WHITE,
-                Color32::from_gray(215),
-                Color32::from_gray(160),
-            )
+            (Color32::WHITE, Color32::from_gray(215), Color32::from_gray(160))
         } else {
-            (
-                Color32::BLACK,
-                Color32::from_gray(45),
-                Color32::from_gray(85),
-            )
+            (Color32::BLACK, Color32::from_gray(45), Color32::from_gray(85))
         };
         v.override_text_color = Some(fg);
         v.weak_text_color = Some(weak);
@@ -640,23 +576,14 @@ pub(crate) fn apply_theme(ctx: &egui::Context, dark: bool) {
         v.window_stroke = EStroke::new(1.5, line);
         v.selection.stroke = EStroke::new(2.0, v.selection.stroke.color);
     }
-    ctx.set_theme(if dark {
-        egui::Theme::Dark
-    } else {
-        egui::Theme::Light
-    });
+    ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
     ctx.set_visuals(v);
 }
 
 fn instance_lock() -> Result<Option<std::fs::File>, ()> {
     let dir = data_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let Ok(f) = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(".lock"))
-    else {
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(".lock")) else {
         return Ok(None);
     };
     match f.try_lock() {
@@ -687,8 +614,7 @@ fn rec_marker(id: u64) -> PathBuf {
     data_dir().join("files").join(format!("{id}.rec.part"))
 }
 
-pub(crate) static HIGH_CONTRAST: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(crate) static HIGH_CONTRAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Width threshold below which Nav and AI panes act as full-width drawers covering the canvas.
 pub(crate) const DRAWER_COVER_W: f32 = 600.0;
 /// Under this width (dp) the compact layout becomes the phone layout: title and page actions move into the title bar...
@@ -711,21 +637,28 @@ impl NotesApp {
         } else {
             // Only the window that owns the notes folder replays a journal a crash left behind: a
             // second window must not touch files the first may be in the middle of saving.
-            let loaded = if instance.is_ok() {
-                storage::load_reporting(&data_dir())
-            } else {
-                storage::load_read_only(&data_dir()).map(|l| (l, Default::default()))
-            };
+            let loaded =
+                if instance.is_ok() { storage::load_reporting(&data_dir()) } else { storage::load_read_only(&data_dir()).map(|l| (l, Default::default())) };
             match loaded {
                 Ok((storage::Loaded::Fresh, _)) => (sample(), None, true),
                 Ok((storage::Loaded::Store(s, damaged), rec)) if damaged.is_empty() => {
-                    let note = rec
-                        .replayed()
-                        .then(|| tf!("Leaf Notes closed unexpectedly last time. {n} unsaved change(s) were put back.", n = rec.txns));
+                    let note = rec.replayed().then(|| tf!("Leaf Notes closed unexpectedly last time. {n} unsaved change(s) were put back.", n = rec.txns));
                     (s, note, true)
                 }
-                Ok((storage::Loaded::Store(s, damaged), _)) => (s, Some(tf!("⚠ {n} page(s) couldn't be read and are shown empty: {list}. Older versions are in ⋯ ▸ Page history.", n = damaged.len(), list = damaged.join(", "))), true),
-                Err(e) => (sample(), Some(tf!("⚠ Your notes couldn't be read ({e}). Nothing will be saved until this is fixed, so your files stay untouched.", e = e)), false),
+                Ok((storage::Loaded::Store(s, damaged), _)) => (
+                    s,
+                    Some(tf!(
+                        "⚠ {n} page(s) couldn't be read and are shown empty: {list}. Older versions are in ⋯ ▸ Page history.",
+                        n = damaged.len(),
+                        list = damaged.join(", ")
+                    )),
+                    true,
+                ),
+                Err(e) => (
+                    sample(),
+                    Some(tf!("⚠ Your notes couldn't be read ({e}). Nothing will be saved until this is fixed, so your files stay untouched.", e = e)),
+                    false,
+                ),
             }
         };
         model::rekey_study(&mut store);
@@ -738,26 +671,10 @@ impl NotesApp {
         } else {
             (load_msg, store_ok)
         };
-        let mut ai: ai::AiSettings = if persist {
-            load(SETTINGS_FILE).unwrap_or_default()
-        } else {
-            ai::AiSettings::default()
-        };
-        let fresh_install = persist
-            && !data_dir().join(PREFS_FILE).exists()
-            && !data_dir().join(storage::LIBRARY).exists();
-        let p: Prefs = if persist {
-            load::<Prefs>(PREFS_FILE)
-                .map(Prefs::migrate)
-                .unwrap_or_default()
-        } else {
-            Prefs::default()
-        };
-        let mut sync: sync::SyncSettings = if persist {
-            load(sync::SYNC_FILE).unwrap_or_default()
-        } else {
-            Default::default()
-        };
+        let mut ai: ai::AiSettings = if persist { load(SETTINGS_FILE).unwrap_or_default() } else { ai::AiSettings::default() };
+        let fresh_install = persist && !data_dir().join(PREFS_FILE).exists() && !data_dir().join(storage::LIBRARY).exists();
+        let p: Prefs = if persist { load::<Prefs>(PREFS_FILE).map(Prefs::migrate).unwrap_or_default() } else { Prefs::default() };
+        let mut sync: sync::SyncSettings = if persist { load(sync::SYNC_FILE).unwrap_or_default() } else { Default::default() };
         if persist {
             ai.load_keys();
             keys::load("webdav-password", &mut sync.password);
@@ -839,10 +756,7 @@ impl NotesApp {
             (app.nb, app.sec, app.pg) = (a, b, c);
         }
         for (id, v) in app.st.p.views.clone() {
-            app.st.canvas.views.insert(
-                id,
-                egui::Rect::from_min_size(Pos2::new(v[0], v[1]), Vec2::new(v[2], v[3])),
-            );
+            app.st.canvas.views.insert(id, egui::Rect::from_min_size(Pos2::new(v[0], v[1]), Vec2::new(v[2], v[3])));
             app.st.canvas.scales.insert(id, v[4].clamp(0.3, 4.0));
         }
         if app.st.persist {
@@ -855,10 +769,7 @@ impl NotesApp {
             }
         }
         if app.st.persist && app.st.p.check_updates {
-            app.st.jobs.update_rx = Some(updates::check(
-                welcome::VERSION,
-                app.st.p.skip_version.clone(),
-            ));
+            app.st.jobs.update_rx = Some(updates::check(welcome::VERSION, app.st.p.skip_version.clone()));
         }
         if !persist {
             app.st.canvas.last_text = app.page().blocks.get(1).map(|b| b.id);
@@ -887,10 +798,7 @@ fn android_main(app: android_activity::AndroidApp) {
     audio::set_activity(app.activity_as_ptr());
     // the core crate can't see the JNI bridge: it asks this function for the system language
     leafnotes_core::i18n::set_system_language_source(droid::language);
-    let options = eframe::NativeOptions {
-        android_app: Some(app.clone()),
-        ..Default::default()
-    };
+    let options = eframe::NativeOptions { android_app: Some(app.clone()), ..Default::default() };
     let _ = eframe::run_native(
         "Leaf Notes",
         options,

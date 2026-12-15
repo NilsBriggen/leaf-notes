@@ -2,9 +2,7 @@
 //! shortcut: covers the math people write in notes (fractions, roots, scripts, limits, greek, operators,
 //! \left…\right, matrices/cases/aligned, accents, \text, \mathbb); swap in a full TeX engine if users need more.
 
-use eframe::egui::{
-    self, text::LayoutJob, Color32, FontId, Galley, Painter, Pos2, Stroke, TextFormat, Vec2,
-};
+use eframe::egui::{self, text::LayoutJob, Color32, FontId, Galley, Painter, Pos2, Stroke, TextFormat, Vec2};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -13,20 +11,11 @@ pub enum Node {
     Row(Vec<Node>),
     Frac(Box<Node>, Box<Node>, bool), // numerator, denominator, draw bar
     Sqrt(Box<Node>, Option<Box<Node>>),
-    Script {
-        base: Box<Node>,
-        sup: Option<Box<Node>>,
-        sub: Option<Box<Node>>,
-    },
+    Script { base: Box<Node>, sup: Option<Box<Node>>, sub: Option<Box<Node>> },
     Space(f32),
     Big(String),
     Fenced(String, Box<Node>, String),
-    Matrix {
-        rows: Vec<Vec<Node>>,
-        left: String,
-        right: String,
-        align: Align,
-    },
+    Matrix { rows: Vec<Vec<Node>>, left: String, right: String, align: Align },
     Accent(Box<Node>, char),
 }
 
@@ -184,19 +173,15 @@ fn big_op(name: &str) -> Option<&'static str> {
 }
 
 const FUNCS: &[&str] = &[
-    "sin", "cos", "tan", "cot", "sec", "csc", "log", "ln", "lg", "exp", "lim", "liminf", "limsup",
-    "max", "min", "det", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "gcd", "deg", "dim",
-    "ker", "sup", "inf", "mod", "arg", "Pr", "sgn",
+    "sin", "cos", "tan", "cot", "sec", "csc", "log", "ln", "lg", "exp", "lim", "liminf", "limsup", "max", "min", "det", "arcsin", "arccos", "arctan", "sinh",
+    "cosh", "tanh", "gcd", "deg", "dim", "ker", "sup", "inf", "mod", "arg", "Pr", "sgn",
 ];
 
 /// Operators whose scripts sit above/below rather than to the side.
 fn takes_limits(n: &Node) -> bool {
     match n {
         Node::Big(s) => !matches!(s.as_str(), "∫" | "∬" | "∭" | "∮"),
-        Node::Sym(s, false) => matches!(
-            s.as_str(),
-            "lim" | "liminf" | "limsup" | "max" | "min" | "sup" | "inf"
-        ),
+        Node::Sym(s, false) => matches!(s.as_str(), "lim" | "liminf" | "limsup" | "max" | "min" | "sup" | "inf"),
         _ => false,
     }
 }
@@ -244,10 +229,7 @@ impl Parser {
         let n: Vec<char> = name.chars().collect();
         self.peek() == Some('\\')
             && self.s.get(self.i + 1..self.i + 1 + n.len()) == Some(&n[..])
-            && !self
-                .s
-                .get(self.i + 1 + n.len())
-                .is_some_and(|c| c.is_ascii_alphabetic())
+            && !self.s.get(self.i + 1 + n.len()).is_some_and(|c| c.is_ascii_alphabetic())
     }
 
     fn row(&mut self, in_group: bool) -> (Vec<Node>, End) {
@@ -315,11 +297,7 @@ impl Parser {
                             };
                             (base, Some(Box::new(new_sup)), sub)
                         }
-                        other => (
-                            Box::new(other),
-                            Some(Box::new(Node::Sym(primes, false))),
-                            None,
-                        ),
+                        other => (Box::new(other), Some(Box::new(Node::Sym(primes, false))), None),
                     };
                     out.push(Node::Script { base, sup, sub });
                 }
@@ -416,11 +394,7 @@ impl Parser {
                 _ => break,
             }
         }
-        if rows.len() > 1
-            && rows
-                .last()
-                .is_some_and(|r| r.len() == 1 && r[0] == Node::Row(vec![]))
-        {
+        if rows.len() > 1 && rows.last().is_some_and(|r| r.len() == 1 && r[0] == Node::Row(vec![])) {
             rows.pop();
         }
         let (l, r) = match env {
@@ -437,12 +411,7 @@ impl Parser {
             "align" | "align*" | "aligned" | "split" | "eqnarray" => Align::Alternate,
             _ => Align::Center,
         };
-        Node::Matrix {
-            rows,
-            left: l.into(),
-            right: r.into(),
-            align,
-        }
+        Node::Matrix { rows, left: l.into(), right: r.into(), align }
     }
 
     fn atom(&mut self) -> Option<Node> {
@@ -461,11 +430,7 @@ impl Parser {
                     "binom" | "dbinom" => {
                         let a = self.arg();
                         let b = self.arg();
-                        Node::Fenced(
-                            "(".into(),
-                            Box::new(Node::Frac(Box::new(a), Box::new(b), false)),
-                            ")".into(),
-                        )
+                        Node::Fenced("(".into(), Box::new(Node::Frac(Box::new(a), Box::new(b), false)), ")".into())
                     }
                     "sqrt" => {
                         self.skip_ws();
@@ -483,13 +448,9 @@ impl Parser {
                         };
                         Node::Sqrt(Box::new(self.arg()), index)
                     }
-                    "text" | "mathrm" | "operatorname" | "textrm" | "textbf" | "textit"
-                    | "mbox" => Node::Sym(self.raw_group(), false),
-                    "mathbb" => {
-                        Node::Sym(self.raw_group().chars().map(blackboard).collect(), false)
-                    }
-                    "mathbf" | "boldsymbol" | "mathit" | "mathcal" | "mathsf" | "mathfrak"
-                    | "bm" => self.arg(),
+                    "text" | "mathrm" | "operatorname" | "textrm" | "textbf" | "textit" | "mbox" => Node::Sym(self.raw_group(), false),
+                    "mathbb" => Node::Sym(self.raw_group().chars().map(blackboard).collect(), false),
+                    "mathbf" | "boldsymbol" | "mathit" | "mathcal" | "mathsf" | "mathfrak" | "bm" => self.arg(),
                     "left" => {
                         let l = self.delim();
                         let (inner, end) = self.row(false);
@@ -509,8 +470,7 @@ impl Parser {
                         Node::Fenced(l, Box::new(Node::Row(inner)), r)
                     }
                     "right" => Node::Row(vec![]),
-                    "big" | "Big" | "bigg" | "Bigg" | "bigl" | "bigr" | "Bigl" | "Bigr"
-                    | "biggl" | "biggr" => Node::Sym(self.delim(), false),
+                    "big" | "Big" | "bigg" | "Bigg" | "bigl" | "bigr" | "Bigl" | "Bigr" | "biggl" | "biggr" => Node::Sym(self.delim(), false),
                     "begin" => {
                         let env = self.raw_group();
                         self.matrix(&env)
@@ -522,12 +482,8 @@ impl Parser {
                     "dot" => Node::Accent(Box::new(self.arg()), '·'),
                     "ddot" => Node::Accent(Box::new(self.arg()), '¨'),
                     "tilde" | "widetilde" => Node::Accent(Box::new(self.arg()), '~'),
-                    "overbrace" | "underbrace" | "boxed" | "displaystyle" | "textstyle"
-                    | "limits" | "nolimits" | "mathop" => {
-                        if matches!(
-                            name.as_str(),
-                            "displaystyle" | "textstyle" | "limits" | "nolimits"
-                        ) {
+                    "overbrace" | "underbrace" | "boxed" | "displaystyle" | "textstyle" | "limits" | "nolimits" | "mathop" => {
+                        if matches!(name.as_str(), "displaystyle" | "textstyle" | "limits" | "nolimits") {
                             Node::Space(0.0)
                         } else {
                             self.arg()
@@ -558,23 +514,14 @@ impl Parser {
 }
 
 fn parse_row(src: &str) -> Node {
-    Node::Row(
-        Parser {
-            s: src.chars().collect(),
-            i: 0,
-        }
-        .row(true)
-        .0,
-    )
+    Node::Row(Parser { s: src.chars().collect(), i: 0 }.row(true).0)
 }
 
 /// Commands in `src` this renderer doesn't know (shown in red; usually a typo).
 pub fn unknown_commands(src: &str) -> Vec<String> {
     fn walk(n: &Node, out: &mut Vec<String>) {
         match n {
-            Node::Sym(s, _) if s.len() > 1 && s.starts_with('\\') && !s.contains(' ') => {
-                out.push(s.clone())
-            }
+            Node::Sym(s, _) if s.len() > 1 && s.starts_with('\\') && !s.contains(' ') => out.push(s.clone()),
             Node::Row(v) => {
                 for x in v {
                     walk(x, out)
@@ -642,10 +589,7 @@ pub fn parse(src: &str) -> Node {
     if deepest > 64 || src.len() > 8000 || src.matches('\\').count() > 1500 {
         return Node::Sym(src.chars().take(2000).collect(), false);
     }
-    let mut p = Parser {
-        s: src.chars().collect(),
-        i: 0,
-    };
+    let mut p = Parser { s: src.chars().collect(), i: 0 };
     let mut rows = vec![vec![]];
     loop {
         let (cell, end) = p.row(false);
@@ -660,12 +604,7 @@ pub fn parse(src: &str) -> Node {
     if rows.len() == 1 && rows[0].len() == 1 {
         return rows.pop().unwrap().pop().unwrap();
     }
-    Node::Matrix {
-        rows,
-        left: String::new(),
-        right: String::new(),
-        align: Align::Alternate,
-    }
+    Node::Matrix { rows, left: String::new(), right: String::new(), align: Align::Alternate }
 }
 
 enum Item {
@@ -683,12 +622,7 @@ struct MBox {
 
 impl MBox {
     fn empty(size: f32) -> Self {
-        MBox {
-            w: 0.0,
-            asc: size * 0.6,
-            desc: size * 0.2,
-            items: vec![],
-        }
+        MBox { w: 0.0, asc: size * 0.6, desc: size * 0.2, items: vec![] }
     }
     fn append(&mut self, other: MBox, dx: f32, dy: f32) {
         for it in other.items {
@@ -702,47 +636,23 @@ impl MBox {
 
 fn text_box(p: &Painter, s: &str, size: f32, italic: bool, color: Color32) -> MBox {
     let mut job = LayoutJob::default();
-    job.append(
-        s,
-        0.0,
-        TextFormat {
-            font_id: FontId::proportional(size),
-            color,
-            italics: italic,
-            ..Default::default()
-        },
-    );
+    job.append(s, 0.0, TextFormat { font_id: FontId::proportional(size), color, italics: italic, ..Default::default() });
     let g = p.layout_job(job);
     let h = g.size().y;
     let asc = h * 0.78;
-    MBox {
-        w: g.size().x + if italic { size * 0.06 } else { 0.0 },
-        asc,
-        desc: h - asc,
-        items: vec![Item::Text(Vec2::new(0.0, -asc), g)],
-    }
+    MBox { w: g.size().x + if italic { size * 0.06 } else { 0.0 }, asc, desc: h - asc, items: vec![Item::Text(Vec2::new(0.0, -asc), g)] }
 }
 
 /// A delimiter glyph stretched to cover a box of the given ascent/descent.
 fn delim_box(p: &Painter, d: &str, size: f32, asc: f32, desc: f32, color: Color32) -> MBox {
     if d.is_empty() {
-        return MBox {
-            w: size * 0.1,
-            asc: 0.0,
-            desc: 0.0,
-            items: vec![],
-        };
+        return MBox { w: size * 0.1, asc: 0.0, desc: 0.0, items: vec![] };
     }
     let h = asc + desc;
     let s = (h / 1.12).max(size);
     let mut b = text_box(p, d, s, false, color);
     let dy = (desc - asc) / 2.0 - (b.desc - b.asc) / 2.0;
-    let mut out = MBox {
-        w: b.w,
-        asc: b.asc - dy,
-        desc: b.desc + dy,
-        items: vec![],
-    };
+    let mut out = MBox { w: b.w, asc: b.asc - dy, desc: b.desc + dy, items: vec![] };
     b.w = 0.0;
     out.append(b, 0.0, dy);
     out
@@ -783,19 +693,10 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
             };
             let s = if s == "-" { "−" } else { s.as_str() };
             // a command this renderer doesn't know (a typo, most likely) stands out instead of passing for part of the formula
-            let color = if s.len() > 1 && s.starts_with('\\') {
-                Color32::from_rgb(214, 70, 60)
-            } else {
-                color
-            };
+            let color = if s.len() > 1 && s.starts_with('\\') { Color32::from_rgb(214, 70, 60) } else { color };
             let mut b = text_box(p, s, size, *it, color);
             if pad > 0.0 {
-                let mut o = MBox {
-                    w: b.w + 2.0 * pad,
-                    asc: b.asc,
-                    desc: b.desc,
-                    items: vec![],
-                };
+                let mut o = MBox { w: b.w + 2.0 * pad, asc: b.asc, desc: b.desc, items: vec![] };
                 o.append(b, pad, 0.0);
                 b = o;
             }
@@ -805,22 +706,12 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
             let mut b = text_box(p, s, size * 1.45, false, color);
             let shift = size * 0.12; // centre the big operator on the math axis
             let pad_r = if s == "∫" { size * 0.16 } else { size * 0.10 };
-            let mut o = MBox {
-                w: b.w + pad_r,
-                asc: b.asc - shift,
-                desc: b.desc + shift,
-                items: vec![],
-            };
+            let mut o = MBox { w: b.w + pad_r, asc: b.asc - shift, desc: b.desc + shift, items: vec![] };
             b.w = 0.0;
             o.append(b, 0.0, shift);
             o
         }
-        Node::Space(em) => MBox {
-            w: em * size,
-            asc: 0.0,
-            desc: 0.0,
-            items: vec![],
-        },
+        Node::Space(em) => MBox { w: em * size, asc: 0.0, desc: 0.0, items: vec![] },
         Node::Row(items) => {
             let mut out = MBox::empty(size);
             if !items.is_empty() {
@@ -843,18 +734,9 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
             let w = num.w.max(den.w) + size * 0.3;
             let axis = size * 0.24;
             let gap = size * 0.11;
-            let mut out = MBox {
-                w,
-                asc: axis + gap + num.asc + num.desc,
-                desc: den.asc + den.desc + gap - axis,
-                items: vec![],
-            };
+            let mut out = MBox { w, asc: axis + gap + num.asc + num.desc, desc: den.asc + den.desc + gap - axis, items: vec![] };
             if *bar {
-                out.items.push(Item::Line(
-                    Vec2::new(size * 0.05, -axis),
-                    Vec2::new(w - size * 0.05, -axis),
-                    lw,
-                ));
+                out.items.push(Item::Line(Vec2::new(size * 0.05, -axis), Vec2::new(w - size * 0.05, -axis), lw));
             }
             let (nw, dw, ndesc, dasc) = (num.w, den.w, num.desc, den.asc);
             out.append(num, (w - nw) / 2.0, -axis - gap - ndesc);
@@ -866,32 +748,11 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
             let pad = size * 0.12;
             let hook = size * 0.55;
             let (asc, desc, bw) = (b.asc + pad * 2.0, b.desc, b.w);
-            let mut out = MBox {
-                w: hook + bw + pad,
-                asc,
-                desc,
-                items: vec![],
-            };
-            out.items.push(Item::Line(
-                Vec2::new(0.0, -asc * 0.35),
-                Vec2::new(hook * 0.35, -asc * 0.45),
-                lw,
-            ));
-            out.items.push(Item::Line(
-                Vec2::new(hook * 0.35, -asc * 0.45),
-                Vec2::new(hook * 0.6, desc),
-                lw,
-            ));
-            out.items.push(Item::Line(
-                Vec2::new(hook * 0.6, desc),
-                Vec2::new(hook, -asc + lw),
-                lw,
-            ));
-            out.items.push(Item::Line(
-                Vec2::new(hook, -asc + lw),
-                Vec2::new(hook + bw + pad, -asc + lw),
-                lw,
-            ));
+            let mut out = MBox { w: hook + bw + pad, asc, desc, items: vec![] };
+            out.items.push(Item::Line(Vec2::new(0.0, -asc * 0.35), Vec2::new(hook * 0.35, -asc * 0.45), lw));
+            out.items.push(Item::Line(Vec2::new(hook * 0.35, -asc * 0.45), Vec2::new(hook * 0.6, desc), lw));
+            out.items.push(Item::Line(Vec2::new(hook * 0.6, desc), Vec2::new(hook, -asc + lw), lw));
+            out.items.push(Item::Line(Vec2::new(hook, -asc + lw), Vec2::new(hook + bw + pad, -asc + lw), lw));
             out.append(b, hook + pad * 0.5, 0.0);
             if let Some(ix) = index {
                 let ib = layout(p, ix, (size * 0.55).max(7.0), color);
@@ -904,26 +765,12 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
         Node::Script { base, sup, sub } if takes_limits(base) => {
             let b = layout(p, base, size, color);
             let s = (size * 0.68).max(8.0);
-            let (sup, sub) = (
-                sup.as_ref().map(|n| layout(p, n, s, color)),
-                sub.as_ref().map(|n| layout(p, n, s, color)),
-            );
-            let w =
-                b.w.max(sup.as_ref().map_or(0.0, |x| x.w))
-                    .max(sub.as_ref().map_or(0.0, |x| x.w));
+            let (sup, sub) = (sup.as_ref().map(|n| layout(p, n, s, color)), sub.as_ref().map(|n| layout(p, n, s, color)));
+            let w = b.w.max(sup.as_ref().map_or(0.0, |x| x.w)).max(sub.as_ref().map_or(0.0, |x| x.w));
             let gap = size * 0.05;
-            let mut out = MBox {
-                w: w + size * 0.1,
-                asc: b.asc,
-                desc: b.desc,
-                items: vec![],
-            };
+            let mut out = MBox { w: w + size * 0.1, asc: b.asc, desc: b.desc, items: vec![] };
             // Big glyph boxes include line spacing; tuck the limits in to the visible glyph.
-            let tight = if matches!(**base, Node::Big(_)) {
-                (0.66, 0.45)
-            } else {
-                (1.0, 1.0)
-            };
+            let tight = if matches!(**base, Node::Big(_)) { (0.66, 0.45) } else { (1.0, 1.0) };
             let (bw, basc, bdesc) = (b.w, b.asc * tight.0, b.desc * tight.1);
             out.append(b, (w - bw) / 2.0, 0.0);
             if let Some(x) = sup {
@@ -968,16 +815,8 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
             b.desc = b.desc.max(size * 0.2);
             layout_fence_box(p, l, b, r, size, color)
         }
-        Node::Matrix {
-            rows,
-            left,
-            right,
-            align,
-        } => {
-            let cells: Vec<Vec<MBox>> = rows
-                .iter()
-                .map(|r| r.iter().map(|c| layout(p, c, size, color)).collect())
-                .collect();
+        Node::Matrix { rows, left, right, align } => {
+            let cells: Vec<Vec<MBox>> = rows.iter().map(|r| r.iter().map(|c| layout(p, c, size, color)).collect()).collect();
             let ncols = cells.iter().map(|r| r.len()).max().unwrap_or(0);
             let mut colw = vec![0f32; ncols];
             for r in &cells {
@@ -986,30 +825,13 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
                 }
             }
             let row_gap = size * 0.3;
-            let col_gap = if *align == Align::Alternate {
-                size * 0.1
-            } else {
-                size * 0.9
-            };
-            let heights: Vec<(f32, f32)> = cells
-                .iter()
-                .map(|r| {
-                    r.iter().fold((size * 0.7, size * 0.25), |a, c| {
-                        (a.0.max(c.asc), a.1.max(c.desc))
-                    })
-                })
-                .collect();
-            let total: f32 = heights.iter().map(|h| h.0 + h.1).sum::<f32>()
-                + row_gap * (heights.len().saturating_sub(1)) as f32;
+            let col_gap = if *align == Align::Alternate { size * 0.1 } else { size * 0.9 };
+            let heights: Vec<(f32, f32)> = cells.iter().map(|r| r.iter().fold((size * 0.7, size * 0.25), |a, c| (a.0.max(c.asc), a.1.max(c.desc)))).collect();
+            let total: f32 = heights.iter().map(|h| h.0 + h.1).sum::<f32>() + row_gap * (heights.len().saturating_sub(1)) as f32;
             let axis = size * 0.28;
             let top = -axis - total / 2.0;
             let width: f32 = colw.iter().sum::<f32>() + col_gap * (ncols.saturating_sub(1)) as f32;
-            let mut body = MBox {
-                w: width,
-                asc: -top,
-                desc: top + total,
-                items: vec![],
-            };
+            let mut body = MBox { w: width, asc: -top, desc: top + total, items: vec![] };
             let mut y = top;
             for (r, (ra, rd)) in cells.into_iter().zip(heights) {
                 let base = y + ra;
@@ -1039,29 +861,16 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
         }
         Node::Accent(inner, a) => {
             let b = layout(p, inner, size, color);
-            let mut out = MBox {
-                w: b.w,
-                asc: b.asc,
-                desc: b.desc,
-                items: vec![],
-            };
+            let mut out = MBox { w: b.w, asc: b.asc, desc: b.desc, items: vec![] };
             let (bw, basc, bdesc) = (b.w, b.asc, b.desc);
             out.append(b, 0.0, 0.0);
             match a {
                 '‾' => {
-                    out.items.push(Item::Line(
-                        Vec2::new(0.0, -basc - lw * 2.0),
-                        Vec2::new(bw, -basc - lw * 2.0),
-                        lw,
-                    ));
+                    out.items.push(Item::Line(Vec2::new(0.0, -basc - lw * 2.0), Vec2::new(bw, -basc - lw * 2.0), lw));
                     out.asc += lw * 3.0;
                 }
                 '_' => {
-                    out.items.push(Item::Line(
-                        Vec2::new(0.0, bdesc + lw),
-                        Vec2::new(bw, bdesc + lw),
-                        lw,
-                    ));
+                    out.items.push(Item::Line(Vec2::new(0.0, bdesc + lw), Vec2::new(bw, bdesc + lw), lw));
                     out.desc += lw * 2.0;
                 }
                 c => {
@@ -1079,16 +888,8 @@ fn layout(p: &Painter, n: &Node, size: f32, color: Color32) -> MBox {
 
 fn layout_fence_box(p: &Painter, l: &str, b: MBox, r: &str, size: f32, color: Color32) -> MBox {
     let (asc, desc) = (b.asc, b.desc);
-    let (lb, rb) = (
-        delim_box(p, l, size, asc, desc, color),
-        delim_box(p, r, size, asc, desc, color),
-    );
-    let mut out = MBox {
-        w: 0.0,
-        asc: asc.max(lb.asc).max(rb.asc),
-        desc: desc.max(lb.desc).max(rb.desc),
-        items: vec![],
-    };
+    let (lb, rb) = (delim_box(p, l, size, asc, desc, color), delim_box(p, r, size, asc, desc, color));
+    let mut out = MBox { w: 0.0, asc: asc.max(lb.asc).max(rb.asc), desc: desc.max(lb.desc).max(rb.desc), items: vec![] };
     let (lw, bw, rw) = (lb.w, b.w, rb.w);
     out.append(lb, 0.0, 0.0);
     out.append(b, lw + size * 0.15, 0.0);
@@ -1119,13 +920,7 @@ pub fn math_label(ui: &mut egui::Ui, src: &str, size: f32) -> egui::Response {
     math_label_styled(ui, src, size, ui.visuals().text_color(), false)
 }
 
-pub fn math_label_styled(
-    ui: &mut egui::Ui,
-    src: &str,
-    size: f32,
-    color: Color32,
-    strike: bool,
-) -> egui::Response {
+pub fn math_label_styled(ui: &mut egui::Ui, src: &str, size: f32, color: Color32, strike: bool) -> egui::Response {
     let node = parsed(src);
     let mut b = layout(ui.painter(), &node, size, color);
     let avail = ui.available_width();
@@ -1133,10 +928,7 @@ pub fn math_label_styled(
         b = layout(ui.painter(), &node, size * (avail / b.w).max(0.55), color);
     }
     let paint_box = |ui: &mut egui::Ui, b: MBox| -> egui::Response {
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(b.w.max(8.0), b.asc + b.desc),
-            egui::Sense::click(),
-        );
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(b.w.max(8.0), b.asc + b.desc), egui::Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, src));
         let origin = Pos2::new(rect.left(), rect.top() + b.asc);
         let painter = ui.painter_at(rect.expand(4.0));
@@ -1150,20 +942,12 @@ pub fn math_label_styled(
         }
         if strike {
             let y = rect.center().y;
-            painter.line_segment(
-                [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                Stroke::new(1.0, color),
-            );
+            painter.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0, color));
         }
         resp
     };
     if b.w > avail && avail > 80.0 {
-        egui::ScrollArea::horizontal()
-            .id_salt(("math-scroll", src))
-            .max_width(avail)
-            .auto_shrink([true, true])
-            .show(ui, |ui| paint_box(ui, b))
-            .inner
+        egui::ScrollArea::horizontal().id_salt(("math-scroll", src)).max_width(avail).auto_shrink([true, true]).show(ui, |ui| paint_box(ui, b)).inner
     } else {
         paint_box(ui, b)
     }
@@ -1177,25 +961,9 @@ mod tests {
         let n = parse(r"\frac{a}{b} + x^2_i - \sqrt{\alpha}");
         let Node::Row(items) = n else { panic!() };
         assert!(matches!(items[0], Node::Frac(..)));
-        assert!(matches!(
-            &items[2],
-            Node::Script {
-                sup: Some(_),
-                sub: Some(_),
-                ..
-            }
-        ));
-        assert_eq!(
-            items[4],
-            Node::Sqrt(
-                Box::new(Node::Row(vec![Node::Sym("α".into(), false)])),
-                None
-            )
-        );
-        assert_eq!(
-            parse(r"\mathbb{R}"),
-            Node::Row(vec![Node::Sym("ℝ".into(), false)])
-        );
+        assert!(matches!(&items[2], Node::Script { sup: Some(_), sub: Some(_), .. }));
+        assert_eq!(items[4], Node::Sqrt(Box::new(Node::Row(vec![Node::Sym("α".into(), false)])), None));
+        assert_eq!(parse(r"\mathbb{R}"), Node::Row(vec![Node::Sym("ℝ".into(), false)]));
         assert_eq!(parse(r"\sum"), Node::Row(vec![Node::Big("∑".into())]));
     }
     #[test]
@@ -1206,44 +974,21 @@ mod tests {
     }
     #[test]
     fn tells_unknown_commands() {
-        assert_eq!(
-            unknown_commands(r"\alpha + \alhpa"),
-            vec![r"\alhpa".to_string()]
-        );
+        assert_eq!(unknown_commands(r"\alpha + \alhpa"), vec![r"\alhpa".to_string()]);
         assert!(unknown_commands(r"\frac{a}{b}").is_empty());
     }
     #[test]
     fn parses_structures() {
-        let Node::Row(m) = parse(r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}") else {
-            panic!()
-        };
-        let Node::Matrix { rows, left, .. } = &m[0] else {
-            panic!("{m:?}")
-        };
+        let Node::Row(m) = parse(r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}") else { panic!() };
+        let Node::Matrix { rows, left, .. } = &m[0] else { panic!("{m:?}") };
         assert_eq!((rows.len(), rows[0].len(), left.as_str()), (2, 2, "("));
-        let Node::Row(f) = parse(r"\left( \frac{1}{2} \right]") else {
-            panic!()
-        };
+        let Node::Row(f) = parse(r"\left( \frac{1}{2} \right]") else { panic!() };
         assert!(matches!(&f[0], Node::Fenced(l, _, r) if l == "(" && r == "]"));
-        assert!(
-            matches!(parse(r"a &= b \\ c &= d"), Node::Matrix { ref rows, .. } if rows.len() == 2)
-        );
-        let Node::Row(h) = parse(r"\hat{x} + \sqrt[3]{y}") else {
-            panic!()
-        };
+        assert!(matches!(parse(r"a &= b \\ c &= d"), Node::Matrix { ref rows, .. } if rows.len() == 2));
+        let Node::Row(h) = parse(r"\hat{x} + \sqrt[3]{y}") else { panic!() };
         assert!(matches!(h[0], Node::Accent(_, '^')));
         assert!(matches!(&h[2], Node::Sqrt(_, Some(_))));
-        let Node::Row(c) =
-            parse(r"f(x) = \begin{cases} 1 & x > 0 \\ 0 & \text{otherwise} \end{cases}")
-        else {
-            panic!()
-        };
-        assert!(matches!(
-            c.last(),
-            Some(Node::Matrix {
-                align: Align::Left,
-                ..
-            })
-        ));
+        let Node::Row(c) = parse(r"f(x) = \begin{cases} 1 & x > 0 \\ 0 & \text{otherwise} \end{cases}") else { panic!() };
+        assert!(matches!(c.last(), Some(Node::Matrix { align: Align::Left, .. })));
     }
 }

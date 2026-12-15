@@ -2,15 +2,7 @@
 //! and daily backups so the UI frame loop never stalls. The disk format itself lives in
 //! `leafnotes_core::storage`; this file only ties it to the app's settings and the keyring.
 // A failed save must report an error, never abort the writer thread: no panicking calls outside tests.
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )
-)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable))]
 use crate::model::{now_secs, Store};
 use leafnotes_core::storage::{write_atomic, Saver};
 use std::path::PathBuf;
@@ -89,18 +81,14 @@ impl SaveWorker {
                                 if let Some(name) = job.backup_name {
                                     let bdir = job.dir.join("backups");
                                     if let Ok(b) = serde_json::to_vec(&job.store) {
-                                        if write_atomic(&bdir.join(format!("{name}.json")), &b)
-                                            .is_ok()
-                                        {
+                                        if write_atomic(&bdir.join(format!("{name}.json")), &b).is_ok() {
                                             let _ = bk_tx.send(now_secs());
                                             let mut old: Vec<_> = std::fs::read_dir(&bdir)
                                                 .into_iter()
                                                 .flatten()
                                                 .flatten()
                                                 .map(|e| e.path())
-                                                .filter(|p| {
-                                                    p.extension().is_some_and(|x| x == "json")
-                                                })
+                                                .filter(|p| p.extension().is_some_and(|x| x == "json"))
                                                 .collect();
                                             old.sort();
                                             for p in old.iter().rev().skip(7) {
@@ -121,11 +109,7 @@ impl SaveWorker {
         if let Err(e) = started {
             let _ = spawn_err.send(format!("Saving can't start ({e})"));
         }
-        Self {
-            tx,
-            err_rx,
-            backup_ok_rx,
-        }
+        Self { tx, err_rx, backup_ok_rx }
     }
 
     pub(crate) fn submit(&self, job: SaveJob) {

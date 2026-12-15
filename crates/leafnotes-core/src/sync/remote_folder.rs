@@ -14,10 +14,7 @@ impl FolderRemote {
     pub(super) fn connect(s: &SyncSettings) -> Result<Self, String> {
         let root = PathBuf::from(s.folder.trim());
         if !root.is_dir() {
-            return Err(tf!(
-                "The folder {root} doesn't exist.",
-                root = root.display()
-            ));
+            return Err(tf!("The folder {root} doesn't exist.", root = root.display()));
         }
         let d = root.join("LeafNotes");
         std::fs::create_dir_all(d.join("files"))
@@ -34,11 +31,7 @@ impl FolderLock {
     fn acquire(dir: &Path) -> Result<Self, String> {
         let path = dir.join(".sync.lock");
         for _ in 0..10 {
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(_) => return Ok(Self(path)),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     // Clean up stale lock left by a crashed process (> 120s old).
@@ -56,10 +49,7 @@ impl FolderLock {
                 Err(e) => return Err(tf!("Can't lock sync folder: {e}", e = e)),
             }
         }
-        Err(
-            crate::tr("Another device kept syncing at the same moment — trying again shortly.")
-                .into(),
-        )
+        Err(crate::tr("Another device kept syncing at the same moment — trying again shortly.").into())
     }
 }
 
@@ -76,11 +66,7 @@ impl Remote for FolderRemote {
             Err(e) => Err(tf!("Couldn't read the synced notes: {e}", e = e)),
             Ok(b) => {
                 let t = hash(&b);
-                Ok(if known == Some(t.as_str()) {
-                    Got::Same
-                } else {
-                    Got::Data(b, t)
-                })
+                Ok(if known == Some(t.as_str()) { Got::Same } else { Got::Data(b, t) })
             }
         }
     }
@@ -96,8 +82,7 @@ impl Remote for FolderRemote {
         if let Some(prev) = &now {
             let _ = write_atomic(&d.join("notes.prev.json"), prev);
         }
-        write_atomic(&path, bytes)
-            .map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))?;
+        write_atomic(&path, bytes).map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))?;
         Ok(Put::Done(hash(bytes)))
     }
 
@@ -112,8 +97,7 @@ impl Remote for FolderRemote {
 
     fn put_page(&self, id: u64, bytes: &[u8]) -> Result<(), String> {
         let name = format!("{id}.json");
-        write_atomic(&self.0.join("pages").join(&name), bytes)
-            .map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))
+        write_atomic(&self.0.join("pages").join(&name), bytes).map_err(|e| tf!("Couldn't write the synced notes: {e}", e = e))
     }
 
     fn delete_page(&self, id: u64) -> Result<(), String> {
@@ -128,9 +112,7 @@ impl Remote for FolderRemote {
             return Ok(());
         }
         let tmp = PathBuf::from(format!("{}.part", to.display()));
-        std::fs::copy(from, &tmp)
-            .and_then(|_| std::fs::rename(&tmp, &to))
-            .map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
+        std::fs::copy(from, &tmp).and_then(|_| std::fs::rename(&tmp, &to)).map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
     }
 
     fn remove_file(&self, name: &str) -> Result<(), String> {
@@ -143,9 +125,7 @@ impl Remote for FolderRemote {
         if !from.exists() {
             return Ok(false);
         }
-        std::fs::copy(&from, tmp)
-            .map(|_| true)
-            .map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
+        std::fs::copy(&from, tmp).map(|_| true).map_err(|e| tf!("Couldn't copy {name}: {e}", name = name, e = e))
     }
 }
 
@@ -156,8 +136,7 @@ mod lock_tests {
     use std::sync::{Arc, Mutex};
 
     fn tmp(tag: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("ln-folder-lock-{tag}-{}", crate::model::new_id()));
+        let d = std::env::temp_dir().join(format!("ln-folder-lock-{tag}-{}", crate::model::new_id()));
         std::fs::create_dir_all(&d).expect("temp folder");
         d
     }
@@ -168,19 +147,10 @@ mod lock_tests {
         let first = FolderLock::acquire(&d).expect("free folder");
         assert!(d.join(".sync.lock").exists());
         let started = std::time::Instant::now();
-        assert!(
-            FolderLock::acquire(&d).is_err(),
-            "a held lock is not handed out twice"
-        );
-        assert!(
-            started.elapsed() >= Duration::from_millis(500),
-            "it waits and retries before giving up"
-        );
+        assert!(FolderLock::acquire(&d).is_err(), "a held lock is not handed out twice");
+        assert!(started.elapsed() >= Duration::from_millis(500), "it waits and retries before giving up");
         drop(first);
-        assert!(
-            !d.join(".sync.lock").exists(),
-            "dropping releases the lock file"
-        );
+        assert!(!d.join(".sync.lock").exists(), "dropping releases the lock file");
         drop(FolderLock::acquire(&d).expect("free again"));
         let _ = std::fs::remove_dir_all(d);
     }
@@ -189,9 +159,7 @@ mod lock_tests {
     fn hands_over_in_order() {
         let d = tmp("order");
         let log = Arc::new(Mutex::new(Vec::<&'static str>::new()));
-        let push = |l: &Arc<Mutex<Vec<&'static str>>>, s| {
-            l.lock().unwrap_or_else(|e| e.into_inner()).push(s)
-        };
+        let push = |l: &Arc<Mutex<Vec<&'static str>>>, s| l.lock().unwrap_or_else(|e| e.into_inner()).push(s);
         let held = FolderLock::acquire(&d).expect("first");
         push(&log, "a-acquired");
         let waiter = {
@@ -207,10 +175,7 @@ mod lock_tests {
         push(&log, "a-released");
         drop(held);
         let b = waiter.join().expect("waiter thread");
-        assert!(
-            b.is_ok(),
-            "the waiter gets the lock once it is released: {b:?}"
-        );
+        assert!(b.is_ok(), "the waiter gets the lock once it is released: {b:?}");
         let order = log.lock().unwrap_or_else(|e| e.into_inner()).clone();
         assert_eq!(order, ["a-acquired", "a-released", "b-acquired"]);
         assert!(!d.join(".sync.lock").exists(), "the last holder cleans up");
@@ -222,8 +187,7 @@ mod lock_tests {
         let d = tmp("stale");
         // left behind by a crashed run, long ago
         let f = std::fs::File::create(d.join(".sync.lock")).expect("lock file");
-        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(600))
-            .expect("old mtime");
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(600)).expect("old mtime");
         drop(f);
         let taken = FolderLock::acquire(&d).expect("a stale lock is cleared");
         // while it's held its file is fresh: nobody else takes it over
@@ -235,9 +199,7 @@ mod lock_tests {
     #[test]
     fn an_unusable_folder_is_an_error_not_a_panic() {
         let d = tmp("gone").join("missing");
-        let e = FolderLock::acquire(&d)
-            .map(drop)
-            .expect_err("no folder, no lock");
+        let e = FolderLock::acquire(&d).map(drop).expect_err("no folder, no lock");
         assert!(!e.is_empty() && !d.exists(), "{e}");
     }
 }

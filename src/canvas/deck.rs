@@ -4,12 +4,7 @@ use crate::*;
 use eframe::egui::RichText;
 
 /// The card editor of a flashcard deck. Returns true when "Study" is pressed.
-pub(crate) fn deck_view(
-    ui: &mut egui::Ui,
-    page: &mut Page,
-    st: &mut St,
-    study: &std::collections::HashMap<String, CardState>,
-) -> bool {
+pub(crate) fn deck_view(ui: &mut egui::Ui, page: &mut Page, st: &mut St, study: &std::collections::HashMap<String, CardState>) -> bool {
     let acc = accent(ui);
     let now = now_secs();
     let weak = ui.visuals().weak_text_color();
@@ -18,25 +13,15 @@ pub(crate) fn deck_view(
         Some(s) if s.due <= now => ("due".to_string(), Color32::from_rgb(214, 120, 40)),
         Some(s) => {
             let d = (s.due - now).div_ceil(86_400);
-            (
-                if d <= 1 {
-                    "next tomorrow".into()
-                } else {
-                    tf!("next in {d} days", d = d)
-                },
-                weak,
-            )
+            (if d <= 1 { "next tomorrow".into() } else { tf!("next in {d} days", d = d) }, weak)
         }
     };
     let ready = page.deck().len();
-    let (due, new) = page
-        .cards
-        .iter()
-        .fold((0, 0), |(d, n), c| match status(c).0.as_str() {
-            "due" => (d + 1, n),
-            "new" if !c.front.trim().is_empty() && !c.back.trim().is_empty() => (d, n + 1),
-            _ => (d, n),
-        });
+    let (due, new) = page.cards.iter().fold((0, 0), |(d, n), c| match status(c).0.as_str() {
+        "due" => (d + 1, n),
+        "new" if !c.front.trim().is_empty() && !c.back.trim().is_empty() => (d, n + 1),
+        _ => (d, n),
+    });
     let mut study_now = false;
     let stack = ui.available_width() < 520.0;
     let chip = |ui: &mut egui::Ui, t: String, c: Color32| {
@@ -51,41 +36,23 @@ pub(crate) fn deck_view(
         let b = ui.add_enabled(
             ready > 0,
             crate::touch::button(
-                RichText::new(tf!(
-                    "▶  Study{x}",
-                    x = if due + new > 0 {
-                        format!(" ({})", due + new)
-                    } else {
-                        String::new()
-                    }
-                ))
-                .size(15.0)
-                .color(Color32::WHITE),
+                RichText::new(tf!("▶  Study{x}", x = if due + new > 0 { format!(" ({})", due + new) } else { String::new() })).size(15.0).color(Color32::WHITE),
             )
             .fill(accent_base())
             .corner_radius(18)
             .min_tap(Vec2::new(min_w, 36.0)),
         );
-        b.tip("Go through the cards; due and new ones come first")
-            .clicked()
+        b.tip("Go through the cards; due and new ones come first").clicked()
     };
     if stack {
         ui.horizontal_wrapped(|ui| {
             chip(
                 ui,
-                if page.cards.len() == 1 {
-                    tr("▤  1 card").to_string()
-                } else {
-                    tf!("▤  {cards_n} cards", cards_n = page.cards.len())
-                },
+                if page.cards.len() == 1 { tr("▤  1 card").to_string() } else { tf!("▤  {cards_n} cards", cards_n = page.cards.len()) },
                 ui.visuals().text_color(),
             );
             if due > 0 {
-                chip(
-                    ui,
-                    tf!("{due} due", due = due),
-                    Color32::from_rgb(214, 120, 40),
-                );
+                chip(ui, tf!("{due} due", due = due), Color32::from_rgb(214, 120, 40));
             }
             if new > 0 {
                 chip(ui, tf!("{new} new", new = new), acc);
@@ -99,19 +66,11 @@ pub(crate) fn deck_view(
         ui.horizontal(|ui| {
             chip(
                 ui,
-                if page.cards.len() == 1 {
-                    tr("▤  1 card").to_string()
-                } else {
-                    tf!("▤  {cards_n} cards", cards_n = page.cards.len())
-                },
+                if page.cards.len() == 1 { tr("▤  1 card").to_string() } else { tf!("▤  {cards_n} cards", cards_n = page.cards.len()) },
                 ui.visuals().text_color(),
             );
             if due > 0 {
-                chip(
-                    ui,
-                    tf!("{due} due", due = due),
-                    Color32::from_rgb(214, 120, 40),
-                );
+                chip(ui, tf!("{due} due", due = due), Color32::from_rgb(214, 120, 40));
             }
             if new > 0 {
                 chip(ui, tf!("{new} new", new = new), acc);
@@ -147,9 +106,16 @@ pub(crate) fn deck_view(
                         ui.label(RichText::new(tr(&label)).size(11.0).color(col));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().button_padding = Vec2::new(6.0, 2.0);
-                            if ui.add(crate::touch::button("🗑").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Delete this card").clicked() { remove = Some(i); }
-                            if i + 1 < n && ui.add(crate::touch::button("↓").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Move down").clicked() { swap = Some((i, i + 1)); }
-                            if i > 0 && ui.add(crate::touch::button("↑").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Move up").clicked() { swap = Some((i, i - 1)); }
+                            if ui.add(crate::touch::button("🗑").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Delete this card").clicked() {
+                                remove = Some(i);
+                            }
+                            if i + 1 < n && ui.add(crate::touch::button("↓").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Move down").clicked()
+                            {
+                                swap = Some((i, i + 1));
+                            }
+                            if i > 0 && ui.add(crate::touch::button("↑").frame_when_inactive(false).min_tap(Vec2::splat(24.0))).tip("Move up").clicked() {
+                                swap = Some((i, i - 1));
+                            }
                         });
                     });
                     let mut draw_side = |ui: &mut egui::Ui, k: usize, side: &str, text: &mut String, hint: &str| {
@@ -270,10 +236,16 @@ pub(crate) fn deck_view(
             }
         }
         match bulk {
-            Some(b) => { ui.data_mut(|d| d.insert_temp(bulk_id, b)); }
+            Some(b) => {
+                ui.data_mut(|d| d.insert_temp(bulk_id, b));
+            }
             None => ui.data_mut(|d| d.remove::<String>(bulk_id)),
         }
-        ui.label(RichText::new(tr("Tip: Tab jumps from front to back, Ctrl+Enter adds the next card. Use $x^2$ for maths and **bold** for emphasis.")).size(11.5).weak());
+        ui.label(
+            RichText::new(tr("Tip: Tab jumps from front to back, Ctrl+Enter adds the next card. Use $x^2$ for maths and **bold** for emphasis."))
+                .size(11.5)
+                .weak(),
+        );
         ui.add_space(30.0);
     });
     if focus_snap {

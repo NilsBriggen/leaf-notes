@@ -85,11 +85,7 @@ fn read_library(path: &Path) -> Result<Option<Store>, StorageError> {
     };
     match migrate::decode_library(&bytes) {
         Ok((store, _)) => Ok(Some(store)),
-        Err(crate::error::FormatError::Newer { found, supported }) => Err(StorageError::Newer {
-            path: path.to_path_buf(),
-            found,
-            supported,
-        }),
+        Err(crate::error::FormatError::Newer { found, supported }) => Err(StorageError::Newer { path: path.to_path_buf(), found, supported }),
         Err(_) => Ok(None),
     }
 }
@@ -165,38 +161,20 @@ fn load_files(dir: &Path) -> Result<Loaded, StorageError> {
         let mut store: Store = match found {
             Some(s) => s,
             // Only treat as empty/recoverable when NEITHER library nor backup holds non-empty corrupt data.
-            None if std::fs::metadata(&lib).map_or(true, |m| m.len() == 0)
-                && std::fs::metadata(&backup).map_or(true, |m| m.len() == 0) =>
-            {
-                return Ok(recover_pages(dir, &Default::default())
-                    .map_or(Loaded::Fresh, |s| Loaded::Store(s, vec![])));
+            None if std::fs::metadata(&lib).map_or(true, |m| m.len() == 0) && std::fs::metadata(&backup).map_or(true, |m| m.len() == 0) => {
+                return Ok(recover_pages(dir, &Default::default()).map_or(Loaded::Fresh, |s| Loaded::Store(s, vec![])));
             }
             None => return Err(StorageError::Damaged(lib)),
         };
         let mut damaged = vec![];
-        for p in store
-            .notebooks
-            .iter_mut()
-            .flat_map(|n| n.sections.iter_mut())
-            .flat_map(|s| s.pages.iter_mut())
-        {
+        for p in store.notebooks.iter_mut().flat_map(|n| n.sections.iter_mut()).flat_map(|s| s.pages.iter_mut()) {
             let path = page_path(dir, p.id);
             match read_page(&path) {
                 PageRead::Page(mut full) if full.id == p.id => {
                     full.strokes.retain(|s| !s.points.is_empty()); // a stroke with no points is nothing to keep
-                    *p = Page {
-                        title: p.title.clone(),
-                        level: p.level,
-                        ..*full
-                    }
+                    *p = Page { title: p.title.clone(), level: p.level, ..*full }
                 }
-                PageRead::Newer(found) => {
-                    return Err(StorageError::Newer {
-                        path,
-                        found,
-                        supported: migrate::PAGE_SCHEMA,
-                    })
-                }
+                PageRead::Newer(found) => return Err(StorageError::Newer { path, found, supported: migrate::PAGE_SCHEMA }),
                 _ => {
                     // keep the damaged bytes for repair by hand; the empty page saved in their place must not overwrite them
                     if path.exists() {
@@ -207,13 +185,7 @@ fn load_files(dir: &Path) -> Result<Loaded, StorageError> {
             }
         }
         // page files the library doesn't list (it came from the backup, or lost them): gathered, never deleted
-        let mut known: std::collections::HashSet<u64> = store
-            .notebooks
-            .iter()
-            .flat_map(|n| &n.sections)
-            .flat_map(|s| &s.pages)
-            .map(|p| p.id)
-            .collect();
+        let mut known: std::collections::HashSet<u64> = store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.id).collect();
         known.extend(trashed_page_ids(&store));
         if let Some(found) = recover_pages(dir, &known) {
             store.notebooks.extend(found.notebooks);
@@ -226,23 +198,14 @@ fn load_files(dir: &Path) -> Result<Loaded, StorageError> {
             Some(s) => Some(s),
             None => read_library(&dir.join(format!("{OLD_STORE}.backup")))?,
         };
-        return store
-            .map(|s| Loaded::Store(s, vec![]))
-            .ok_or(StorageError::Damaged(old));
+        return store.map(|s| Loaded::Store(s, vec![])).ok_or(StorageError::Damaged(old));
     }
     Ok(recover_pages(dir, &Default::default()).map_or(Loaded::Fresh, |s| Loaded::Store(s, vec![])))
 }
 
 /// Every page id, in the notebooks and in Recently deleted.
 pub fn all_page_ids(store: &Store) -> std::collections::HashSet<u64> {
-    store
-        .notebooks
-        .iter()
-        .flat_map(|n| &n.sections)
-        .flat_map(|s| &s.pages)
-        .map(|p| p.id)
-        .chain(trashed_page_ids(store))
-        .collect()
+    store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.id).chain(trashed_page_ids(store)).collect()
 }
 
 /// Pages waiting in Recently deleted (their content is in the library, so their old files may go).
@@ -253,12 +216,7 @@ fn trashed_page_ids(store: &Store) -> Vec<u64> {
         .flat_map(|t| match &t.item {
             TrashItem::Page { page, .. } => vec![page.id],
             TrashItem::Section { section, .. } => section.pages.iter().map(|p| p.id).collect(),
-            TrashItem::Notebook(n) => n
-                .sections
-                .iter()
-                .flat_map(|s| &s.pages)
-                .map(|p| p.id)
-                .collect(),
+            TrashItem::Notebook(n) => n.sections.iter().flat_map(|s| &s.pages).map(|p| p.id).collect(),
         })
         .collect()
 }
@@ -270,13 +228,7 @@ fn recover_pages(dir: &Path, known: &std::collections::HashSet<u64>) -> Option<S
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         // a known page's file (its id is its name) isn't read a second time
-        .filter(|e| {
-            e.path()
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .and_then(|n| n.parse::<u64>().ok())
-                .is_none_or(|id| !known.contains(&id))
-        })
+        .filter(|e| e.path().file_stem().and_then(|n| n.to_str()).and_then(|n| n.parse::<u64>().ok()).is_none_or(|id| !known.contains(&id)))
         // a page from a newer Leaf Notes is left alone, not gathered
         .filter_map(|e| match read_page(&e.path()) {
             PageRead::Page(p) => Some(*p),
@@ -288,47 +240,23 @@ fn recover_pages(dir: &Path, known: &std::collections::HashSet<u64>) -> Option<S
         return None;
     }
     pages.sort_by_key(|p| p.created);
-    let section = Section {
-        id: new_id(),
-        name: crate::i18n::tr("Recovered pages").into(),
-        color: crate::model::PALETTE[1],
-        pages,
-        lock: None,
-        locked_files: vec![],
-    };
+    let section =
+        Section { id: new_id(), name: crate::i18n::tr("Recovered pages").into(), color: crate::model::PALETTE[1], pages, lock: None, locked_files: vec![] };
     Some(Store {
-        notebooks: vec![Notebook {
-            id: new_id(),
-            name: crate::i18n::tr("Recovered notes").into(),
-            color: crate::model::PALETTE[0],
-            sections: vec![section],
-        }],
+        notebooks: vec![Notebook { id: new_id(), name: crate::i18n::tr("Recovered notes").into(), color: crate::model::PALETTE[0], sections: vec![section] }],
         trash: vec![],
         study: Default::default(),
     })
 }
 
 fn hash(b: &[u8]) -> u64 {
-    b.iter().fold(0xcbf29ce484222325u64, |h, &x| {
-        (h ^ x as u64).wrapping_mul(0x100000001b3)
-    })
+    b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
 }
 
 /// A quick fingerprint of a page: everything but the inside of its ink strokes (their count, ends
 /// and looks are in). Ink only changes on the page in front, which is always fully compared.
 fn quick_sig(p: &Page) -> u64 {
-    let meta = serde_json::to_vec(&(
-        &p.title,
-        p.level,
-        p.paper,
-        p.kind,
-        p.created,
-        p.other_of,
-        &p.blocks,
-        &p.cards,
-        &p.recordings,
-    ))
-    .unwrap_or_default();
+    let meta = serde_json::to_vec(&(&p.title, p.level, p.paper, p.kind, p.created, p.other_of, &p.blocks, &p.cards, &p.recordings)).unwrap_or_default();
     let mut h = hash(&meta);
     let mut add = |x: u64| h = (h ^ x).wrapping_mul(0x100000001b3);
     for s in &p.strokes {
@@ -369,12 +297,7 @@ impl Saver {
     /// as one transaction, so a crash leaves all of it or none of it. This saver's own bookkeeping
     /// (what it believes is on disk) is updated only after the transaction went through, so a failed
     /// save is tried again in full by the next one.
-    pub fn save_with(
-        &mut self,
-        dir: &Path,
-        store: &Store,
-        front: Option<u64>,
-    ) -> std::io::Result<()> {
+    pub fn save_with(&mut self, dir: &Path, store: &Store, front: Option<u64>) -> std::io::Result<()> {
         std::fs::create_dir_all(dir.join("pages"))?;
         // an earlier save that was cut short is finished first, so what is read below is current
         wal::settle(dir)?;
@@ -390,18 +313,10 @@ impl Saver {
         // what the saver may believe once the transaction is on disk
         let mut written: Vec<(u64, u64)> = Vec::new();
         let mut sigs: Vec<(u64, u64)> = Vec::new();
-        for p in store
-            .notebooks
-            .iter()
-            .flat_map(|n| &n.sections)
-            .flat_map(|s| &s.pages)
-        {
+        for p in store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages) {
             seen.insert(p.id);
             let sig = quick_sig(p);
-            if self.started
-                && front.is_some_and(|f| f != p.id)
-                && self.sigs.get(&p.id) == Some(&sig)
-            {
+            if self.started && front.is_some_and(|f| f != p.id) && self.sigs.get(&p.id) == Some(&sig) {
                 continue;
             }
             sigs.push((p.id, sig));
@@ -417,12 +332,9 @@ impl Saver {
                 written.push((p.id, h));
                 continue;
             }
-            if let Some(old) = old.filter(|old| {
-                self.history_at
-                    .get(&p.id)
-                    .is_none_or(|t| now.saturating_sub(*t) >= HISTORY_EVERY)
-                    && !only_the_format_changed(old, &bytes)
-            }) {
+            if let Some(old) =
+                old.filter(|old| self.history_at.get(&p.id).is_none_or(|t| now.saturating_sub(*t) >= HISTORY_EVERY) && !only_the_format_changed(old, &bytes))
+            {
                 self.add_history(dir, p.id, now, &old);
             }
             ops.push(Op::put(format!("pages/{}.json", p.id), bytes));
@@ -433,14 +345,7 @@ impl Saver {
                 .notebooks
                 .iter()
                 .map(|n| Notebook {
-                    sections: n
-                        .sections
-                        .iter()
-                        .map(|s| Section {
-                            pages: s.pages.iter().map(stub).collect(),
-                            ..s.clone_meta()
-                        })
-                        .collect(),
+                    sections: n.sections.iter().map(|s| Section { pages: s.pages.iter().map(stub).collect(), ..s.clone_meta() }).collect(),
                     ..n.clone_meta()
                 })
                 .collect(),
@@ -456,18 +361,9 @@ impl Saver {
         if !self.started {
             // page files of deleted pages (they live on in the library's Recently deleted). Any other
             // unknown page file is left alone: loading gathers those into Recovered pages.
-            let trashed: std::collections::HashSet<u64> =
-                trashed_page_ids(store).into_iter().collect();
-            for e in std::fs::read_dir(dir.join("pages"))
-                .into_iter()
-                .flatten()
-                .flatten()
-            {
-                let id = e
-                    .file_name()
-                    .to_str()
-                    .and_then(|n| n.strip_suffix(".json"))
-                    .and_then(|n| n.parse::<u64>().ok());
+            let trashed: std::collections::HashSet<u64> = trashed_page_ids(store).into_iter().collect();
+            for e in std::fs::read_dir(dir.join("pages")).into_iter().flatten().flatten() {
+                let id = e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).and_then(|n| n.parse::<u64>().ok());
                 if let Some(id) = id.filter(|id| !seen.contains(id) && trashed.contains(id)) {
                     ops.push(Op::delete(format!("pages/{id}.json")));
                 }
@@ -503,13 +399,8 @@ impl Saver {
     fn add_history(&mut self, dir: &Path, id: u64, now: u64, old_page: &[u8]) {
         self.history_at.insert(id, now);
         let path = history_path(dir, id);
-        let mut lines: Vec<String> = std::fs::read_to_string(&path)
-            .map(|s| s.lines().map(String::from).collect())
-            .unwrap_or_default();
-        lines.push(format!(
-            "{{\"t\":{now},\"page\":{}}}",
-            String::from_utf8_lossy(old_page)
-        ));
+        let mut lines: Vec<String> = std::fs::read_to_string(&path).map(|s| s.lines().map(String::from).collect()).unwrap_or_default();
+        lines.push(format!("{{\"t\":{now},\"page\":{}}}", String::from_utf8_lossy(old_page)));
         let keep = lines.len().saturating_sub(HISTORY_KEEP);
         let _ = write_atomic(&path, (lines[keep..].join("\n") + "\n").as_bytes());
     }
@@ -518,10 +409,7 @@ impl Saver {
 /// True when `old` is a page file of an older format that holds the same page as `new`: saving it
 /// in the current format is an upgrade, not an edit, so it needs no entry in the page history.
 fn only_the_format_changed(old: &[u8], new: &[u8]) -> bool {
-    migrate::decode_page(old)
-        .ok()
-        .and_then(|(p, _)| migrate::encode_page(&p).ok())
-        .is_some_and(|re| re == new)
+    migrate::decode_page(old).ok().and_then(|(p, _)| migrate::encode_page(&p).ok()).is_some_and(|re| re == new)
 }
 
 /// Earlier versions of a page, newest first: (when it was replaced, the page then).
@@ -543,24 +431,12 @@ pub fn history(dir: &Path, id: u64) -> Vec<(u64, Page)> {
 
 impl Notebook {
     pub fn clone_meta(&self) -> Notebook {
-        Notebook {
-            id: self.id,
-            name: self.name.clone(),
-            color: self.color,
-            sections: vec![],
-        }
+        Notebook { id: self.id, name: self.name.clone(), color: self.color, sections: vec![] }
     }
 }
 impl Section {
     pub fn clone_meta(&self) -> Section {
-        Section {
-            id: self.id,
-            name: self.name.clone(),
-            color: self.color,
-            pages: vec![],
-            lock: self.lock.clone(),
-            locked_files: self.locked_files.clone(),
-        }
+        Section { id: self.id, name: self.name.clone(), color: self.color, pages: vec![], lock: self.lock.clone(), locked_files: self.locked_files.clone() }
     }
 }
 
@@ -603,9 +479,7 @@ pub fn store_files(store: &Store) -> std::collections::HashSet<String> {
 /// `locked_files` manifest. Attachment GC must stand down until such sections are unlocked once and
 /// migrated so we can never delete an attachment referenced inside an opaque ciphertext blob.
 pub fn has_unmanifested_locked_section(store: &Store) -> bool {
-    let check = |s: &Section| {
-        s.sealed() && s.lock.as_ref().is_some_and(|l| l.v == 0) && s.locked_files.is_empty()
-    };
+    let check = |s: &Section| s.sealed() && s.lock.as_ref().is_some_and(|l| l.v == 0) && s.locked_files.is_empty();
     if store.notebooks.iter().flat_map(|n| &n.sections).any(check) {
         return true;
     }
@@ -618,11 +492,7 @@ pub fn has_unmanifested_locked_section(store: &Store) -> bool {
 
 /// Every attachment filename that must be kept on local disk: `store_files(store)` plus any files
 /// referenced by local `history/*.jsonl` snapshots plus an optional in-progress recording filename.
-pub fn live_files(
-    store: &Store,
-    dir: &Path,
-    active_rec_file: Option<&str>,
-) -> std::collections::HashSet<String> {
+pub fn live_files(store: &Store, dir: &Path, active_rec_file: Option<&str>) -> std::collections::HashSet<String> {
     let mut out = store_files(store);
     if let Some(f) = active_rec_file {
         out.insert(f.to_string());
@@ -631,11 +501,7 @@ pub fn live_files(
     struct Entry {
         page: Page,
     }
-    for e in std::fs::read_dir(dir.join("history"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for e in std::fs::read_dir(dir.join("history")).into_iter().flatten().flatten() {
         let Ok(text) = std::fs::read_to_string(e.path()) else {
             continue;
         };
@@ -653,23 +519,14 @@ pub fn live_files(
 /// Safely delete unreferenced orphan files from `dir/files/`.
 /// Preserves closed locked sections (`locked_files`), page history, temp/part files, dotfiles, and
 /// files newer than `min_age_secs`. Does nothing if any legacy unmanifested locked section exists.
-pub fn gc_local_files(
-    store: &Store,
-    dir: &Path,
-    active_rec_file: Option<&str>,
-    min_age_secs: u64,
-) -> usize {
+pub fn gc_local_files(store: &Store, dir: &Path, active_rec_file: Option<&str>, min_age_secs: u64) -> usize {
     if has_unmanifested_locked_section(store) {
         return 0;
     }
     let live = live_files(store, dir, active_rec_file);
     let now = std::time::SystemTime::now();
     let mut removed = 0;
-    for e in std::fs::read_dir(dir.join("files"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for e in std::fs::read_dir(dir.join("files")).into_iter().flatten().flatten() {
         if !e.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
@@ -683,12 +540,8 @@ pub fn gc_local_files(
             continue;
         }
         if min_age_secs > 0 {
-            let fresh = e
-                .metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| now.duration_since(t).ok())
-                .is_none_or(|age| age.as_secs() < min_age_secs);
+            let fresh =
+                e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| now.duration_since(t).ok()).is_none_or(|age| age.as_secs() < min_age_secs);
             if fresh {
                 continue;
             }
@@ -709,12 +562,7 @@ mod tests {
         d
     }
     fn titles(s: &Store) -> Vec<String> {
-        s.notebooks
-            .iter()
-            .flat_map(|n| &n.sections)
-            .flat_map(|s| &s.pages)
-            .map(|p| p.title.clone())
-            .collect()
+        s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).map(|p| p.title.clone()).collect()
     }
 
     #[test]
@@ -742,20 +590,12 @@ mod tests {
         // an old single-file store is read, split up on the first save, and kept as a backup
         let mut store = sample();
         std::fs::write(dir.join(OLD_STORE), serde_json::to_vec(&store).unwrap()).unwrap();
-        let Ok(Loaded::Store(loaded, damaged)) = load(&dir) else {
-            panic!()
-        };
+        let Ok(Loaded::Store(loaded, damaged)) = load(&dir) else { panic!() };
         assert!(damaged.is_empty() && same(&loaded, &store));
         let mut saver = Saver::default();
         saver.save(&dir, &store).unwrap();
-        assert!(
-            dir.join(LIBRARY).exists()
-                && dir.join(format!("{OLD_STORE}.before-split")).exists()
-                && !dir.join(OLD_STORE).exists()
-        );
-        let Ok(Loaded::Store(again, _)) = load(&dir) else {
-            panic!()
-        };
+        assert!(dir.join(LIBRARY).exists() && dir.join(format!("{OLD_STORE}.before-split")).exists() && !dir.join(OLD_STORE).exists());
+        let Ok(Loaded::Store(again, _)) = load(&dir) else { panic!() };
         assert!(same(&again, &store), "a round trip keeps everything");
         // only the changed page is rewritten, and its old version goes to history
         let id = store.notebooks[0].sections[0].pages[0].id;
@@ -764,10 +604,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         store.notebooks[0].sections[0].pages[0].title = "Renamed".into();
         saver.save(&dir, &store).unwrap();
-        assert_eq!(
-            std::fs::metadata(&other).unwrap().modified().unwrap(),
-            before
-        );
+        assert_eq!(std::fs::metadata(&other).unwrap().modified().unwrap(), before);
         let h = history(&dir, id);
         assert_eq!(h.len(), 1);
         assert_ne!(h[0].1.title, "Renamed");
@@ -776,16 +613,11 @@ mod tests {
         assert!(dir.join(format!("{LIBRARY}.backup")).exists());
         // a damaged page file costs that page only; a damaged library falls back to its backup
         std::fs::write(page_path(&dir, id), b"{broken").unwrap();
-        let Ok(Loaded::Store(s, damaged)) = load(&dir) else {
-            panic!()
-        };
+        let Ok(Loaded::Store(s, damaged)) = load(&dir) else { panic!() };
         assert_eq!(damaged, vec!["Renamed".to_string()]);
         assert!(titles(&s).contains(&"Groceries".into()));
         std::fs::write(dir.join(LIBRARY), b"{broken").unwrap();
-        assert!(
-            matches!(load(&dir), Ok(Loaded::Store(..))),
-            "the backup library is used"
-        );
+        assert!(matches!(load(&dir), Ok(Loaded::Store(..))), "the backup library is used");
         std::fs::write(dir.join(format!("{LIBRARY}.backup")), b"{broken").unwrap();
         assert!(load(&dir).is_err(), "never silently start over");
         // a deleted page's file goes away
@@ -804,9 +636,7 @@ mod tests {
         Saver::default().save(&d, &store).unwrap();
         std::fs::remove_file(d.join(LIBRARY)).unwrap();
         let _ = std::fs::remove_file(d.join(format!("{LIBRARY}.backup")));
-        let Ok(Loaded::Store(s, _)) = load(&d) else {
-            panic!("pages not recovered")
-        };
+        let Ok(Loaded::Store(s, _)) = load(&d) else { panic!("pages not recovered") };
         assert_eq!(titles(&s).len(), titles(&store).len());
         // the library is gone but its backup isn't: the backup is used, and a page made after it is kept
         let d = tmp();
@@ -814,45 +644,20 @@ mod tests {
         let mut saver = Saver::default();
         saver.save(&d, &store).unwrap();
         Saver::default().save(&d, &store).unwrap(); // a second session: the backup exists now
-        store.notebooks[0].sections[0]
-            .pages
-            .push(Page::new("Made after the backup"));
+        store.notebooks[0].sections[0].pages.push(Page::new("Made after the backup"));
         saver.save(&d, &store).unwrap();
         std::fs::write(d.join(LIBRARY), b"{broken").unwrap();
-        let Ok(Loaded::Store(s, _)) = load(&d) else {
-            panic!()
-        };
-        assert!(
-            titles(&s).contains(&"Made after the backup".into()),
-            "orphan page gathered"
-        );
+        let Ok(Loaded::Store(s, _)) = load(&d) else { panic!() };
+        assert!(titles(&s).contains(&"Made after the backup".into()), "orphan page gathered");
         // the next session's first save neither overwrites the good backup nor deletes the page
         Saver::default().save(&d, &s).unwrap();
-        assert!(matches!(
-            read_library(&d.join(format!("{LIBRARY}.backup"))),
-            Ok(Some(_))
-        ));
-        let Ok(Loaded::Store(again, _)) = load(&d) else {
-            panic!()
-        };
-        assert_eq!(
-            titles(&again)
-                .iter()
-                .filter(|t| *t == "Made after the backup")
-                .count(),
-            1
-        );
+        assert!(matches!(read_library(&d.join(format!("{LIBRARY}.backup"))), Ok(Some(_))));
+        let Ok(Loaded::Store(again, _)) = load(&d) else { panic!() };
+        assert_eq!(titles(&again).iter().filter(|t| *t == "Made after the backup").count(), 1);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                std::fs::metadata(d.join(LIBRARY))
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
-                0o600
-            );
+            assert_eq!(std::fs::metadata(d.join(LIBRARY)).unwrap().permissions().mode() & 0o777, 0o600);
         }
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -865,39 +670,17 @@ mod tests {
         saver.save(&d, &store).unwrap();
         let front = store.notebooks[0].sections[0].pages[0].id;
         let other = store.notebooks[1].sections[0].pages[0].id;
-        let before = std::fs::metadata(page_path(&d, other))
-            .unwrap()
-            .modified()
-            .unwrap();
+        let before = std::fs::metadata(page_path(&d, other)).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         // nothing changed elsewhere: not rewritten
         store.notebooks[0].sections[0].pages[0].title = "Front".into();
         saver.save_with(&d, &store, Some(front)).unwrap();
-        assert_eq!(
-            std::fs::metadata(page_path(&d, other))
-                .unwrap()
-                .modified()
-                .unwrap(),
-            before
-        );
+        assert_eq!(std::fs::metadata(page_path(&d, other)).unwrap().modified().unwrap(), before);
         // a change on another page (an AI job, a tick in the task list): written by a quick save too
-        store.notebooks[1].sections[0].pages[0].blocks.push(block(
-            0.0,
-            0.0,
-            100.0,
-            Kind::Text {
-                text: "elsewhere".into(),
-                heading: 0,
-            },
-        ));
+        store.notebooks[1].sections[0].pages[0].blocks.push(block(0.0, 0.0, 100.0, Kind::Text { text: "elsewhere".into(), heading: 0 }));
         saver.save_with(&d, &store, Some(front)).unwrap();
-        let Ok(Loaded::Store(s, _)) = load(&d) else {
-            panic!()
-        };
-        assert!(s.notebooks[1].sections[0].pages[0]
-            .blocks
-            .iter()
-            .any(|b| matches!(&b.kind, Kind::Text { text, .. } if text == "elsewhere")));
+        let Ok(Loaded::Store(s, _)) = load(&d) else { panic!() };
+        assert!(s.notebooks[1].sections[0].pages[0].blocks.iter().any(|b| matches!(&b.kind, Kind::Text { text, .. } if text == "elsewhere")));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -925,77 +708,33 @@ mod tests {
         std::fs::create_dir_all(d.join("history")).unwrap();
         let mut store = sample();
         // 1. Live open page attachment
-        store.notebooks[0].sections[0].pages[0].blocks.push(block(
-            0.0,
-            0.0,
-            200.0,
-            Kind::Image {
-                file: "live.png".into(),
-            },
-        ));
+        store.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 200.0, Kind::Image { file: "live.png".into() }));
         // 2. Closed v=1 locked section with locked_files manifest
         let locked_sec = &mut store.notebooks[1].sections[0];
-        locked_sec.lock = Some(Lock {
-            v: 1,
-            salt: "s".into(),
-            nonce: "n".into(),
-            data: "d".into(),
-            kdf: None,
-        });
+        locked_sec.lock = Some(Lock { v: 1, salt: "s".into(), nonce: "n".into(), data: "d".into(), kdf: None });
         locked_sec.locked_files = vec!["secret.png".into()];
         locked_sec.pages = vec![locked_sec.placeholder()];
         // 3. History file referencing hist.png
         let mut hp = Page::new("Old");
-        hp.blocks.push(block(
-            0.0,
-            0.0,
-            200.0,
-            Kind::File {
-                file: "hist.pdf".into(),
-                name: "a.pdf".into(),
-                size: 10,
-            },
-        ));
-        let hline = format!(
-            "{{\"t\":1,\"page\":{}}}\n",
-            serde_json::to_string(&hp).unwrap()
-        );
+        hp.blocks.push(block(0.0, 0.0, 200.0, Kind::File { file: "hist.pdf".into(), name: "a.pdf".into(), size: 10 }));
+        let hline = format!("{{\"t\":1,\"page\":{}}}\n", serde_json::to_string(&hp).unwrap());
         std::fs::write(d.join("history").join(format!("{}.jsonl", hp.id)), hline).unwrap();
         // 4. Write live, secret, hist, active rec, part file, and orphan
-        for f in [
-            "live.png",
-            "secret.png",
-            "hist.pdf",
-            "rec.wav",
-            "wip.wav.part",
-            "orphan.png",
-        ] {
+        for f in ["live.png", "secret.png", "hist.pdf", "rec.wav", "wip.wav.part", "orphan.png"] {
             std::fs::write(d.join("files").join(f), b"x").unwrap();
         }
         let removed = gc_local_files(&store, &d, Some("rec.wav"), 0);
         assert_eq!(removed, 1);
         assert!(!d.join("files/orphan.png").exists(), "orphan cleaned");
-        for keep in [
-            "live.png",
-            "secret.png",
-            "hist.pdf",
-            "rec.wav",
-            "wip.wav.part",
-        ] {
-            assert!(
-                d.join("files").join(keep).exists(),
-                "{keep} must be preserved"
-            );
+        for keep in ["live.png", "secret.png", "hist.pdf", "rec.wav", "wip.wav.part"] {
+            assert!(d.join("files").join(keep).exists(), "{keep} must be preserved");
         }
         // 5. Legacy v=0 closed locked section without locked_files blocks GC completely
         std::fs::write(d.join("files/orphan2.png"), b"x").unwrap();
         store.notebooks[1].sections[0].lock.as_mut().unwrap().v = 0;
         store.notebooks[1].sections[0].locked_files.clear();
         assert_eq!(gc_local_files(&store, &d, None, 0), 0);
-        assert!(
-            d.join("files/orphan2.png").exists(),
-            "legacy v0 lock stands down GC"
-        );
+        assert!(d.join("files/orphan2.png").exists(), "legacy v0 lock stands down GC");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1007,9 +746,7 @@ mod tests {
     fn edited(store: &Store) -> Store {
         let mut s = store.clone();
         s.notebooks[0].sections[0].pages[0].title = "Renamed".into();
-        s.notebooks[0].sections[0]
-            .pages
-            .push(Page::new("Brand new"));
+        s.notebooks[0].sections[0].pages.push(Page::new("Brand new"));
         s.notebooks[1].sections[0].pages.clear();
         s
     }
@@ -1027,10 +764,7 @@ mod tests {
     fn loaded(d: &Path) -> Store {
         match load(d) {
             Ok(Loaded::Store(s, damaged)) => {
-                assert!(
-                    damaged.is_empty(),
-                    "nothing may be reported damaged: {damaged:?}"
-                );
+                assert!(damaged.is_empty(), "nothing may be reported damaged: {damaged:?}");
                 s
             }
             _ => panic!("the notes did not load"),
@@ -1087,17 +821,7 @@ mod tests {
         assert!(full.len() > 1000);
         let step = (full.len() / 120).max(1);
         let mut cuts: Vec<usize> = (0..full.len()).step_by(step).collect();
-        cuts.extend([
-            1,
-            7,
-            8,
-            9,
-            15,
-            16,
-            full.len() - 2,
-            full.len() - 1,
-            full.len(),
-        ]);
+        cuts.extend([1, 7, 8, 9, 15, 16, full.len() - 2, full.len() - 1, full.len()]);
         for cut in cuts {
             let d = tmp();
             copy_dir(&base, &d);
@@ -1126,15 +850,10 @@ mod tests {
         let whole = std::fs::read(&file).unwrap();
         for cut in [0, 1, whole.len() / 3, whole.len() - 1] {
             std::fs::write(&file, &whole[..cut]).unwrap();
-            let Ok(Loaded::Store(s, damaged)) = load(&d) else {
-                panic!("did not load at cut {cut}")
-            };
+            let Ok(Loaded::Store(s, damaged)) = load(&d) else { panic!("did not load at cut {cut}") };
             assert_eq!(damaged, vec![victim.title.clone()], "cut at {cut}");
             assert_eq!(titles(&s).len(), titles(&store).len());
-            assert_eq!(
-                std::fs::read(file.with_extension("json.damaged")).unwrap(),
-                &whole[..cut]
-            );
+            assert_eq!(std::fs::read(file.with_extension("json.damaged")).unwrap(), &whole[..cut]);
             let _ = std::fs::remove_file(file.with_extension("json.damaged"));
         }
         let _ = std::fs::remove_dir_all(&d);
@@ -1176,12 +895,10 @@ mod tests {
         let d = tmp();
         let store = sample();
         Saver::default().save(&d, &store).unwrap();
-        let v: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(d.join(LIBRARY)).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(d.join(LIBRARY)).unwrap()).unwrap();
         assert_eq!(v["schema"], migrate::LIBRARY_SCHEMA);
         let id = store.notebooks[0].sections[0].pages[0].id;
-        let v: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(page_path(&d, id)).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(page_path(&d, id)).unwrap()).unwrap();
         assert_eq!(v["schema"], migrate::PAGE_SCHEMA);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1192,31 +909,15 @@ mod tests {
         let d = tmp();
         let store = sample();
         std::fs::create_dir_all(d.join("pages")).unwrap();
-        let mut lib = Store {
-            notebooks: vec![],
-            trash: store.trash.clone(),
-            study: store.study.clone(),
-        };
+        let mut lib = Store { notebooks: vec![], trash: store.trash.clone(), study: store.study.clone() };
         for n in &store.notebooks {
             lib.notebooks.push(Notebook {
-                sections: n
-                    .sections
-                    .iter()
-                    .map(|s| Section {
-                        pages: s.pages.iter().map(stub).collect(),
-                        ..s.clone_meta()
-                    })
-                    .collect(),
+                sections: n.sections.iter().map(|s| Section { pages: s.pages.iter().map(stub).collect(), ..s.clone_meta() }).collect(),
                 ..n.clone_meta()
             });
         }
         std::fs::write(d.join(LIBRARY), serde_json::to_vec(&lib).unwrap()).unwrap();
-        for p in store
-            .notebooks
-            .iter()
-            .flat_map(|n| &n.sections)
-            .flat_map(|s| &s.pages)
-        {
+        for p in store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages) {
             std::fs::write(page_path(&d, p.id), serde_json::to_vec(p).unwrap()).unwrap();
         }
         let got = loaded(&d);
@@ -1226,8 +927,7 @@ mod tests {
         let mut saver = Saver::default();
         saver.save(&d, &got).unwrap();
         let id = store.notebooks[0].sections[0].pages[0].id;
-        let v: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(page_path(&d, id)).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(page_path(&d, id)).unwrap()).unwrap();
         assert_eq!(v["schema"], migrate::PAGE_SCHEMA);
         assert!(history(&d, id).is_empty(), "an upgrade is not an edit");
         assert!(same(&loaded(&d), &store));
@@ -1249,24 +949,10 @@ mod tests {
         let file = page_path(&d, id);
         let future = br#"{"schema":3,"id":1,"something":"only a newer app knows"}"#;
         std::fs::write(&file, future).unwrap();
-        assert!(matches!(
-            load(&d),
-            Err(StorageError::Newer {
-                found: 3,
-                supported: 2,
-                ..
-            })
-        ));
-        assert_eq!(
-            std::fs::read(&file).unwrap(),
-            future,
-            "untouched, not renamed to .damaged"
-        );
+        assert!(matches!(load(&d), Err(StorageError::Newer { found: 3, supported: 2, .. })));
+        assert_eq!(std::fs::read(&file).unwrap(), future, "untouched, not renamed to .damaged");
         let msg = load(&d).err().unwrap().to_string();
-        assert!(
-            msg.contains("newer version") && msg.contains("untouched"),
-            "{msg}"
-        );
+        assert!(msg.contains("newer version") && msg.contains("untouched"), "{msg}");
         // a library: its backup is not a way around it
         let d = tmp();
         Saver::default().save(&d, &store).unwrap();
@@ -1274,10 +960,7 @@ mod tests {
         assert!(d.join(format!("{LIBRARY}.backup")).exists());
         let future = br#"{"schema":9,"notebooks":[]}"#;
         std::fs::write(d.join(LIBRARY), future).unwrap();
-        assert!(matches!(
-            load(&d),
-            Err(StorageError::Newer { found: 9, .. })
-        ));
+        assert!(matches!(load(&d), Err(StorageError::Newer { found: 9, .. })));
         assert_eq!(std::fs::read(d.join(LIBRARY)).unwrap(), future);
         // a stray page of a newer app is skipped when gathering lost pages, and left on disk
         let d = tmp();

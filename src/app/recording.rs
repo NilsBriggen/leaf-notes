@@ -11,11 +11,7 @@ impl NotesApp {
         if record && self.st.audio.recorder.is_none() {
             self.st.audio.rec_toggle = true;
         }
-        self.st.say(if record {
-            "New lecture page — recording starts once the microphone is allowed."
-        } else {
-            "New lecture page ready."
-        });
+        self.st.say(if record { "New lecture page — recording starts once the microphone is allowed." } else { "New lecture page ready." });
     }
 
     pub(crate) fn cancel_capture(&mut self, msg: &str) {
@@ -40,26 +36,14 @@ impl NotesApp {
 
     pub(crate) fn toggle_record(&mut self) {
         if let Some((rec, pid, id, start)) = self.st.audio.recorder.take() {
-            let file = rec
-                .path
-                .file_name()
-                .map(|f| f.to_string_lossy().to_string())
-                .unwrap_or_default();
+            let file = rec.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
             let r = rec.stop();
             #[cfg(target_os = "android")]
             droid::recording(false);
             match r {
                 Ok(secs) => {
                     let _ = std::fs::remove_file(rec_marker(id));
-                    if self.attach_recording(
-                        pid,
-                        Recording {
-                            id,
-                            file,
-                            start,
-                            secs,
-                        },
-                    ) {
+                    if self.attach_recording(pid, Recording { id, file, start, secs }) {
                         self.st.say("Recording saved — press ▶ under the title, or tap a note to hear that moment.");
                     } else {
                         self.st.say("The page you recorded on was deleted, so the recording was kept on this page.");
@@ -78,8 +62,13 @@ impl NotesApp {
         }
         if !audio::mic_granted() {
             match audio::mic_request() {
-                Ok(()) => { self.st.audio.mic_wait = Some(now_f()); self.st.say("Waiting for microphone permission…"); }
-                Err(e) => self.st.say(tf!("⚠ Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps ▸ Leaf Notes ▸ Permissions.", e = e)),
+                Ok(()) => {
+                    self.st.audio.mic_wait = Some(now_f());
+                    self.st.say("Waiting for microphone permission…");
+                }
+                Err(e) => self
+                    .st
+                    .say(tf!("⚠ Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps ▸ Leaf Notes ▸ Permissions.", e = e)),
             }
             return;
         }
@@ -89,17 +78,11 @@ impl NotesApp {
         match audio::Recorder::start(&dir.join(format!("{id}.wav"))) {
             Ok(r) => {
                 let (pid, start) = (self.page().id, now_f());
-                let _ = storage::write_atomic(
-                    &rec_marker(id),
-                    serde_json::json!({ "page": pid, "start": start })
-                        .to_string()
-                        .as_bytes(),
-                );
+                let _ = storage::write_atomic(&rec_marker(id), serde_json::json!({ "page": pid, "start": start }).to_string().as_bytes());
                 self.st.audio.recorder = Some((r, pid, id, start));
                 #[cfg(target_os = "android")]
                 droid::recording(true);
-                self.st
-                    .say("Recording — everything you write now is linked to this moment.");
+                self.st.say("Recording — everything you write now is linked to this moment.");
             }
             Err(e) => self.st.say(format!("⚠ {e}")),
         }
@@ -125,38 +108,15 @@ impl NotesApp {
         let mut found = 0;
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            let Some(id) = name
-                .strip_suffix(".rec.part")
-                .and_then(|n| n.parse::<u64>().ok())
-            else {
+            let Some(id) = name.strip_suffix(".rec.part").and_then(|n| n.parse::<u64>().ok()) else {
                 continue;
             };
-            let m: serde_json::Value = std::fs::read(e.path())
-                .ok()
-                .and_then(|b| serde_json::from_slice(&b).ok())
-                .unwrap_or_default();
-            let (pid, start) = (
-                m["page"].as_u64().unwrap_or(0),
-                m["start"].as_f64().unwrap_or(0.0),
-            );
+            let m: serde_json::Value = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let (pid, start) = (m["page"].as_u64().unwrap_or(0), m["start"].as_f64().unwrap_or(0.0));
             if let Some(secs) = audio::finish_unfinished(&dir.join(format!("{id}.wav"))) {
-                let known = self
-                    .store
-                    .notebooks
-                    .iter()
-                    .flat_map(|n| &n.sections)
-                    .flat_map(|s| &s.pages)
-                    .any(|p| p.recordings.iter().any(|r| r.id == id));
+                let known = self.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).any(|p| p.recordings.iter().any(|r| r.id == id));
                 if !known && secs > 0.0 {
-                    self.attach_recording(
-                        pid,
-                        Recording {
-                            id,
-                            file: format!("{id}.wav"),
-                            start,
-                            secs,
-                        },
-                    );
+                    self.attach_recording(pid, Recording { id, file: format!("{id}.wav"), start, secs });
                     found += 1;
                 }
             }
@@ -164,8 +124,7 @@ impl NotesApp {
         }
         if found > 0 {
             self.st.dirty = true;
-            self.st
-                .say(tf!("Recovered {n} unfinished recording(s).", n = found));
+            self.st.say(tf!("Recovered {n} unfinished recording(s).", n = found));
         }
     }
 }

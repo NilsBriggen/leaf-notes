@@ -6,11 +6,7 @@ fn parse_host(rest: &str) -> Option<String> {
     if auth.is_empty() || auth.contains('@') {
         return None;
     }
-    let host = if auth.starts_with('[') {
-        auth.split(']').next()?.trim_start_matches('[')
-    } else {
-        auth.rsplit_once(':').map_or(auth, |(h, _)| h)
-    };
+    let host = if auth.starts_with('[') { auth.split(']').next()?.trim_start_matches('[') } else { auth.rsplit_once(':').map_or(auth, |(h, _)| h) };
     if host.is_empty() {
         return None;
     }
@@ -69,22 +65,17 @@ pub fn validate_http_url(url: &str, allow_lan_http: bool) -> Result<(), String> 
             if allow_lan_http {
                 return Ok(());
             }
-            return Err(crate::tr("Plain http:// on a local network sends your data unencrypted. Use https:// or enable “Allow unencrypted local network (http://)” in Settings.").into());
+            return Err(crate::tr(
+                "Plain http:// on a local network sends your data unencrypted. Use https:// or enable “Allow unencrypted local network (http://)” in Settings.",
+            )
+            .into());
         }
     }
     Err(crate::tr("The server address must start with https://").into())
 }
 
 pub(super) fn enc(s: &str) -> String {
-    s.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 pub(super) fn dec(s: &str) -> String {
@@ -93,16 +84,14 @@ pub(super) fn dec(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'%' if i + 2 < b.len() => {
-                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
-                    Ok(x) => {
-                        out.push(x);
-                        i += 3;
-                        continue;
-                    }
-                    Err(_) => out.push(b'%'),
+            b'%' if i + 2 < b.len() => match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
+                Ok(x) => {
+                    out.push(x);
+                    i += 3;
+                    continue;
                 }
-            }
+                Err(_) => out.push(b'%'),
+            },
             b'+' => out.push(b' '),
             c => out.push(c),
         }

@@ -38,15 +38,9 @@ pub struct Frame {
 /// field: it re-runs the interaction, and a click elsewhere then makes it let go of its focus.)
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub fn tap_on_field(ctx: &egui::Context, focus: Option<Id>) -> bool {
-    let Some((layer, rect)) = focus.and_then(|f| {
-        ctx.viewport(|v| {
-            v.this_pass
-                .widgets
-                .get(f)
-                .or_else(|| v.prev_pass.widgets.get(f))
-                .map(|w| (w.layer_id, w.interact_rect))
-        })
-    }) else {
+    let Some((layer, rect)) =
+        focus.and_then(|f| ctx.viewport(|v| v.this_pass.widgets.get(f).or_else(|| v.prev_pass.widgets.get(f)).map(|w| (w.layer_id, w.interact_rect))))
+    else {
         return false;
     };
     let field = (ctx.layer_transform_to_global(layer).unwrap_or_default() * rect).expand(2.0);
@@ -54,12 +48,7 @@ pub fn tap_on_field(ctx: &egui::Context, focus: Option<Id>) -> bool {
         i.events
             .iter()
             .filter_map(|e| match e {
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    ..
-                } => Some(*pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(*pos),
                 _ => None,
             })
             .collect()
@@ -144,24 +133,10 @@ mod tests {
     use super::*;
 
     fn idle(now: f64) -> Frame {
-        Frame {
-            now,
-            wants: false,
-            focus: None,
-            purpose: None,
-            tapped: false,
-            visible: false,
-        }
+        Frame { now, wants: false, focus: None, purpose: None, tapped: false, visible: false }
     }
     fn on(now: f64, id: &str) -> Frame {
-        Frame {
-            now,
-            wants: true,
-            focus: Some(Id::unique(id)),
-            purpose: Some(false),
-            tapped: false,
-            visible: false,
-        }
+        Frame { now, wants: true, focus: Some(Id::unique(id)), purpose: Some(false), tapped: false, visible: false }
     }
 
     #[test]
@@ -170,15 +145,8 @@ mod tests {
         let o = c.step(on(0.0, "a"));
         assert_eq!(o.show, Some((false, true)));
         for k in 1..30 {
-            let f = Frame {
-                visible: true,
-                ..on(k as f64 * 0.016, "a")
-            };
-            assert_eq!(
-                c.step(f),
-                Out::default(),
-                "frame {k}: nothing more to say while the keyboard stays up"
-            );
+            let f = Frame { visible: true, ..on(k as f64 * 0.016, "a") };
+            assert_eq!(c.step(f), Out::default(), "frame {k}: nothing more to say while the keyboard stays up");
         }
     }
 
@@ -186,11 +154,7 @@ mod tests {
     fn tapping_the_focused_field_while_the_keyboard_is_up_does_nothing() {
         let mut c = Ctl::default();
         c.step(on(0.0, "a"));
-        let tap = Frame {
-            tapped: true,
-            visible: true,
-            ..on(5.0, "a")
-        };
+        let tap = Frame { tapped: true, visible: true, ..on(5.0, "a") };
         assert_eq!(c.step(tap), Out::default());
     }
 
@@ -200,26 +164,11 @@ mod tests {
         let mut hides = 0;
         c.step(on(0.0, "a"));
         // the field is left for a frame or two, then the next one has focus
-        for (t, f) in [
-            (1.00, idle(1.00)),
-            (1.016, idle(1.016)),
-            (
-                1.032,
-                Frame {
-                    tapped: true,
-                    visible: true,
-                    ..on(1.032, "b")
-                },
-            ),
-        ] {
+        for (t, f) in [(1.00, idle(1.00)), (1.016, idle(1.016)), (1.032, Frame { tapped: true, visible: true, ..on(1.032, "b") })] {
             let o = c.step(f);
             hides += o.hide as u32;
             if t > 1.02 {
-                assert_eq!(
-                    o.show,
-                    Some((false, true)),
-                    "the new field restarts the keyboard"
-                );
+                assert_eq!(o.show, Some((false, true)), "the new field restarts the keyboard");
                 assert!(o.forget);
             }
         }
@@ -230,15 +179,8 @@ mod tests {
     fn switching_fields_in_one_frame_restarts_the_keyboard_without_a_hide() {
         let mut c = Ctl::default();
         c.step(on(0.0, "a"));
-        let o = c.step(Frame {
-            visible: true,
-            tapped: true,
-            ..on(1.0, "b")
-        });
-        assert_eq!(
-            (o.show, o.hide, o.forget),
-            (Some((false, true)), false, true)
-        );
+        let o = c.step(Frame { visible: true, tapped: true, ..on(1.0, "b") });
+        assert_eq!((o.show, o.hide, o.forget), (Some((false, true)), false, true));
     }
 
     #[test]
@@ -247,11 +189,7 @@ mod tests {
         c.step(on(0.0, "a"));
         let o = c.step(idle(1.0));
         assert!(!o.hide);
-        assert_eq!(
-            o.repaint,
-            Some(GRACE),
-            "one wake-up is scheduled, not a polling loop"
-        );
+        assert_eq!(o.repaint, Some(GRACE), "one wake-up is scheduled, not a polling loop");
         let o = c.step(idle(1.0 + GRACE / 2.0));
         assert!(!o.hide);
         assert!(o.repaint.is_some_and(|r| r > 0.0 && r < GRACE));
@@ -259,11 +197,7 @@ mod tests {
         assert!(o.hide && o.forget);
         assert!(!c.shown());
         for k in 1..20 {
-            assert_eq!(
-                c.step(idle(2.0 + k as f64)),
-                Out::default(),
-                "hidden stays hidden, no more wake-ups"
-            );
+            assert_eq!(c.step(idle(2.0 + k as f64)), Out::default(), "hidden stays hidden, no more wake-ups");
         }
     }
 
@@ -272,10 +206,7 @@ mod tests {
         let mut c = Ctl::default();
         c.step(on(0.0, "a"));
         c.step(idle(1.0));
-        let o = c.step(Frame {
-            visible: true,
-            ..on(1.05, "a")
-        });
+        let o = c.step(Frame { visible: true, ..on(1.05, "a") });
         assert_eq!(o, Out::default());
         // and the clock starts over the next time
         let o = c.step(idle(2.0));
@@ -288,29 +219,11 @@ mod tests {
         c.step(on(0.0, "a"));
         // the system hides it (Back); the field keeps focus and nothing happens by itself
         for k in 1..60 {
-            assert_eq!(
-                c.step(Frame {
-                    visible: false,
-                    ..on(k as f64 * 0.1, "a")
-                }),
-                Out::default()
-            );
+            assert_eq!(c.step(Frame { visible: false, ..on(k as f64 * 0.1, "a") }), Out::default());
         }
-        let tap = |t: f64, visible: bool| Frame {
-            tapped: true,
-            visible,
-            ..on(t, "a")
-        };
-        assert_eq!(
-            c.step(tap(10.0, false)).show,
-            Some((false, false)),
-            "shown again, without starting the keyboard over"
-        );
-        assert_eq!(
-            c.step(tap(10.2, false)).show,
-            None,
-            "it isn't up yet: don't ask again"
-        );
+        let tap = |t: f64, visible: bool| Frame { tapped: true, visible, ..on(t, "a") };
+        assert_eq!(c.step(tap(10.0, false)).show, Some((false, false)), "shown again, without starting the keyboard over");
+        assert_eq!(c.step(tap(10.2, false)).show, None, "it isn't up yet: don't ask again");
         assert_eq!(c.step(tap(10.4, true)).show, None);
         assert_eq!(c.step(tap(11.0, true)).show, None);
     }
@@ -318,10 +231,7 @@ mod tests {
     #[test]
     fn a_secret_field_is_told_apart_and_keeps_its_kind_while_it_is_off_screen() {
         let mut c = Ctl::default();
-        let key = |now, purpose| Frame {
-            purpose,
-            ..on(now, "key")
-        };
+        let key = |now, purpose| Frame { purpose, ..on(now, "key") };
         assert_eq!(c.step(key(0.0, Some(true))).show, Some((true, true)));
         // the keyboard covers the field: egui stops saying what it is
         assert_eq!(c.step(key(0.5, None)), Out::default());
@@ -332,17 +242,8 @@ mod tests {
     #[test]
     fn a_new_field_that_has_not_said_what_it_is_waits_two_frames_and_then_starts_as_plain() {
         let mut c = Ctl::default();
-        let f = Frame {
-            purpose: None,
-            ..on(0.0, "a")
-        };
-        assert_eq!(
-            c.step(f),
-            Out {
-                repaint: Some(0.0),
-                ..Out::default()
-            }
-        );
+        let f = Frame { purpose: None, ..on(0.0, "a") };
+        assert_eq!(c.step(f), Out { repaint: Some(0.0), ..Out::default() });
         assert_eq!(c.step(Frame { now: 0.016, ..f }).repaint, Some(0.0));
         assert_eq!(c.step(Frame { now: 0.032, ..f }).show, Some((false, true)));
     }
@@ -351,13 +252,7 @@ mod tests {
     fn the_keyboard_is_never_asked_for_when_nothing_ever_had_focus() {
         let mut c = Ctl::default();
         for k in 0..100 {
-            assert_eq!(
-                c.step(Frame {
-                    tapped: k % 3 == 0,
-                    ..idle(k as f64 * 0.05)
-                }),
-                Out::default()
-            );
+            assert_eq!(c.step(Frame { tapped: k % 3 == 0, ..idle(k as f64 * 0.05) }), Out::default());
         }
     }
 }

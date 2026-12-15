@@ -9,11 +9,7 @@ impl NotesApp {
         self.clamp();
         let n = &self.store.notebooks[self.nb];
         let s = &n.sections[self.sec];
-        Dest {
-            nb: n.id,
-            sec: s.id,
-            page: Some(s.pages[self.pg].id),
-        }
+        Dest { nb: n.id, sec: s.id, page: Some(s.pages[self.pg].id) }
     }
 
     /// Something was shared into the app: ask where it goes, starting from where the last share went. Another share
@@ -29,9 +25,7 @@ impl NotesApp {
         }
         let open = self.open_dest();
         let dest = share::resolve(&self.store, self.st.p.share_dest, open);
-        self.st
-            .modals
-            .push(ActiveModal::Share(ShareDraft::new(items, dest)));
+        self.st.modals.push(ActiveModal::Share(ShareDraft::new(items, dest)));
     }
 
     /// Put the draft's items on the chosen page (a new page when asked), go there and remember the choice.
@@ -39,19 +33,14 @@ impl NotesApp {
     pub(crate) fn commit_share(&mut self, d: &mut ShareDraft) -> bool {
         let Some(dest) = d.dest else { return false };
         let paper = self.st.p.new_paper;
-        let Some((nb, sec, pg)) = share::add_page(&mut self.store, dest, d.title.trim(), paper)
-        else {
-            self.st
-                .say("That place isn't there any more. Pick another.");
+        let Some((nb, sec, pg)) = share::add_page(&mut self.store, dest, d.title.trim(), paper) else {
+            self.st.say("That place isn't there any more. Pick another.");
             let open = self.open_dest();
             d.dest = share::resolve(&self.store, None, open);
             return false;
         };
         let page_id = self.store.notebooks[nb].sections[sec].pages[pg].id;
-        self.st.p.share_dest = Some(Dest {
-            page: dest.page.map(|_| page_id),
-            ..dest
-        });
+        self.st.p.share_dest = Some(Dest { page: dest.page.map(|_| page_id), ..dest });
         self.go_to(nb, sec, pg);
         self.st.nav.focus_id = None;
         for it in d.take_items() {
@@ -80,14 +69,7 @@ impl NotesApp {
         self.st.canvas.editing = None;
         self.st.nav.focus_id = None;
         let title = self.page().title.clone();
-        self.st.say(tf!(
-            "Added to “{page}”.",
-            page = if title.trim().is_empty() {
-                tr("Untitled page").to_string()
-            } else {
-                title
-            }
-        ));
+        self.st.say(tf!("Added to “{page}”.", page = if title.trim().is_empty() { tr("Untitled page").to_string() } else { title }));
         true
     }
 

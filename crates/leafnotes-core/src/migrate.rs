@@ -62,11 +62,7 @@ pub fn encode_library(store: &Store) -> Result<Vec<u8>, serde_json::Error> {
         match &mut t.item {
             TrashItem::Page { page, .. } => sanitize(page),
             TrashItem::Section { section, .. } => section.pages.iter_mut().for_each(sanitize),
-            TrashItem::Notebook(n) => n
-                .sections
-                .iter_mut()
-                .flat_map(|s| s.pages.iter_mut())
-                .for_each(sanitize),
+            TrashItem::Notebook(n) => n.sections.iter_mut().flat_map(|s| s.pages.iter_mut()).for_each(sanitize),
         }
     }
     encode(&clean, LIBRARY_SCHEMA)
@@ -99,17 +95,9 @@ fn trashed_pages(store: &Store) -> impl Iterator<Item = &Page> {
 /// JSON has no NaN or infinity: `serde_json` writes `null`, which no number field reads back, so
 /// one bad number from a pen driver would make the whole page unreadable. True when none are in `p`.
 fn is_finite(p: &Page) -> bool {
-    p.strokes.iter().all(|s| {
-        s.width.is_finite()
-            && s.t.is_finite()
-            && s.points.iter().all(|q| q.iter().all(|v| v.is_finite()))
-    }) && p
-        .blocks
-        .iter()
-        .all(|b| b.pos.iter().all(|v| v.is_finite()) && b.width.is_finite() && b.t.is_finite())
-        && p.recordings
-            .iter()
-            .all(|r| r.start.is_finite() && r.secs.is_finite())
+    p.strokes.iter().all(|s| s.width.is_finite() && s.t.is_finite() && s.points.iter().all(|q| q.iter().all(|v| v.is_finite())))
+        && p.blocks.iter().all(|b| b.pos.iter().all(|v| v.is_finite()) && b.width.is_finite() && b.t.is_finite())
+        && p.recordings.iter().all(|r| r.start.is_finite() && r.secs.is_finite())
 }
 
 /// Make `p` writable: drop pen points that aren't numbers (and strokes left with none), and read any
@@ -165,19 +153,12 @@ fn migrate(v: &mut Value, steps: &[Step], current: u32) -> Result<bool, FormatEr
     }
     let found = schema_of(v)?;
     if found > current {
-        return Err(FormatError::Newer {
-            found,
-            supported: current,
-        });
+        return Err(FormatError::Newer { found, supported: current });
     }
     if found == current {
         return Ok(false);
     }
-    for step in steps
-        .iter()
-        .skip(found as usize - 1)
-        .take((current - found) as usize)
-    {
+    for step in steps.iter().skip(found as usize - 1).take((current - found) as usize) {
         step(v)?;
     }
     if let Some(o) = v.as_object_mut() {
@@ -197,17 +178,10 @@ fn peek(bytes: &[u8]) -> Result<u32, FormatError> {
     schema_from(head.schema.as_ref())
 }
 
-fn decode<T: serde::de::DeserializeOwned>(
-    bytes: &[u8],
-    steps: &[Step],
-    current: u32,
-) -> Result<(T, bool), FormatError> {
+fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8], steps: &[Step], current: u32) -> Result<(T, bool), FormatError> {
     let found = peek(bytes)?;
     if found > current {
-        return Err(FormatError::Newer {
-            found,
-            supported: current,
-        });
+        return Err(FormatError::Newer { found, supported: current });
     }
     if found == current {
         return Ok((serde_json::from_slice(bytes)?, false));
@@ -231,11 +205,7 @@ pub fn decode_page(bytes: &[u8]) -> Result<(Page, bool), FormatError> {
 /// A stroke with no points is nothing to keep (and nothing a pen could have drawn).
 fn drop_empty_strokes(page: &mut Value) {
     if let Some(strokes) = page.get_mut("strokes").and_then(Value::as_array_mut) {
-        strokes.retain(|s| {
-            s.get("points")
-                .and_then(Value::as_array)
-                .is_some_and(|p| !p.is_empty())
-        });
+        strokes.retain(|s| s.get("points").and_then(Value::as_array).is_some_and(|p| !p.is_empty()));
     }
 }
 
@@ -248,15 +218,12 @@ fn page_v1_to_v2(v: &mut Value) -> Result<(), FormatError> {
 /// waiting in Recently deleted get the same treatment as page files.
 fn library_v1_to_v2(v: &mut Value) -> Result<(), FormatError> {
     let step = |why| FormatError::Step { to: 2, why };
-    let o = v
-        .as_object_mut()
-        .ok_or_else(|| step("library is not an object"))?;
+    let o = v.as_object_mut().ok_or_else(|| step("library is not an object"))?;
     if !o.get("notebooks").is_some_and(Value::is_array) {
         return Err(step("no list of notebooks"));
     }
     o.entry("trash").or_insert_with(|| Value::Array(vec![]));
-    o.entry("study")
-        .or_insert_with(|| Value::Object(Default::default()));
+    o.entry("study").or_insert_with(|| Value::Object(Default::default()));
     let pages_of = |section: &mut Value| {
         if let Some(pages) = section.get_mut("pages").and_then(Value::as_array_mut) {
             pages.iter_mut().for_each(drop_empty_strokes);

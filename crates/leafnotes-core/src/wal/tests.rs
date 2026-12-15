@@ -10,11 +10,7 @@ fn read(dir: &Path, rel: &str) -> Option<Vec<u8>> {
 }
 /// The three files a test transaction writes, filled with `n`, and a page it removes.
 fn ops(n: u8) -> Vec<Op> {
-    vec![
-        Op::put("library.json", vec![n; 50]),
-        Op::put("pages/1.json", vec![n; 100]),
-        Op::delete("pages/2.json"),
-    ]
+    vec![Op::put("library.json", vec![n; 50]), Op::put("pages/1.json", vec![n; 100]), Op::delete("pages/2.json")]
 }
 /// What the folder holds before any transaction.
 fn start(dir: &Path) {
@@ -51,12 +47,7 @@ fn crc32_matches_the_standard_check_value() {
 
 #[test]
 fn paths_are_limited_to_the_note_files() {
-    for ok in [
-        "library.json",
-        "pages/1.json",
-        "pages/18446744073709551615.json",
-        "history/7.jsonl",
-    ] {
+    for ok in ["library.json", "pages/1.json", "pages/18446744073709551615.json", "history/7.jsonl"] {
         assert!(path_allowed(ok), "{ok}");
     }
     for bad in [
@@ -80,10 +71,7 @@ fn paths_are_limited_to_the_note_files() {
     ] {
         assert!(!path_allowed(bad), "{bad:?}");
     }
-    assert!(matches!(
-        encode_txn(1, &[Op::put("../x.json", vec![])]),
-        Err(WalError::BadPath(_))
-    ));
+    assert!(matches!(encode_txn(1, &[Op::put("../x.json", vec![])]), Err(WalError::BadPath(_))));
 }
 
 #[test]
@@ -167,11 +155,7 @@ fn a_journal_cut_at_any_byte_leaves_the_notes_whole() {
         expect(&d, k);
         assert_eq!(rep.txns, k as usize, "cut at {cut}");
         // whatever was cut off is kept for repair by hand, and the journal is ready for the next save
-        let kept = if cut > HEADER_LEN {
-            cut - [HEADER_LEN, end1, two.len()][k as usize]
-        } else {
-            0
-        };
+        let kept = if cut > HEADER_LEN { cut - [HEADER_LEN, end1, two.len()][k as usize] } else { 0 };
         assert_eq!(rep.discarded_bytes, kept, "cut at {cut}");
         assert!(!rep.corrupt, "a cut is a crash, not damage (cut at {cut})");
         commit(&d, &ops(9)).unwrap();
@@ -198,10 +182,7 @@ fn a_flipped_bit_stops_replay_at_that_transaction() {
                     // length made too big looks like a cut, so `corrupt` may be either)
                     let k = if byte < one.len() { 0 } else { 1 };
                     expect(&d, k);
-                    assert!(
-                        rep.txns == k as usize && rep.discarded_bytes > 0,
-                        "byte {byte} bit {bit}: {rep:?}"
-                    );
+                    assert!(rep.txns == k as usize && rep.discarded_bytes > 0, "byte {byte} bit {bit}: {rep:?}");
                 }
                 Err(WalError::Newer { .. }) => {
                     // the version byte became 3, 9 or 129: refused, and nothing was changed
@@ -236,17 +217,8 @@ fn a_journal_from_a_newer_app_is_left_alone() {
     let mut j = journal(&[(1, ops(1))]);
     j[MAGIC.len()] = WAL_VERSION + 1;
     std::fs::write(d.join(JOURNAL), &j).unwrap();
-    assert!(matches!(
-        recover(&d),
-        Err(WalError::Newer {
-            found: 2,
-            supported: 1
-        })
-    ));
-    assert!(
-        commit(&d, &ops(2)).is_err(),
-        "saving must not run over it either"
-    );
+    assert!(matches!(recover(&d), Err(WalError::Newer { found: 2, supported: 1 })));
+    assert!(commit(&d, &ops(2)).is_err(), "saving must not run over it either");
     expect(&d, 0);
     assert_eq!(read(&d, JOURNAL).unwrap(), j);
     let _ = std::fs::remove_dir_all(&d);
@@ -260,13 +232,7 @@ fn a_journal_cannot_write_outside_the_note_files() {
     let mut rec = |p: Vec<u8>| record(&mut j, &p).unwrap();
     rec([&[T_BEGIN][..], &1u64.to_le_bytes()].concat());
     let evil = b"../escaped.json";
-    rec([
-        &[T_PUT][..],
-        &(evil.len() as u16).to_le_bytes(),
-        evil,
-        b"pwned",
-    ]
-    .concat());
+    rec([&[T_PUT][..], &(evil.len() as u16).to_le_bytes(), evil, b"pwned"].concat());
     rec([&[T_COMMIT][..], &1u64.to_le_bytes(), &1u32.to_le_bytes()].concat());
     std::fs::write(d.join(JOURNAL), &j).unwrap();
     let rep = recover(&d).unwrap();
@@ -286,8 +252,7 @@ fn records_out_of_order_or_lying_about_their_size_are_refused() {
     };
     let begin = |id: u64| rec([&[T_BEGIN][..], &id.to_le_bytes()].concat());
     let put = rec([&[T_PUT][..], &12u16.to_le_bytes(), b"library.json", b"x"].concat());
-    let commit_of =
-        |id: u64, n: u32| rec([&[T_COMMIT][..], &id.to_le_bytes(), &n.to_le_bytes()].concat());
+    let commit_of = |id: u64, n: u32| rec([&[T_COMMIT][..], &id.to_le_bytes(), &n.to_le_bytes()].concat());
     cases.push([begin(1), put.clone(), commit_of(1, 2)].concat()); // count lies
     cases.push([begin(1), put.clone(), commit_of(2, 1)].concat()); // wrong id
     cases.push([put.clone(), commit_of(1, 1)].concat()); // no BEGIN
@@ -295,19 +260,7 @@ fn records_out_of_order_or_lying_about_their_size_are_refused() {
     cases.push([commit_of(1, 0)].concat()); // COMMIT alone
     cases.push(rec(vec![99, 1, 2, 3])); // unknown record
     cases.push(rec(vec![])); // empty record
-    cases.push(
-        [
-            begin(1),
-            rec([
-                &[T_DELETE][..],
-                &12u16.to_le_bytes(),
-                b"library.json",
-                b"junk",
-            ]
-            .concat()),
-        ]
-        .concat(),
-    );
+    cases.push([begin(1), rec([&[T_DELETE][..], &12u16.to_le_bytes(), b"library.json", b"junk"].concat())].concat());
     for body in cases {
         let p = parse(&[&HEADER[..], &body].concat()).unwrap();
         assert!(p.txns.is_empty(), "{body:?}");
@@ -317,10 +270,7 @@ fn records_out_of_order_or_lying_about_their_size_are_refused() {
     let mut huge = HEADER.to_vec();
     huge.extend_from_slice(&u32::MAX.to_le_bytes());
     huge.extend_from_slice(&[0; 4]);
-    assert!(matches!(
-        parse(&huge).unwrap().tail,
-        Tail::Corrupt("record too long")
-    ));
+    assert!(matches!(parse(&huge).unwrap().tail, Tail::Corrupt("record too long")));
 }
 
 #[test]
@@ -361,11 +311,7 @@ fn a_save_after_a_crash_finishes_the_old_one_first() {
     CRASH.set(Some(Crash::AfterFiles(1)));
     assert!(commit(&d, &ops(1)).is_err());
     CRASH.set(None);
-    assert_eq!(
-        read(&d, "library.json").unwrap(),
-        vec![1; 50],
-        "one file was written"
-    );
+    assert_eq!(read(&d, "library.json").unwrap(), vec![1; 50], "one file was written");
     assert_eq!(read(&d, "pages/1.json").unwrap(), b"old page");
     // no recover() call: the next commit settles the journal itself
     commit(&d, &ops(2)).unwrap();
@@ -376,13 +322,7 @@ fn a_save_after_a_crash_finishes_the_old_one_first() {
 
 #[test]
 fn a_garbage_journal_never_blocks_saving() {
-    for junk in [
-        &b"x"[..],
-        b"LNW",
-        b"12345678",
-        b"LNWAL\x00\x00\x00",
-        &[0xff; 300],
-    ] {
+    for junk in [&b"x"[..], b"LNW", b"12345678", b"LNWAL\x00\x00\x00", &[0xff; 300]] {
         let d = tmp();
         start(&d);
         std::fs::write(d.join(JOURNAL), junk).unwrap();
@@ -400,10 +340,7 @@ fn the_journal_is_private() {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp();
         commit(&d, &ops(1)).unwrap();
-        let mode = std::fs::metadata(d.join(JOURNAL))
-            .unwrap()
-            .permissions()
-            .mode();
+        let mode = std::fs::metadata(d.join(JOURNAL)).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(&d);
     }

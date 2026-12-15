@@ -31,13 +31,7 @@ pub(crate) enum Outgoing {
 
 /// The last text copy in the frame's output wins, as it does in egui-winit.
 pub(crate) fn outgoing(commands: &[OutputCommand]) -> Outgoing {
-    match commands.iter().rev().find_map(|c| {
-        if let OutputCommand::CopyText(t) = c {
-            Some(t)
-        } else {
-            None
-        }
-    }) {
+    match commands.iter().rev().find_map(|c| if let OutputCommand::CopyText(t) = c { Some(t) } else { None }) {
         None => Outgoing::Nothing,
         Some(t) if t == PRIMER => Outgoing::Nothing,
         Some(t) if t.is_empty() => Outgoing::Emptied,
@@ -97,8 +91,7 @@ impl egui::Plugin for Bridge {
     fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
         let commands = &mut output.platform_output.commands;
         let out = outgoing(commands);
-        let reprime =
-            matches!(out, Outgoing::Emptied) || (!self.primed && matches!(out, Outgoing::Nothing));
+        let reprime = matches!(out, Outgoing::Emptied) || (!self.primed && matches!(out, Outgoing::Nothing));
         if let Outgoing::Text(t) = out {
             set_text(&t);
         }
@@ -139,19 +132,13 @@ mod tests {
 
     #[test]
     fn last_copy_wins() {
-        assert_eq!(
-            outgoing(&[copy("a"), copy("b")]),
-            Outgoing::Text("b".into())
-        );
+        assert_eq!(outgoing(&[copy("a"), copy("b")]), Outgoing::Text("b".into()));
     }
 
     #[test]
     fn no_copy_no_change() {
         assert_eq!(outgoing(&[]), Outgoing::Nothing);
-        assert_eq!(
-            outgoing(&[OutputCommand::TextSelectionSettled("x".into())]),
-            Outgoing::Nothing
-        );
+        assert_eq!(outgoing(&[OutputCommand::TextSelectionSettled("x".into())]), Outgoing::Nothing);
     }
 
     #[test]
@@ -168,10 +155,7 @@ mod tests {
     fn paste_takes_the_system_text() {
         let mut ev = vec![Event::Paste("old".into()), Event::Text("x".into())];
         rewrite_pastes(&mut ev, || Some("sk-key\r\nline".into()));
-        assert_eq!(
-            ev,
-            vec![Event::Paste("sk-key\nline".into()), Event::Text("x".into())]
-        );
+        assert_eq!(ev, vec![Event::Paste("sk-key\nline".into()), Event::Text("x".into())]);
     }
 
     #[test]

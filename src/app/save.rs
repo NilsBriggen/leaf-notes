@@ -10,34 +10,15 @@ impl NotesApp {
             return;
         }
         self.st.p.last = (self.nb, self.sec, self.pg);
-        if let Some(id) = self
-            .store
-            .notebooks
-            .get(self.nb)
-            .and_then(|n| n.sections.get(self.sec))
-            .and_then(|s| s.pages.get(self.pg))
-            .map(|p| p.id)
-        {
+        if let Some(id) = self.store.notebooks.get(self.nb).and_then(|n| n.sections.get(self.sec)).and_then(|s| s.pages.get(self.pg)).map(|p| p.id) {
             self.st.p.last_id = id;
         }
-        let keep: Vec<u64> = std::iter::once(self.st.p.last_id)
-            .chain(self.st.p.recent.iter().copied())
-            .take(20)
-            .collect();
+        let keep: Vec<u64> = std::iter::once(self.st.p.last_id).chain(self.st.p.recent.iter().copied()).take(20).collect();
         self.st.p.views = keep
             .iter()
             .filter_map(|id| {
                 let v = self.st.canvas.views.get(id)?;
-                Some((
-                    *id,
-                    [
-                        v.min.x,
-                        v.min.y,
-                        v.width(),
-                        v.height(),
-                        self.st.canvas.scales.get(id).copied().unwrap_or(1.0),
-                    ],
-                ))
+                Some((*id, [v.min.x, v.min.y, v.width(), v.height(), self.st.canvas.scales.get(id).copied().unwrap_or(1.0)]))
             })
             .collect();
         let sealed = self.sealed();
@@ -54,9 +35,7 @@ impl NotesApp {
             self.st.full_at = now_f();
         }
         let front = (!full).then(|| self.page().id);
-        let backup_name = (self.st.p.auto_backup
-            && now_secs().saturating_sub(self.st.p.last_backup) > 86_400)
-            .then(|| chrome::day_name(now_secs()));
+        let backup_name = (self.st.p.auto_backup && now_secs().saturating_sub(self.st.p.last_backup) > 86_400).then(|| chrome::day_name(now_secs()));
         let store_snap = sealed.unwrap_or_else(|| self.store.clone());
         let job = saveworker::SaveJob {
             dir: data_dir(),
@@ -80,9 +59,7 @@ impl NotesApp {
         let sent = self.sealed().unwrap_or_else(|| self.store.clone());
         self.st.sync_st.sync_saves = self.st.sync_st.saves;
         let (cfg, local, home) = (self.st.sync_st.settings.clone(), sent.clone(), data_dir());
-        let job = bg_handle(jobs::Lane::Io, jobs::Priority::Normal, move |cancel| {
-            sync::run_cancellable(&cfg, &home, &local, first, false, cancel)
-        });
+        let job = bg_handle(jobs::Lane::Io, jobs::Priority::Normal, move |cancel| sync::run_cancellable(&cfg, &home, &local, first, false, cancel));
         self.st.sync_st.at = now_f();
         self.st.sync_st.now = false;
         let Some(job) = job else {
@@ -110,9 +87,7 @@ impl NotesApp {
             jobs::JobPoll::Pending => return,
             jobs::JobPoll::Done(r) => r,
             jobs::JobPoll::Failed(jobs::JobError::Cancelled) => Err(sync::CANCELLED.to_string()),
-            jobs::JobPoll::Failed(_) => {
-                Err(tr("Sync stopped unexpectedly — trying again shortly.").into())
-            }
+            jobs::JobPoll::Failed(_) => Err(tr("Sync stopped unexpectedly — trying again shortly.").into()),
         };
         let Some((sent, _)) = self.st.sync_st.rx.take() else {
             return;
@@ -123,17 +98,8 @@ impl NotesApp {
             return;
         }
         match r {
-            Ok(sync::Outcome::AskFirst { pages }) => {
-                self.st.modals.push(ActiveModal::SyncAsk { pages })
-            }
-            Ok(sync::Outcome::Synced {
-                store,
-                down,
-                base,
-                problem,
-                changed,
-                ..
-            }) => {
+            Ok(sync::Outcome::AskFirst { pages }) => self.st.modals.push(ActiveModal::SyncAsk { pages }),
+            Ok(sync::Outcome::Synced { store, down, base, problem, changed, .. }) => {
                 let touched = self.st.dirty || self.st.sync_st.saves != self.st.sync_st.sync_saves;
                 let current = touched.then(|| self.sealed().unwrap_or_else(|| self.store.clone()));
                 let meanwhile = current.as_ref().is_some_and(|c| !sync::same(&sent, c));
@@ -148,57 +114,30 @@ impl NotesApp {
                             _ => changed,
                         };
                         if differs {
-                            let open = self
-                                .store
-                                .notebooks
-                                .get(self.nb)
-                                .and_then(|n| n.sections.get(self.sec))
-                                .and_then(|s| s.pages.get(self.pg))
-                                .map(|p| p.id);
+                            let open =
+                                self.store.notebooks.get(self.nb).and_then(|n| n.sections.get(self.sec)).and_then(|s| s.pages.get(self.pg)).map(|p| p.id);
                             let before = storage::all_page_ids(&self.store);
-                            let old_secs: HashMap<u64, bool> = self
-                                .store
-                                .notebooks
-                                .iter()
-                                .flat_map(|n| &n.sections)
-                                .map(|s| (s.id, s.lock.is_some()))
-                                .collect();
+                            let old_secs: HashMap<u64, bool> =
+                                self.store.notebooks.iter().flat_map(|n| &n.sections).map(|s| (s.id, s.lock.is_some())).collect();
                             self.store = self.reopen(m);
-                            let gone: Vec<u64> = before
-                                .difference(&storage::all_page_ids(&self.store))
-                                .copied()
-                                .collect();
+                            let gone: Vec<u64> = before.difference(&storage::all_page_ids(&self.store)).copied().collect();
                             if !gone.is_empty() {
                                 if self.st.persist {
                                     for p in &gone {
-                                        let _ = std::fs::remove_file(
-                                            data_dir().join("history").join(format!("{p}.jsonl")),
-                                        );
+                                        let _ = std::fs::remove_file(data_dir().join("history").join(format!("{p}.jsonl")));
                                     }
                                 }
                                 self.st.index.forget(&gone, self.st.persist);
                             }
-                            let secs: Vec<&Section> = self
-                                .store
-                                .notebooks
-                                .iter()
-                                .flat_map(|n| &n.sections)
-                                .collect();
+                            let secs: Vec<&Section> = self.store.notebooks.iter().flat_map(|n| &n.sections).collect();
                             if self.st.persist {
-                                for s in secs
-                                    .iter()
-                                    .filter(|s| s.sealed() && old_secs.get(&s.id) == Some(&false))
-                                {
+                                for s in secs.iter().filter(|s| s.sealed() && old_secs.get(&s.id) == Some(&false)) {
                                     locks::lock_in_backups(&data_dir(), s);
                                 }
                             }
                             let rescued: Vec<String> = secs
                                 .iter()
-                                .filter(|s| {
-                                    s.lock.is_none()
-                                        && !old_secs.contains_key(&s.id)
-                                        && s.name.ends_with("(other device)")
-                                })
+                                .filter(|s| s.lock.is_none() && !old_secs.contains_key(&s.id) && s.name.ends_with("(other device)"))
                                 .map(|s| s.name.clone())
                                 .collect();
                             self.st.full_save = true;
@@ -211,10 +150,7 @@ impl NotesApp {
                             }
                             self.save_now();
                             self.st.say(if down > 0 {
-                                tf!(
-                                    "Synced changes from your other devices ({down} file(s)).",
-                                    down = down
-                                )
+                                tf!("Synced changes from your other devices ({down} file(s)).", down = down)
                             } else {
                                 "Synced changes from your other devices.".into()
                             });

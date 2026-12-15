@@ -12,8 +12,7 @@ static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 #[cfg(target_os = "android")]
 static PRESERVED_SEALED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 /// True only when the platform genuinely has no usable keyring backend (not transient lock/dismiss).
-static NO_KEYRING: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(cfg!(target_os = "android"));
+static NO_KEYRING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(target_os = "android"));
 
 fn known(name: &str) -> Option<String> {
     KNOWN.lock().ok()?.as_ref()?.get(name).cloned()
@@ -21,8 +20,7 @@ fn known(name: &str) -> Option<String> {
 #[cfg_attr(target_os = "android", allow(dead_code))]
 fn remember(name: &str, v: &str) {
     if let Ok(mut k) = KNOWN.lock() {
-        k.get_or_insert_with(HashMap::new)
-            .insert(name.into(), v.into());
+        k.get_or_insert_with(HashMap::new).insert(name.into(), v.into());
     }
 }
 fn no_keyring() -> bool {
@@ -34,11 +32,7 @@ pub fn place() -> &'static str {
     if cfg!(target_os = "android") {
         return crate::tr("Android's key store");
     }
-    crate::tr(if no_keyring() {
-        "this device's Leaf Notes folder (no system keyring available)"
-    } else {
-        "your system's keyring"
-    })
+    crate::tr(if no_keyring() { "this device's Leaf Notes folder (no system keyring available)" } else { "your system's keyring" })
 }
 
 /// True when this run couldn't tell whether `name` is in the keyring (locked, not read yet), so
@@ -58,8 +52,7 @@ pub fn load(name: &str, value: &mut String) {
             None => {
                 // Transient keystore failure (e.g. device locked at background start): preserve original ciphertext!
                 if let Ok(mut p) = PRESERVED_SEALED.lock() {
-                    p.get_or_insert_with(HashMap::new)
-                        .insert(name.into(), value.clone());
+                    p.get_or_insert_with(HashMap::new).insert(name.into(), value.clone());
                 }
                 value.clear();
             }
@@ -138,12 +131,7 @@ pub fn store(name: &str, value: &str) -> String {
             return value.to_string();
         };
         if value.is_empty() {
-            if was.is_some()
-                && matches!(
-                    entry.delete_credential(),
-                    Ok(()) | Err(keyring::Error::NoEntry)
-                )
-            {
+            if was.is_some() && matches!(entry.delete_credential(), Ok(()) | Err(keyring::Error::NoEntry)) {
                 remember(name, "");
             }
             return String::new();
@@ -178,17 +166,8 @@ mod tests {
     #[ignore]
     fn keyring_round_trip() {
         let name = "selftest";
-        assert_eq!(
-            super::store(name, "s3cret"),
-            "",
-            "kept in {}",
-            super::place()
-        );
-        assert_eq!(
-            super::store(name, "s3cret"),
-            "",
-            "an unchanged value isn't written again"
-        );
+        assert_eq!(super::store(name, "s3cret"), "", "kept in {}", super::place());
+        assert_eq!(super::store(name, "s3cret"), "", "an unchanged value isn't written again");
         let mut v = String::new();
         super::load(name, &mut v);
         assert_eq!(v, "s3cret");

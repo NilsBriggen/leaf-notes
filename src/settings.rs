@@ -11,11 +11,7 @@ impl NotesApp {
         let mut open = true;
         let mut test = false;
         #[allow(unused_mut)]
-        let (mut restore, mut import, mut backup_to): (
-            Option<std::path::PathBuf>,
-            Vec<std::path::PathBuf>,
-            Option<std::path::PathBuf>,
-        ) = (None, vec![], None);
+        let (mut restore, mut import, mut backup_to): (Option<std::path::PathBuf>, Vec<std::path::PathBuf>, Option<std::path::PathBuf>) = (None, vec![], None);
         #[cfg_attr(target_os = "android", allow(unused_mut))]
         let mut pdfs: Vec<std::path::PathBuf> = vec![];
         let before = self.st.p.clone();
@@ -23,54 +19,34 @@ impl NotesApp {
         // keys, passwords and addresses get finger-sized boxes and buttons on a touch screen
         let touch = self.st.nav.touch_ui;
         let fit = chrome::sheet::Fit::of(ctx, &self.st);
-        let spec = chrome::sheet::Spec::new(if narrow {
-            f32::MAX
-        } else {
-            (fit.room.width() - 80.0).clamp(560.0, 800.0)
-        })
-        .margin(if narrow { 12 } else { 22 })
-        .no_scroll();
-        let modal = chrome::sheet::modal(
-            ctx,
-            fit,
-            egui::Id::unique("settings"),
-            spec,
-            |ui, max_h| {
-                // everything below the title scrolls on its own; what's left of the room after the title row is its height.
-                // With the keyboard up on a phone on its side there is next to no room: no title row then, the close
-                // button leads the tabs instead and the page gets all the height.
-                let tight = max_h < 240.0;
-                let head = if tight {
-                    4.0
-                } else if fit.phone {
-                    92.0
-                } else {
-                    58.0
-                };
-                let size = Vec2::new(fit.width(&spec), (max_h - head).clamp(40.0, 560.0));
-                if !tight {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(tr("Settings"))
-                                .font(rich::serif(24.0))
-                                .color(ui.visuals().strong_text_color()),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    crate::touch::button(RichText::new("✕").size(15.0))
-                                        .frame_when_inactive(false),
-                                )
-                                .tip("Close (Esc)")
-                                .clicked()
-                            {
-                                open = false;
-                            }
-                        });
+        let spec = chrome::sheet::Spec::new(if narrow { f32::MAX } else { (fit.room.width() - 80.0).clamp(560.0, 800.0) })
+            .margin(if narrow { 12 } else { 22 })
+            .no_scroll();
+        let modal = chrome::sheet::modal(ctx, fit, egui::Id::unique("settings"), spec, |ui, max_h| {
+            // everything below the title scrolls on its own; what's left of the room after the title row is its height.
+            // With the keyboard up on a phone on its side there is next to no room: no title row then, the close
+            // button leads the tabs instead and the page gets all the height.
+            let tight = max_h < 240.0;
+            let head = if tight {
+                4.0
+            } else if fit.phone {
+                92.0
+            } else {
+                58.0
+            };
+            let size = Vec2::new(fit.width(&spec), (max_h - head).clamp(40.0, 560.0));
+            if !tight {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("Settings")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                            open = false;
+                        }
                     });
-                    ui.add_space(10.0);
-                }
-                ui.horizontal_top(|ui| {
+                });
+                ui.add_space(10.0);
+            }
+            ui.horizontal_top(|ui| {
                 ui.set_height(size.y);
                 let side_w = if narrow { if fit.phone { 52.0 } else { 40.0 } } else { 182.0 };
                 ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
@@ -498,8 +474,7 @@ impl NotesApp {
                     }
                 }));
             });
-            },
-        );
+        });
         if modal.should_close() {
             open = false;
         }
@@ -507,10 +482,7 @@ impl NotesApp {
             self.test_ai();
         }
         if let Some(f) = restore {
-            self.st.modals.push(ActiveModal::RestoreAsk {
-                path: f,
-                parsed: None,
-            });
+            self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None });
         }
         if let Some(path) = backup_to {
             let r = serde_json::to_vec_pretty(&self.sealed().unwrap_or_else(|| self.store.clone()))
@@ -544,72 +516,40 @@ impl NotesApp {
     pub(crate) fn sync_ask_window(&mut self, ctx: &egui::Context, pages: usize) -> bool {
         let mut choice = None;
         let fit = chrome::sheet::Fit::of(ctx, &self.st);
-        chrome::sheet::modal(
-            ctx,
-            fit,
-            egui::Id::unique("sync-ask"),
-            chrome::sheet::Spec::new(460.0),
-            |ui, _| {
-                ui.label(
-                    RichText::new(tr("Join your synced notes"))
-                        .font(rich::serif(22.0))
-                        .color(ui.visuals().strong_text_color()),
-                );
-                ui.add_space(6.0);
-                ui.label(tf!("The sync location already has notes ({pages} pages), and this device has its own. How should this device join?", pages = pages));
-                ui.add_space(12.0);
-                if ui
-                    .add(
-                        crate::touch::button(
-                            RichText::new(tr("Combine both"))
-                                .size(14.0)
-                                .color(Color32::WHITE),
-                        )
+        chrome::sheet::modal(ctx, fit, egui::Id::unique("sync-ask"), chrome::sheet::Spec::new(460.0), |ui, _| {
+            ui.label(RichText::new(tr("Join your synced notes")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
+            ui.add_space(6.0);
+            ui.label(tf!("The sync location already has notes ({pages} pages), and this device has its own. How should this device join?", pages = pages));
+            ui.add_space(12.0);
+            if ui
+                .add(
+                    crate::touch::button(RichText::new(tr("Combine both")).size(14.0).color(Color32::WHITE))
                         .fill(accent_base())
                         .min_tap(Vec2::new(ui.available_width(), 36.0))
                         .corner_radius(10),
-                    )
-                    .clicked()
-                {
-                    choice = Some(Some(sync::First::Merge));
-                }
-                ui.label(
-                    RichText::new(tr("Every notebook from both sides, on every device"))
-                        .size(11.5)
-                        .weak(),
-                );
-                ui.add_space(6.0);
-                if ui
-                    .add(
-                        crate::touch::button(
-                            RichText::new(tr("Use only the synced notes")).size(14.0),
-                        )
+                )
+                .clicked()
+            {
+                choice = Some(Some(sync::First::Merge));
+            }
+            ui.label(RichText::new(tr("Every notebook from both sides, on every device")).size(11.5).weak());
+            ui.add_space(6.0);
+            if ui
+                .add(
+                    crate::touch::button(RichText::new(tr("Use only the synced notes")).size(14.0))
                         .min_tap(Vec2::new(ui.available_width(), 36.0))
                         .corner_radius(10),
-                    )
-                    .clicked()
-                {
-                    choice = Some(Some(sync::First::UseShared));
-                }
-                ui.label(
-                    RichText::new(tr(
-                        "This device's current notes are saved to a backup file first",
-                    ))
-                    .size(11.5)
-                    .weak(),
-                );
-                ui.add_space(6.0);
-                if ui
-                    .add(
-                        crate::touch::button(tr("Not now — turn sync off"))
-                            .frame_when_inactive(false),
-                    )
-                    .clicked()
-                {
-                    choice = Some(None);
-                }
-            },
-        );
+                )
+                .clicked()
+            {
+                choice = Some(Some(sync::First::UseShared));
+            }
+            ui.label(RichText::new(tr("This device's current notes are saved to a backup file first")).size(11.5).weak());
+            ui.add_space(6.0);
+            if ui.add(crate::touch::button(tr("Not now — turn sync off")).frame_when_inactive(false)).clicked() {
+                choice = Some(None);
+            }
+        });
         let Some(c) = choice else { return true };
         match c {
             None => {
@@ -621,15 +561,9 @@ impl NotesApp {
                 if first == sync::First::UseShared {
                     let path = data_dir().join(format!("before-sync-{}.json", now_secs()));
                     let notes = self.sealed().unwrap_or_else(|| self.store.clone());
-                    match serde_json::to_vec(&notes)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| {
-                            crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string())
-                        }) {
-                        Ok(()) => self.st.say(tf!(
-                            "This device's notes were saved to {path}",
-                            path = path.display()
-                        )),
+                    match serde_json::to_vec(&notes).map_err(|e| e.to_string()).and_then(|b| crate::storage::write_atomic(&path, &b).map_err(|e| e.to_string()))
+                    {
+                        Ok(()) => self.st.say(tf!("This device's notes were saved to {path}", path = path.display())),
                         Err(e) => {
                             self.st.say(tf!("⚠ Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e));
                             return false;
@@ -653,19 +587,12 @@ fn storage_summary(dir: &std::path::Path) -> String {
         return s;
     }
     let mut sizes = [0u64; 4];
-    for e in std::fs::read_dir(dir.join("files"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for e in std::fs::read_dir(dir.join("files")).into_iter().flatten().flatten() {
         let len = e.metadata().map(|m| m.len()).unwrap_or(0);
         let name = e.file_name().to_string_lossy().to_lowercase();
         let k = if name.ends_with(".wav") || name.ends_with(".wav.part") {
             0
-        } else if [".png", ".jpg", ".jpeg", ".webp"]
-            .iter()
-            .any(|x| name.ends_with(x))
-        {
+        } else if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|x| name.ends_with(x)) {
             1
         } else {
             2
@@ -673,11 +600,7 @@ fn storage_summary(dir: &std::path::Path) -> String {
         sizes[k] += len;
     }
     for sub in ["pages", "history"] {
-        for e in std::fs::read_dir(dir.join(sub))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
+        for e in std::fs::read_dir(dir.join(sub)).into_iter().flatten().flatten() {
             sizes[3] += e.metadata().map(|m| m.len()).unwrap_or(0);
         }
     }
@@ -704,18 +627,11 @@ fn storage_summary(dir: &std::path::Path) -> String {
 fn key_field(ui: &mut egui::Ui, a: &mut ai::AiSettings, width: f32, touch: bool) {
     ui.vertical(|ui| {
         let Some(host) = ai::key_host(&a.base_url) else {
-            ui.add_enabled(
-                false,
-                egui::TextEdit::singleline(&mut String::new())
-                    .hint_text(tr("enter the server address first"))
-                    .desired_width(width),
-            );
+            ui.add_enabled(false, egui::TextEdit::singleline(&mut String::new()).hint_text(tr("enter the server address first")).desired_width(width));
             return;
         };
         let mut key = a.keys.get(&host).cloned().unwrap_or_default();
-        let field = fields::Field::new("ai-key", fields::Kind::Key, width, touch)
-            .hint(tr("paste your key"))
-            .prefix(fields::key_prefix(&host));
+        let field = fields::Field::new("ai-key", fields::Kind::Key, width, touch).hint(tr("paste your key")).prefix(fields::key_prefix(&host));
         if fields::secret_field(ui, &mut key, &field).changed() {
             a.set_key(&host, key.clone());
         }

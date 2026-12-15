@@ -22,10 +22,7 @@ use std::path::{Path, PathBuf};
 
 fn cases(n: u32) -> ProptestConfig {
     // an explicit PROPTEST_CASES wins, so a long run is one environment variable away
-    let n = std::env::var("PROPTEST_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(n);
+    let n = std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(n);
     ProptestConfig::with_cases(n)
 }
 
@@ -38,24 +35,11 @@ fn tmp() -> PathBuf {
 // ---- journal --------------------------------------------------------------------------------
 
 /// The files a journal test starts from, and the ones its transactions may write.
-const PATHS: [&str; 4] = [
-    "library.json",
-    "pages/1.json",
-    "pages/2.json",
-    "pages/3.json",
-];
+const PATHS: [&str; 4] = ["library.json", "pages/1.json", "pages/2.json", "pages/3.json"];
 type Files = BTreeMap<&'static str, Option<Vec<u8>>>;
 
 fn initial() -> Files {
-    PATHS
-        .iter()
-        .map(|p| {
-            (
-                *p,
-                (*p != "pages/3.json").then(|| format!("old {p}").into_bytes()),
-            )
-        })
-        .collect()
+    PATHS.iter().map(|p| (*p, (*p != "pages/3.json").then(|| format!("old {p}").into_bytes()))).collect()
 }
 fn write_files(dir: &Path, files: &Files) {
     std::fs::create_dir_all(dir.join("pages")).unwrap();
@@ -66,10 +50,7 @@ fn write_files(dir: &Path, files: &Files) {
     }
 }
 fn read_files(dir: &Path) -> Files {
-    PATHS
-        .iter()
-        .map(|p| (*p, std::fs::read(dir.join(p)).ok()))
-        .collect()
+    PATHS.iter().map(|p| (*p, std::fs::read(dir.join(p)).ok())).collect()
 }
 /// The reference: what the files hold after `txns` ran in order.
 fn model_after(txns: &[Vec<Op>]) -> Files {
@@ -264,10 +245,7 @@ fn check_parsed(bytes: &[u8]) {
 
 /// After recovery the folder must take a save and come out whole again.
 fn ready_for_the_next_save(d: &Path) -> Result<(), TestCaseError> {
-    let next = vec![
-        Op::put("library.json", b"next".to_vec()),
-        Op::delete("pages/1.json"),
-    ];
+    let next = vec![Op::put("library.json", b"next".to_vec()), Op::delete("pages/1.json")];
     wal::commit(d, &next).map_err(|e| TestCaseError::fail(e.to_string()))?;
     prop_assert_eq!(std::fs::read(d.join("library.json")).unwrap(), b"next");
     prop_assert!(!d.join("pages/1.json").exists());
@@ -291,47 +269,19 @@ impl std::fmt::Debug for Pg {
 
 fn arb_page() -> impl Strategy<Value = Pg> {
     let point = (-1e6f32..1e6, -1e6f32..1e6, 0f32..1.0).prop_map(|(x, y, p)| [x, y, p]);
-    let stroke = (
-        any::<u64>(),
-        vec(point, 1..40),
-        any::<[u8; 4]>(),
-        0.1f32..40.0,
-        any::<bool>(),
-    );
-    (
-        "\\PC{0,30}",
-        vec(stroke, 0..6),
-        vec("\\PC{0,60}", 0..4),
-        any::<u64>(),
-    )
-        .prop_map(|(title, strokes, texts, id)| {
-            let mut p = Page::new(&title);
-            p.id = id >> 11; // ids stay under 2^53, like the app's own
-            p.strokes = strokes
-                .into_iter()
-                .map(|(id, points, color, width, highlighter)| Stroke {
-                    id,
-                    points,
-                    color,
-                    width,
-                    highlighter,
-                    pen: Default::default(),
-                    t: 1.0,
-                })
-                .collect();
-            for (i, t) in texts.into_iter().enumerate() {
-                p.blocks.push(model::block(
-                    10.0 * i as f32,
-                    4.0,
-                    200.0,
-                    model::Kind::Text {
-                        text: t,
-                        heading: 0,
-                    },
-                ));
-            }
-            Pg(p)
-        })
+    let stroke = (any::<u64>(), vec(point, 1..40), any::<[u8; 4]>(), 0.1f32..40.0, any::<bool>());
+    ("\\PC{0,30}", vec(stroke, 0..6), vec("\\PC{0,60}", 0..4), any::<u64>()).prop_map(|(title, strokes, texts, id)| {
+        let mut p = Page::new(&title);
+        p.id = id >> 11; // ids stay under 2^53, like the app's own
+        p.strokes = strokes
+            .into_iter()
+            .map(|(id, points, color, width, highlighter)| Stroke { id, points, color, width, highlighter, pen: Default::default(), t: 1.0 })
+            .collect();
+        for (i, t) in texts.into_iter().enumerate() {
+            p.blocks.push(model::block(10.0 * i as f32, 4.0, 200.0, model::Kind::Text { text: t, heading: 0 }));
+        }
+        Pg(p)
+    })
 }
 
 fn as_json<T: serde::Serialize>(v: &T) -> String {
@@ -354,14 +304,7 @@ fn arb_corruption() -> impl Strategy<Value = Corruption> {
         (any::<Index>(), vec(any::<u8>(), 1..8)).prop_map(|(i, b)| Corruption::Overwrite(i, b)),
         (any::<Index>(), 1u8..40).prop_map(|(i, n)| Corruption::Delete(i, n)),
         (any::<Index>(), 1u8..40).prop_map(|(i, n)| Corruption::Duplicate(i, n)),
-        (
-            any::<Index>(),
-            vec(
-                prop::sample::select(&b"{}[]\",:0123456789-.eEnulltruefalse\\ "[..]),
-                1..6
-            )
-        )
-            .prop_map(|(i, b)| Corruption::Splice(i, b)),
+        (any::<Index>(), vec(prop::sample::select(&b"{}[]\",:0123456789-.eEnulltruefalse\\ "[..]), 1..6)).prop_map(|(i, b)| Corruption::Splice(i, b)),
     ]
 }
 fn corrupt(bytes: &[u8], c: &Corruption) -> Vec<u8> {
@@ -412,8 +355,7 @@ fn arb_json() -> impl Strategy<Value = serde_json::Value> {
     leaf.prop_recursive(4, 48, 6, |inner| {
         prop_oneof![
             vec(inner.clone(), 0..5).prop_map(serde_json::Value::Array),
-            vec(("[a-z_]{1,8}", inner), 0..6)
-                .prop_map(|kv| serde_json::Value::Object(kv.into_iter().collect())),
+            vec(("[a-z_]{1,8}", inner), 0..6).prop_map(|kv| serde_json::Value::Object(kv.into_iter().collect())),
         ]
     })
 }
@@ -611,46 +553,19 @@ proptest! {
 /// A key that is cheap to make, for the checks that need one.
 fn cheap_key() -> (vault::Key, String) {
     let salt = vault::new_salt().unwrap();
-    let k = vault::derive_key_with(
-        "pw",
-        &salt,
-        &KdfParams {
-            kdf_v: vault::KDF_ARGON2ID_V1,
-            m_kib: 64,
-            t_cost: 1,
-            p_cost: 1,
-        },
-    )
-    .unwrap();
+    let k = vault::derive_key_with("pw", &salt, &KdfParams { kdf_v: vault::KDF_ARGON2ID_V1, m_kib: 64, t_cost: 1, p_cost: 1 }).unwrap();
     (k, salt)
 }
 
 fn arb_lock() -> impl Strategy<Value = Lock> {
-    let text = prop_oneof![
-        "[A-Za-z0-9+/=]{0,48}",
-        "\\PC{0,24}",
-        Just("AAECAwQFBgcICQoLDA0ODw==".to_string()),
-        Just("9HLh+/FmWANFR8Ut".to_string()),
-    ];
-    let kdf = prop::option::of(
-        (any::<u8>(), any::<u32>(), any::<u32>(), any::<u32>()).prop_map(
-            |(kdf_v, m_kib, t_cost, p_cost)| KdfParams {
-                kdf_v,
-                m_kib,
-                t_cost,
-                p_cost,
-            },
-        ),
-    );
-    (any::<u8>(), text.clone(), text.clone(), text, kdf).prop_map(|(v, salt, nonce, data, kdf)| {
-        Lock {
-            v,
-            salt,
-            nonce,
-            data,
-            kdf,
-        }
-    })
+    let text = prop_oneof!["[A-Za-z0-9+/=]{0,48}", "\\PC{0,24}", Just("AAECAwQFBgcICQoLDA0ODw==".to_string()), Just("9HLh+/FmWANFR8Ut".to_string()),];
+    let kdf = prop::option::of((any::<u8>(), any::<u32>(), any::<u32>(), any::<u32>()).prop_map(|(kdf_v, m_kib, t_cost, p_cost)| KdfParams {
+        kdf_v,
+        m_kib,
+        t_cost,
+        p_cost,
+    }));
+    (any::<u8>(), text.clone(), text.clone(), text, kdf).prop_map(|(v, salt, nonce, data, kdf)| Lock { v, salt, nonce, data, kdf })
 }
 
 proptest! {

@@ -87,9 +87,6 @@ mod tests {
                 }
             }
         }
-        assert!(
-            offenders.is_empty(),
-            "raw threads (use jobs::spawn / jobs::spawn_service): {offenders:#?}"
-        );
+        assert!(offenders.is_empty(), "raw threads (use jobs::spawn / jobs::spawn_service): {offenders:#?}");
     }
 }

@@ -34,10 +34,7 @@ pub fn set_config(grace_ms: u32, pen_armed: bool) {
 }
 
 pub fn config() -> (Duration, bool) {
-    (
-        Duration::from_millis(GRACE_MS.load(Ordering::Relaxed) as u64),
-        PEN_ARMED.load(Ordering::Relaxed),
-    )
+    (Duration::from_millis(GRACE_MS.load(Ordering::Relaxed) as u64), PEN_ARMED.load(Ordering::Relaxed))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,10 +159,7 @@ impl PalmGuard {
 
     fn drop_all(&mut self, out: &mut Vec<Out>) {
         for f in std::mem::take(&mut self.fingers) {
-            out.push(Out {
-                phase: Phase::Cancel,
-                ..f
-            });
+            out.push(Out { phase: Phase::Cancel, ..f });
         }
         for h in std::mem::take(&mut self.held) {
             self.rejected.push(h.id);
@@ -199,14 +193,7 @@ impl PalmGuard {
 
     /// A finger (or palm) contact. `palm` = the system or the size of the contact says it is a palm.
     /// `armed` = a pen tool is selected, so a new finger-down is held for `DOWN_DELAY`.
-    pub fn finger(
-        &mut self,
-        now: Instant,
-        o: Out,
-        palm: bool,
-        armed: bool,
-        grace: Duration,
-    ) -> Vec<Out> {
+    pub fn finger(&mut self, now: Instant, o: Out, palm: bool, armed: bool, grace: Duration) -> Vec<Out> {
         let mut out = vec![];
         let rej = self.rejected.iter().position(|&r| r == o.id);
         let known = self.fingers.iter().position(|f| f.id == o.id);
@@ -215,10 +202,7 @@ impl PalmGuard {
         if palm || rej.is_some() {
             // a palm stays a palm until it lifts, even if it later looks small
             if let Some(i) = known {
-                out.push(Out {
-                    phase: Phase::Cancel,
-                    ..self.fingers.remove(i)
-                });
+                out.push(Out { phase: Phase::Cancel, ..self.fingers.remove(i) });
             }
             if let Some(i) = held {
                 self.held.remove(i);
@@ -237,12 +221,7 @@ impl PalmGuard {
                 if self.pen_nearby(now, grace) {
                     self.rejected.push(o.id);
                 } else if armed && !grace.is_zero() {
-                    self.held.push(Held {
-                        id: o.id,
-                        pos: o.pos,
-                        device: o.device,
-                        since: now,
-                    });
+                    self.held.push(Held { id: o.id, pos: o.pos, device: o.device, since: now });
                 } else {
                     self.fingers.push(o);
                     out.push(o);
@@ -264,18 +243,8 @@ impl PalmGuard {
                     // a tap shorter than the delay: a finger unless the pen turned up meanwhile
                     let h = self.held.remove(i);
                     if o.phase == Phase::End && !self.pen_nearby(now, grace) {
-                        out.push(Out {
-                            phase: Phase::Start,
-                            id: h.id,
-                            pos: h.pos,
-                            device: h.device,
-                        });
-                        out.push(Out {
-                            phase: Phase::End,
-                            id: h.id,
-                            pos: o.pos,
-                            device: h.device,
-                        });
+                        out.push(Out { phase: Phase::Start, id: h.id, pos: h.pos, device: h.device });
+                        out.push(Out { phase: Phase::End, id: h.id, pos: o.pos, device: h.device });
                     }
                 }
             }
@@ -292,12 +261,7 @@ impl PalmGuard {
             if nearby {
                 self.rejected.push(h.id);
             } else if now.saturating_duration_since(h.since) >= DOWN_DELAY {
-                let o = Out {
-                    phase: Phase::Start,
-                    id: h.id,
-                    pos: h.pos,
-                    device: h.device,
-                };
+                let o = Out { phase: Phase::Start, id: h.id, pos: h.pos, device: h.device };
                 self.fingers.push(o);
                 out.push(o);
             } else {
@@ -310,10 +274,7 @@ impl PalmGuard {
 
     /// How long the event loop may sleep before `tick` has something to do.
     pub fn next_deadline(&self, now: Instant) -> Option<Duration> {
-        self.held
-            .iter()
-            .map(|h| (h.since + DOWN_DELAY).saturating_duration_since(now))
-            .min()
+        self.held.iter().map(|h| (h.since + DOWN_DELAY).saturating_duration_since(now)).min()
     }
 
     /// One Android `MotionEvent`, end to end: which of its pointers are the pen and which are fingers or palms,
@@ -321,25 +282,14 @@ impl PalmGuard {
     /// The result is in the order the application must see it (a finger's cancel comes before the pen's first
     /// sample). The Android event loop calls exactly this, so the replay tests in src/palm_replay_tests.rs
     /// exercise the code that runs on the tablet, minus the `MotionEvent` accessors.
-    pub fn motion(
-        &mut self,
-        now: Instant,
-        m: &Motion<'_>,
-        palm_px: f32,
-        armed: bool,
-        grace: Duration,
-    ) -> Vec<Routed> {
+    pub fn motion(&mut self, now: Instant, m: &Motion<'_>, palm_px: f32, armed: bool, grace: Duration) -> Vec<Routed> {
         let mut routed = vec![];
         let phase = match m.action {
             // a hovering S Pen is the best sign that a hand is about to write (a mouse or finger hover is not)
             Action::HoverEnter | Action::HoverMove | Action::HoverExit => {
                 if m.pointers.first().is_some_and(|p| p.tool.is_pen()) {
                     let over = m.action != Action::HoverExit;
-                    routed.extend(
-                        self.pen_hover(now, over, grace)
-                            .into_iter()
-                            .map(Routed::Finger),
-                    );
+                    routed.extend(self.pen_hover(now, over, grace).into_iter().map(Routed::Finger));
                 }
                 return routed;
             }
@@ -362,20 +312,9 @@ impl PalmGuard {
                 routed.extend(self.pen_touch(now, phase).into_iter().map(Routed::Finger));
                 routed.push(Routed::Pen { index, phase });
             } else {
-                let palm = p.tool == Tool::Palm
-                    || (m.canceled && phase != Phase::Move)
-                    || p.touch_major > palm_px;
-                let o = Out {
-                    phase,
-                    id: p.id,
-                    pos: p.pos,
-                    device: m.device,
-                };
-                routed.extend(
-                    self.finger(now, o, palm, armed, grace)
-                        .into_iter()
-                        .map(Routed::Finger),
-                );
+                let palm = p.tool == Tool::Palm || (m.canceled && phase != Phase::Move) || p.touch_major > palm_px;
+                let o = Out { phase, id: p.id, pos: p.pos, device: m.device };
+                routed.extend(self.finger(now, o, palm, armed, grace).into_iter().map(Routed::Finger));
             }
         }
         routed
@@ -383,14 +322,7 @@ impl PalmGuard {
 
     /// Everything is forgotten (the window lost focus, no Up will come).
     pub fn reset(&mut self) -> Vec<Out> {
-        let out = self
-            .fingers
-            .drain(..)
-            .map(|f| Out {
-                phase: Phase::Cancel,
-                ..f
-            })
-            .collect();
+        let out = self.fingers.drain(..).map(|f| Out { phase: Phase::Cancel, ..f }).collect();
         *self = PalmGuard::default();
         out
     }
@@ -405,12 +337,7 @@ mod tests {
         t0 + Duration::from_millis(n)
     }
     fn f(phase: Phase, id: u64) -> Out {
-        Out {
-            phase,
-            id,
-            pos: [id as f64, 0.0],
-            device: 1,
-        }
+        Out { phase, id, pos: [id as f64, 0.0], device: 1 }
     }
 
     #[test]
@@ -429,35 +356,21 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].phase, Phase::Cancel);
         // and the palm's later moves and lift never reach the app
-        assert!(g
-            .finger(ms(t0, 320), f(Phase::Move, 1), false, false, G)
-            .is_empty());
-        assert!(g
-            .finger(ms(t0, 900), f(Phase::End, 1), false, false, G)
-            .is_empty());
+        assert!(g.finger(ms(t0, 320), f(Phase::Move, 1), false, false, G).is_empty());
+        assert!(g.finger(ms(t0, 900), f(Phase::End, 1), false, false, G).is_empty());
     }
 
     #[test]
     fn palm_landing_while_the_pen_hovers_is_dropped_for_its_whole_life() {
         let (t0, mut g) = (Instant::now(), PalmGuard::default());
         g.pen_hover(t0, true, G);
-        assert!(g
-            .finger(ms(t0, 10), f(Phase::Start, 2), false, false, G)
-            .is_empty());
+        assert!(g.finger(ms(t0, 10), f(Phase::Start, 2), false, false, G).is_empty());
         g.pen_hover(ms(t0, 20), false, G);
         // long after the grace time the same contact still counts as a palm
-        assert!(g
-            .finger(ms(t0, 5000), f(Phase::Move, 2), false, false, G)
-            .is_empty());
-        assert!(g
-            .finger(ms(t0, 5001), f(Phase::End, 2), false, false, G)
-            .is_empty());
+        assert!(g.finger(ms(t0, 5000), f(Phase::Move, 2), false, false, G).is_empty());
+        assert!(g.finger(ms(t0, 5001), f(Phase::End, 2), false, false, G).is_empty());
         // a fresh finger after the grace time is fine again
-        assert_eq!(
-            g.finger(ms(t0, 5002), f(Phase::Start, 3), false, false, G)
-                .len(),
-            1
-        );
+        assert_eq!(g.finger(ms(t0, 5002), f(Phase::Start, 3), false, false, G).len(), 1);
     }
 
     #[test]
@@ -465,17 +378,8 @@ mod tests {
         let (t0, mut g) = (Instant::now(), PalmGuard::default());
         g.pen_touch(t0, Phase::Start);
         g.pen_touch(ms(t0, 400), Phase::End);
-        assert!(
-            g.finger(ms(t0, 450), f(Phase::Start, 7), false, false, G)
-                .is_empty(),
-            "palm just after the lift"
-        );
-        assert_eq!(
-            g.finger(ms(t0, 400 + 501), f(Phase::Start, 8), false, false, G)
-                .len(),
-            1,
-            "finger after the grace time"
-        );
+        assert!(g.finger(ms(t0, 450), f(Phase::Start, 7), false, false, G).is_empty(), "palm just after the lift");
+        assert_eq!(g.finger(ms(t0, 400 + 501), f(Phase::Start, 8), false, false, G).len(), 1, "finger after the grace time");
     }
 
     #[test]
@@ -483,12 +387,7 @@ mod tests {
         let (t0, mut g) = (Instant::now(), PalmGuard::default());
         g.pen_touch(t0, Phase::End);
         let mut seen = 0;
-        for (t, o) in [
-            (50, f(Phase::Start, 1)),
-            (60, f(Phase::Start, 2)),
-            (120, f(Phase::End, 1)),
-            (130, f(Phase::End, 2)),
-        ] {
+        for (t, o) in [(50, f(Phase::Start, 1)), (60, f(Phase::Start, 2)), (120, f(Phase::End, 1)), (130, f(Phase::End, 2))] {
             seen += g.finger(ms(t0, t), o, false, false, G).len();
         }
         assert_eq!(seen, 0);
@@ -501,11 +400,7 @@ mod tests {
         g.finger(t0, f(Phase::Start, 2), false, false, G);
         let out = g.pen_touch(ms(t0, 5), Phase::Start);
         assert_eq!(out.iter().filter(|o| o.phase == Phase::Cancel).count(), 2);
-        assert!(
-            g.finger(ms(t0, 10), f(Phase::Start, 3), false, false, G)
-                .is_empty(),
-            "no new finger while the pen is down, however long"
-        );
+        assert!(g.finger(ms(t0, 10), f(Phase::Start, 3), false, false, G).is_empty(), "no new finger while the pen is down, however long");
         assert!(g.pen_nearby(ms(t0, 60_000), G));
     }
 
@@ -515,11 +410,7 @@ mod tests {
         assert!(g.finger(t0, f(Phase::Start, 1), true, false, G).is_empty());
         assert!(g.finger(t0, f(Phase::Move, 1), false, false, G).is_empty());
         assert!(g.finger(t0, f(Phase::End, 1), false, false, G).is_empty());
-        assert_eq!(
-            g.finger(t0, f(Phase::Start, 1), false, false, G).len(),
-            1,
-            "id is free again"
-        );
+        assert_eq!(g.finger(t0, f(Phase::Start, 1), false, false, G).len(), 1, "id is free again");
     }
 
     #[test]
@@ -541,11 +432,7 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].phase, Phase::Start);
         assert_eq!(g.next_deadline(ms(t0, 41)), None);
-        assert_eq!(
-            g.finger(ms(t0, 50), f(Phase::Move, 1), false, true, G)
-                .len(),
-            1
-        );
+        assert_eq!(g.finger(ms(t0, 50), f(Phase::Move, 1), false, true, G).len(), 1);
     }
 
     #[test]
@@ -554,9 +441,7 @@ mod tests {
         g.finger(t0, f(Phase::Start, 1), false, true, G);
         assert!(g.pen_hover(ms(t0, 20), true, G).is_empty());
         assert!(g.tick(ms(t0, 60), G).is_empty());
-        assert!(g
-            .finger(ms(t0, 70), f(Phase::End, 1), false, true, G)
-            .is_empty());
+        assert!(g.finger(ms(t0, 70), f(Phase::End, 1), false, true, G).is_empty());
     }
 
     #[test]
@@ -564,10 +449,7 @@ mod tests {
         let (t0, mut g) = (Instant::now(), PalmGuard::default());
         g.finger(t0, f(Phase::Start, 1), false, true, G);
         let out = g.finger(ms(t0, 20), f(Phase::End, 1), false, true, G);
-        assert_eq!(
-            out.iter().map(|o| o.phase).collect::<Vec<_>>(),
-            vec![Phase::Start, Phase::End]
-        );
+        assert_eq!(out.iter().map(|o| o.phase).collect::<Vec<_>>(), vec![Phase::Start, Phase::End]);
     }
 
     #[test]
@@ -575,25 +457,15 @@ mod tests {
         let (t0, mut g) = (Instant::now(), PalmGuard::default());
         let z = Duration::ZERO;
         assert!(g.pen_hover(t0, true, z).is_empty());
-        assert_eq!(
-            g.finger(t0, f(Phase::Start, 1), false, true, z).len(),
-            1,
-            "no delay, no rejection"
-        );
+        assert_eq!(g.finger(t0, f(Phase::Start, 1), false, true, z).len(), 1, "no delay, no rejection");
     }
 
     #[test]
     fn hover_that_never_ends_goes_stale() {
         let (t0, mut g) = (Instant::now(), PalmGuard::default());
         g.pen_hover(t0, true, G);
-        assert!(
-            g.pen_nearby(ms(t0, 1900), G),
-            "a hovering pen that holds still still counts"
-        );
-        assert!(
-            !g.pen_nearby(ms(t0, 2100), G),
-            "but a lost HOVER_EXIT does not block fingers for ever"
-        );
+        assert!(g.pen_nearby(ms(t0, 1900), G), "a hovering pen that holds still still counts");
+        assert!(!g.pen_nearby(ms(t0, 2100), G), "but a lost HOVER_EXIT does not block fingers for ever");
     }
 
     #[test]

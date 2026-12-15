@@ -6,12 +6,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
 /// (setting value, name shown in the language list)
-pub const LANGUAGES: [(&str, &str); 4] = [
-    ("", "Same as system"),
-    ("en", "English"),
-    ("de", "Deutsch"),
-    ("fr", "Français"),
-];
+pub const LANGUAGES: [(&str, &str); 4] = [("", "Same as system"), ("en", "English"), ("de", "Deutsch"), ("fr", "Français")];
 
 /// 0 English, 1 German, 2 French.
 static LANG: AtomicU8 = AtomicU8::new(0);
@@ -27,11 +22,7 @@ pub fn set_system_language_source(source: fn() -> Option<String>) {
 
 /// Use the language from the settings ("" = the system's).
 pub fn set(code: &str) {
-    let code = if code.is_empty() {
-        system()
-    } else {
-        code.to_string()
-    };
+    let code = if code.is_empty() { system() } else { code.to_string() };
     LANG.store(
         match code.get(..2) {
             Some("de") => 1,
@@ -50,12 +41,7 @@ fn system() -> String {
     #[cfg(windows)]
     {
         let mut buf = [0u16; 85];
-        let n = unsafe {
-            windows_sys::Win32::Globalization::GetUserDefaultLocaleName(
-                buf.as_mut_ptr(),
-                buf.len() as i32,
-            )
-        };
+        let n = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
         if n > 1 {
             return String::from_utf16_lossy(&buf[..(n - 1) as usize]).to_lowercase();
         }
@@ -86,12 +72,7 @@ pub fn reply_hint() -> &'static str {
 
 fn table() -> &'static HashMap<&'static str, [&'static str; 2]> {
     static T: OnceLock<HashMap<&'static str, [&'static str; 2]>> = OnceLock::new();
-    T.get_or_init(|| {
-        crate::i18n_table::TABLE
-            .iter()
-            .map(|(en, de, fr)| (*en, [*de, *fr]))
-            .collect()
-    })
+    T.get_or_init(|| crate::i18n_table::TABLE.iter().map(|(en, de, fr)| (*en, [*de, *fr])).collect())
 }
 
 /// The text in the chosen language.
@@ -110,11 +91,7 @@ pub fn fill(template: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
     while let Some(a) = rest.find('{') {
         out += &rest[..a];
         let after = &rest[a + 1..];
-        match after.find('}').and_then(|z| {
-            args.iter()
-                .find(|(k, _)| *k == &after[..z])
-                .map(|(_, v)| (z, v))
-        }) {
+        match after.find('}').and_then(|z| args.iter().find(|(k, _)| *k == &after[..z]).map(|(_, v)| (z, v))) {
             Some((z, v)) => {
                 out += &v.to_string();
                 rest = &after[z + 1..];
@@ -147,35 +124,18 @@ mod tests {
         set("de");
         assert_eq!(tr("Settings"), "Einstellungen");
         assert_eq!(tr("no such text"), "no such text");
-        assert_eq!(
-            crate::tf!("Review due ({due_all})", due_all = 3),
-            "Fällige wiederholen (3)"
-        );
+        assert_eq!(crate::tf!("Review due ({due_all})", due_all = 3), "Fällige wiederholen (3)");
         set("en");
-        assert_eq!(
-            crate::tf!("Review due ({due_all})", due_all = 3),
-            "Review due (3)"
-        );
-        assert_eq!(
-            fill("{a} and {b}", &[("a", &"{b}"), ("b", &2)]),
-            "{b} and 2",
-            "a filled-in value isn't filled again"
-        );
+        assert_eq!(crate::tf!("Review due ({due_all})", due_all = 3), "Review due (3)");
+        assert_eq!(fill("{a} and {b}", &[("a", &"{b}"), ("b", &2)]), "{b} and 2", "a filled-in value isn't filled again");
         // every translation keeps the {placeholders} of its English text
         let ph = |s: &str| {
-            let mut v: Vec<String> = s
-                .split('{')
-                .skip(1)
-                .filter_map(|p| p.split_once('}').map(|x| x.0.to_string()))
-                .collect();
+            let mut v: Vec<String> = s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|x| x.0.to_string())).collect();
             v.sort();
             v
         };
         for (en, de, fr) in crate::i18n_table::TABLE {
-            assert!(
-                ph(en) == ph(de) && ph(en) == ph(fr),
-                "placeholders differ: {en}"
-            );
+            assert!(ph(en) == ph(de) && ph(en) == ph(fr), "placeholders differ: {en}");
         }
     }
 
@@ -183,13 +143,9 @@ mod tests {
     /// a French version (new texts were easy to forget).
     #[test]
     fn every_interface_text_is_translated() {
-        let keys: std::collections::HashSet<&str> =
-            crate::i18n_table::TABLE.iter().map(|t| t.0).collect();
+        let keys: std::collections::HashSet<&str> = crate::i18n_table::TABLE.iter().map(|t| t.0).collect();
         // the core crate and the app crate that sits next to it
-        let dirs = [
-            concat!(env!("CARGO_MANIFEST_DIR"), "/src"),
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../src"),
-        ];
+        let dirs = [concat!(env!("CARGO_MANIFEST_DIR"), "/src"), concat!(env!("CARGO_MANIFEST_DIR"), "/../../src")];
         let mut missing = vec![];
         fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -206,11 +162,7 @@ mod tests {
             collect_rs(std::path::Path::new(dir), &mut files);
         }
         for path in files {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
+            let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
             if name.starts_with("i18n") {
                 continue;
             }
@@ -219,11 +171,7 @@ mod tests {
             for start in ["tr(", "tf!(", ".say(", ".tip("] {
                 for (at, _) in src.match_indices(start) {
                     // "tr(" on its own, not the end of push_str( or similar
-                    if src[..at]
-                        .chars()
-                        .last()
-                        .is_some_and(|c| c.is_alphanumeric() || c == '_')
-                    {
+                    if src[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') {
                         continue;
                     }
                     let Some(rest) = src[at + start.len()..].trim_start().strip_prefix('"') else {
@@ -244,10 +192,7 @@ mod tests {
                             c => lit.push(c),
                         }
                     }
-                    let words = lit
-                        .split('{')
-                        .map(|p| p.split_once('}').map_or(p, |x| x.1))
-                        .collect::<String>();
+                    let words = lit.split('{').map(|p| p.split_once('}').map_or(p, |x| x.1)).collect::<String>();
                     if words.chars().any(char::is_alphabetic) && !keys.contains(lit.as_str()) {
                         missing.push(format!("{name}: {lit}"));
                     }
@@ -256,10 +201,6 @@ mod tests {
         }
         missing.sort();
         missing.dedup();
-        assert!(
-            missing.is_empty(),
-            "add these to i18n_table.rs:\n{}",
-            missing.join("\n")
-        );
+        assert!(missing.is_empty(), "add these to i18n_table.rs:\n{}", missing.join("\n"));
     }
 }

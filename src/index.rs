@@ -48,11 +48,7 @@ fn pdfs(p: &Page) -> Vec<String> {
     p.blocks
         .iter()
         .filter_map(|b| match &b.kind {
-            Kind::File { file, name, .. }
-                if name.to_lowercase().ends_with(".pdf") || file.ends_with(".pdf") =>
-            {
-                Some(file.clone())
-            }
+            Kind::File { file, name, .. } if name.to_lowercase().ends_with(".pdf") || file.ends_with(".pdf") => Some(file.clone()),
             _ => None,
         })
         .collect()
@@ -64,32 +60,18 @@ fn pdf_text(path: &std::path::Path) -> String {
         return String::new();
     };
     let pages: Vec<u32> = doc.get_pages().keys().copied().take(100).collect();
-    doc.extract_text(&pages)
-        .unwrap_or_default()
-        .chars()
-        .take(100_000)
-        .collect()
+    doc.extract_text(&pages).unwrap_or_default().chars().take(100_000).collect()
 }
 
 impl Index {
     pub fn load(persist: bool) -> Index {
-        let map = if persist {
-            load::<HashMap<u64, (u64, String)>>(FILE).unwrap_or_default()
-        } else {
-            HashMap::new()
-        };
-        Index {
-            map,
-            ..Default::default()
-        }
+        let map = if persist { load::<HashMap<u64, (u64, String)>>(FILE).unwrap_or_default() } else { HashMap::new() };
+        Index { map, ..Default::default() }
     }
 
     /// Some extra searchable text for this page (recognised handwriting, PDF text).
     pub fn text(&self, id: u64) -> Option<&str> {
-        self.map
-            .get(&id)
-            .map(|(_, t)| t.as_str())
-            .filter(|t| !t.is_empty())
+        self.map.get(&id).map(|(_, t)| t.as_str()).filter(|t| !t.is_empty())
     }
 
     /// A little work per frame: collect a finished job, or start one for the next page that changed.
@@ -108,12 +90,8 @@ impl Index {
                 } // the reader failed: don't retry this version
             }
         }
-        let pages: Vec<(&Page, bool)> = store
-            .notebooks
-            .iter()
-            .flat_map(|n| &n.sections)
-            .flat_map(|s| s.pages.iter().map(move |p| (p, s.lock.is_some())))
-            .collect();
+        let pages: Vec<(&Page, bool)> =
+            store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| s.pages.iter().map(move |p| (p, s.lock.is_some()))).collect();
         if pages.is_empty() {
             return;
         }
@@ -156,22 +134,18 @@ impl Index {
             self.pending.remove(&p.id);
             let (strokes, pdfs, files) = (p.strokes.clone(), pdfs(p), files.clone());
             let (tx, rx) = channel();
-            crate::bg(
-                crate::jobs::Lane::Compute,
-                crate::jobs::Priority::Low,
-                move |_| {
-                    let text = std::panic::catch_unwind(|| {
-                        let mut out = crate::hw::recognize_text(&strokes);
-                        for f in pdfs.iter().filter(|f| safe_name(f)) {
-                            out.push('\n');
-                            out.push_str(&pdf_text(&files.join(f)));
-                        }
-                        out
-                    })
-                    .unwrap_or_default();
-                    let _ = tx.send(text);
-                },
-            );
+            crate::bg(crate::jobs::Lane::Compute, crate::jobs::Priority::Low, move |_| {
+                let text = std::panic::catch_unwind(|| {
+                    let mut out = crate::hw::recognize_text(&strokes);
+                    for f in pdfs.iter().filter(|f| safe_name(f)) {
+                        out.push('\n');
+                        out.push_str(&pdf_text(&files.join(f)));
+                    }
+                    out
+                })
+                .unwrap_or_default();
+                let _ = tx.send(text);
+            });
             self.job = Some((p.id, h, rx));
             self.cursor = (self.cursor + k + 1) % pages.len();
             break;
@@ -207,14 +181,8 @@ impl Index {
     /// Write what changed now (on the way out), pruning deleted pages if `store` is supplied.
     pub fn flush_with(&mut self, store: Option<&Store>, persist: bool) {
         if let Some(store) = store {
-            let ids: std::collections::HashSet<u64> = store
-                .notebooks
-                .iter()
-                .flat_map(|n| &n.sections)
-                .filter(|s| s.lock.is_none())
-                .flat_map(|s| &s.pages)
-                .map(|p| p.id)
-                .collect();
+            let ids: std::collections::HashSet<u64> =
+                store.notebooks.iter().flat_map(|n| &n.sections).filter(|s| s.lock.is_none()).flat_map(|s| &s.pages).map(|p| p.id).collect();
             let before = self.map.len();
             self.map.retain(|id, _| ids.contains(id));
             self.pending.retain(|id, _| ids.contains(id));
@@ -245,11 +213,8 @@ pub fn fuzzy_find(hay: &str, q: &str) -> Option<(usize, usize, bool)> {
         return Some((at, at + q.len(), true));
     }
     // (byte offset, word); the offset comes from the slice itself, so separators of any width are fine
-    let words: Vec<(usize, &str)> = hay
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(|w| (w.as_ptr() as usize - hay.as_ptr() as usize, w))
-        .collect();
+    let words: Vec<(usize, &str)> =
+        hay.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| (w.as_ptr() as usize - hay.as_ptr() as usize, w)).collect();
     let mut first = None;
     for qw in q.split_whitespace() {
         let n = qw.chars().count();
@@ -260,12 +225,9 @@ pub fn fuzzy_find(hay: &str, q: &str) -> Option<(usize, usize, bool)> {
         } else {
             0
         };
-        let hit = words.iter().find(|(_, w)| {
-            w.starts_with(qw)
-                || (allow > 0
-                    && (w.chars().count() as i32 - n as i32).abs() <= allow as i32
-                    && within(w, qw, allow))
-        })?;
+        let hit = words
+            .iter()
+            .find(|(_, w)| w.starts_with(qw) || (allow > 0 && (w.chars().count() as i32 - n as i32).abs() <= allow as i32 && within(w, qw, allow)))?;
         first = first.or(Some((hit.0, hit.0 + hit.1.len(), false)));
     }
     first
@@ -282,17 +244,11 @@ fn within(a: &str, b: &str, k: usize) -> bool {
         *slot = j;
     }
     for i in 1..=a.len() {
-        let (r0, r1, r2) = (
-            (i % 3) * cols,
-            ((i - 1) % 3) * cols,
-            (i.wrapping_sub(2) % 3) * cols,
-        );
+        let (r0, r1, r2) = ((i % 3) * cols, ((i - 1) % 3) * cols, (i.wrapping_sub(2) % 3) * cols);
         buf[r0] = i;
         let mut row_min = i;
         for j in 1..cols {
-            let mut v = (buf[r1 + j - 1] + usize::from(a[i - 1] != b[j - 1]))
-                .min(buf[r1 + j] + 1)
-                .min(buf[r0 + j - 1] + 1);
+            let mut v = (buf[r1 + j - 1] + usize::from(a[i - 1] != b[j - 1])).min(buf[r1 + j] + 1).min(buf[r0 + j - 1] + 1);
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
                 v = v.min(buf[r2 + j - 2] + 1);
             }
@@ -317,9 +273,7 @@ mod tests {
         };
         let mut doc = Document::with_version("1.5");
         let pages_id = doc.new_object_id();
-        let font = doc.add_object(
-            dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" },
-        );
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
         let resources = doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font } });
         let content = Content {
             operations: vec![
@@ -332,12 +286,7 @@ mod tests {
         };
         let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
         let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id, "Contents" => content_id, "Resources" => resources, "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()] });
-        doc.objects.insert(
-            pages_id,
-            Object::Dictionary(
-                dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 },
-            ),
-        );
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
         let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
         doc.trailer.set("Root", catalog);
         let path = std::env::temp_dir().join(format!("ln-index-{}.pdf", new_id()));
@@ -353,14 +302,7 @@ mod tests {
         let files = std::env::temp_dir();
         for i in 0..200 {
             ix.tick(&store, files.clone(), false, i as f64);
-            if !ix.busy()
-                && store
-                    .notebooks
-                    .iter()
-                    .flat_map(|n| &n.sections)
-                    .flat_map(|s| &s.pages)
-                    .all(|p| ix.map.contains_key(&p.id))
-            {
+            if !ix.busy() && store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).all(|p| ix.map.contains_key(&p.id)) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -369,13 +311,7 @@ mod tests {
         assert!(ix.map.contains_key(&inked), "the page with ink was read");
         // locking a section drops its pages from the index
         let sec = &mut store.notebooks[0].sections[0];
-        sec.lock = Some(Lock {
-            v: 0,
-            salt: String::new(),
-            nonce: String::new(),
-            data: String::new(),
-            kdf: None,
-        });
+        sec.lock = Some(Lock { v: 0, salt: String::new(), nonce: String::new(), data: String::new(), kdf: None });
         for i in 0..20 {
             ix.tick(&store, files.clone(), false, 300.0 + i as f64);
         }
@@ -393,9 +329,7 @@ mod tests {
         assert_eq!(fuzzy_find(t, "cat"), None); // short words must match exactly
         assert_eq!(fuzzy_find(t, "fourier cosine"), None); // every word has to be there
         let t = "signals — week 3 # fourier";
-        assert_eq!(
-            fuzzy_find(t, "fourir").map(|(a, b, _)| &t[a..b]),
-            Some("fourier")
-        ); // after a wide "—"
+        assert_eq!(fuzzy_find(t, "fourir").map(|(a, b, _)| &t[a..b]), Some("fourier"));
+        // after a wide "—"
     }
 }

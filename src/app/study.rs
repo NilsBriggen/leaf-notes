@@ -16,35 +16,19 @@ impl NotesApp {
         let at = sec.pages.len() - 1;
         let (nb, s) = (self.nb, self.sec);
         self.go_to(nb, s, at);
-        self.st.nav.focus_id = Some(if cards.is_empty() {
-            egui::Id::unique("page-title")
-        } else {
-            egui::Id::unique(("cardf", first))
-        });
+        self.st.nav.focus_id = Some(if cards.is_empty() { egui::Id::unique("page-title") } else { egui::Id::unique(("cardf", first)) });
     }
 
     pub(crate) fn deck_from_notes(&mut self) {
         let page = self.page();
-        let title = if page.title.trim().is_empty() {
-            tr("Untitled page").to_string()
-        } else {
-            page.title.clone()
-        };
-        let cards: Vec<(String, String)> = flashcards(page)
-            .into_iter()
-            .map(|c| (c.front, c.back))
-            .collect();
+        let title = if page.title.trim().is_empty() { tr("Untitled page").to_string() } else { page.title.clone() };
+        let cards: Vec<(String, String)> = flashcards(page).into_iter().map(|c| (c.front, c.back)).collect();
         if cards.is_empty() {
             self.st.say("No card-like notes found here (questions, “term :: meaning”, highlights, headings or tables). Try “With AI”, or start a new deck.");
             return;
         }
         let name = deck_name(&title);
-        if let Some(d) = self
-            .section()
-            .pages
-            .iter_mut()
-            .find(|p| p.kind == PageKind::Deck && p.title == name)
-        {
+        if let Some(d) = self.section().pages.iter_mut().find(|p| p.kind == PageKind::Deck && p.title == name) {
             let (before, snap) = (d.cards.len(), d.clone());
             for (f, b) in cards {
                 if !d.cards.iter().any(|c| c.front.trim() == f.trim()) {
@@ -53,19 +37,12 @@ impl NotesApp {
             }
             let n = d.cards.len() - before;
             self.st.snap(&snap);
-            self.st.say(tf!(
-                "Added {n} new card(s) to “{deck}”.",
-                n = n,
-                deck = name
-            ));
+            self.st.say(tf!("Added {n} new card(s) to “{deck}”.", n = n, deck = name));
             return;
         }
         let n = cards.len();
         self.new_deck(&name, cards);
-        self.st.say(tf!(
-            "Suggested {n} cards — edit or delete any you don't want, then press Study.",
-            n = n
-        ));
+        self.st.say(tf!("Suggested {n} cards — edit or delete any you don't want, then press Study.", n = n));
     }
 
     pub(crate) fn add_card(&mut self, front: String, back: String) {
@@ -79,11 +56,7 @@ impl NotesApp {
         };
         let name = deck_name(&title);
         let sealed = self.section().sealed();
-        let found = self
-            .section()
-            .pages
-            .iter_mut()
-            .find(|p| p.kind == PageKind::Deck && p.title == name);
+        let found = self.section().pages.iter_mut().find(|p| p.kind == PageKind::Deck && p.title == name);
         match found {
             Some(d) => {
                 let snap = d.clone();
@@ -92,11 +65,7 @@ impl NotesApp {
             }
             None if !sealed => {
                 let (pg, sec) = (self.pg, self.section());
-                let deck = Page {
-                    kind: PageKind::Deck,
-                    cards: vec![DeckCard::new(&front, &back)],
-                    ..Page::new(&name)
-                };
+                let deck = Page { kind: PageKind::Deck, cards: vec![DeckCard::new(&front, &back)], ..Page::new(&name) };
                 sec.pages.insert((pg + 1).min(sec.pages.len()), deck);
             }
             None => return,
@@ -108,11 +77,7 @@ impl NotesApp {
 
     pub(crate) fn ai_cards(&mut self) {
         let page = self.page();
-        let title = if page.title.trim().is_empty() {
-            "Untitled page".to_string()
-        } else {
-            page.title.clone()
-        };
+        let title = if page.title.trim().is_empty() { "Untitled page".to_string() } else { page.title.clone() };
         let text = page.plain_text();
         if text.split_whitespace().count() < 8 {
             self.st.say("Write a few notes on this page first.");

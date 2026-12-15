@@ -95,9 +95,7 @@ pub(super) fn connect(s: &SyncSettings, quick: bool) -> Result<Box<dyn Remote>, 
 
 pub(super) fn hash(b: &[u8]) -> String {
     // FNV-1a: stable across runs and Rust versions (the tag is saved)
-    let h = b.iter().fold(0xcbf29ce484222325u64, |h, &x| {
-        (h ^ x as u64).wrapping_mul(0x100000001b3)
-    });
+    let h = b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3));
     format!("{h:016x}-{}", b.len())
 }
 

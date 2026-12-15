@@ -27,25 +27,11 @@ pub(crate) struct AiJob {
 
 pub(crate) enum AiJobKind {
     Chat,
-    Ink {
-        math: bool,
-        page: u64,
-        strokes: Vec<u64>,
-        at: [f32; 2],
-        width: f32,
-    },
-    Rewrite {
-        page: u64,
-        block: u64,
-        mode: Rewrite,
-    },
-    Equation {
-        page: u64,
-    },
+    Ink { math: bool, page: u64, strokes: Vec<u64>, at: [f32; 2], width: f32 },
+    Rewrite { page: u64, block: u64, mode: Rewrite },
+    Equation { page: u64 },
     Test,
-    Cards {
-        title: String,
-    },
+    Cards { title: String },
 }
 
 /// A non-AI background task (offline handwriting, PDF printout, PDF/Markdown export, etc.).
@@ -56,16 +42,8 @@ pub(crate) struct BgJob {
 }
 
 pub(crate) enum BgJobKind {
-    Printout {
-        page: u64,
-    },
-    OfflineInk {
-        math: bool,
-        page: u64,
-        strokes: Vec<u64>,
-        at: [f32; 2],
-        width: f32,
-    },
+    Printout { page: u64 },
+    OfflineInk { math: bool, page: u64, strokes: Vec<u64>, at: [f32; 2], width: f32 },
     Note,
 }
 
@@ -206,22 +184,16 @@ impl ModalStack {
     }
 
     pub(crate) fn has_settings(&self) -> bool {
-        self.stack
-            .iter()
-            .any(|m| matches!(m, ActiveModal::Settings { .. }))
+        self.stack.iter().any(|m| matches!(m, ActiveModal::Settings { .. }))
     }
 
     pub(crate) fn has_sync_ask(&self) -> bool {
-        self.stack
-            .iter()
-            .any(|m| matches!(m, ActiveModal::SyncAsk { .. }))
+        self.stack.iter().any(|m| matches!(m, ActiveModal::SyncAsk { .. }))
     }
 
     #[allow(dead_code)]
     pub(crate) fn has_tour(&self) -> bool {
-        self.stack
-            .iter()
-            .any(|m| matches!(m, ActiveModal::Tour { .. }))
+        self.stack.iter().any(|m| matches!(m, ActiveModal::Tour { .. }))
     }
 
     #[allow(dead_code)]
@@ -236,32 +208,20 @@ impl ModalStack {
     /// The share dialog's draft, if it is open (anything shared meanwhile joins it).
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub(crate) fn share_mut(&mut self) -> Option<&mut crate::share::ShareDraft> {
-        self.stack.iter_mut().find_map(|m| {
-            if let ActiveModal::Share(d) = m {
-                Some(d)
-            } else {
-                None
-            }
-        })
+        self.stack.iter_mut().find_map(|m| if let ActiveModal::Share(d) = m { Some(d) } else { None })
     }
 
     pub(crate) fn has_shortcuts(&self) -> bool {
-        self.stack
-            .iter()
-            .any(|m| matches!(m, ActiveModal::Shortcuts))
+        self.stack.iter().any(|m| matches!(m, ActiveModal::Shortcuts))
     }
 
     pub(crate) fn has_switcher(&self) -> bool {
-        self.stack
-            .iter()
-            .any(|m| matches!(m, ActiveModal::Switcher { .. }))
+        self.stack.iter().any(|m| matches!(m, ActiveModal::Switcher { .. }))
     }
 
     #[allow(dead_code)]
     pub(crate) fn has_study(&self) -> bool {
-        self.stack
-            .iter()
-            .any(|m| matches!(m, ActiveModal::Study(_)))
+        self.stack.iter().any(|m| matches!(m, ActiveModal::Study(_)))
     }
 
     /// Dismiss the topmost modal on Esc/Back. Returns true if a modal was present
@@ -270,8 +230,7 @@ impl ModalStack {
         let Some(top) = self.stack.last() else {
             return false;
         };
-        let blocked =
-            top.blocks_escape() || (lock_busy && matches!(top, ActiveModal::LockPrompt(_)));
+        let blocked = top.blocks_escape() || (lock_busy && matches!(top, ActiveModal::LockPrompt(_)));
         if !blocked {
             self.stack.pop();
         }
@@ -681,14 +640,7 @@ pub(crate) struct LockState {
 
 impl LockState {
     pub(crate) fn new() -> Self {
-        Self {
-            keys: HashMap::new(),
-            seal_cache: HashMap::new(),
-            unlock_pw: String::new(),
-            unlock_err: String::new(),
-            pending: None,
-            last_input: now_f(),
-        }
+        Self { keys: HashMap::new(), seal_cache: HashMap::new(), unlock_pw: String::new(), unlock_err: String::new(), pending: None, last_input: now_f() }
     }
 }
 
@@ -720,12 +672,7 @@ fn decode_image(path: &std::path::Path, cancel: &jobs::CancelToken) -> Option<eg
     if cancel.is_cancelled() {
         return None;
     }
-    let mut img = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()?;
+    let mut img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
     if cancel.is_cancelled() {
         return None;
     }
@@ -733,17 +680,12 @@ fn decode_image(path: &std::path::Path, cancel: &jobs::CancelToken) -> Option<eg
         img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
     }
     let img = img.to_rgba8();
-    Some(egui::ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize],
-        img.as_raw(),
-    ))
+    Some(egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
 }
 
 impl ImageLoader {
     fn new() -> Self {
-        Self {
-            pending: HashMap::new(),
-        }
+        Self { pending: HashMap::new() }
     }
 }
 
@@ -764,11 +706,7 @@ impl lru::Weighted for TexEntry {
 }
 
 /// Memory the decoded pictures may hold (64 MiB on a phone, 128 MiB on a desktop).
-pub(crate) const VRAM_BUDGET: usize = if cfg!(target_os = "android") {
-    64 * 1024 * 1024
-} else {
-    128 * 1024 * 1024
-};
+pub(crate) const VRAM_BUDGET: usize = if cfg!(target_os = "android") { 64 * 1024 * 1024 } else { 128 * 1024 * 1024 };
 
 /// Derived caches (backlinks, search hits, switcher hits, textures).
 pub(crate) struct CacheState {
@@ -816,13 +754,9 @@ impl CacheState {
             p.asked = now;
             return;
         }
-        let job = bg_handle(jobs::Lane::Compute, jobs::Priority::High, move |cancel| {
-            decode_image(&path, cancel)
-        });
+        let job = bg_handle(jobs::Lane::Compute, jobs::Priority::High, move |cancel| decode_image(&path, cancel));
         if let Some(job) = job {
-            loader
-                .pending
-                .insert(file, PendingImage { job, asked: now });
+            loader.pending.insert(file, PendingImage { job, asked: now });
         }
     }
 
@@ -853,25 +787,11 @@ impl CacheState {
                     Some(ci) => {
                         let bytes = ci.size[0].saturating_mul(ci.size[1]).saturating_mul(4);
                         let tex = ctx.load_texture(file.clone(), ci, egui::TextureOptions::LINEAR);
-                        self.textures.insert_unbounded(
-                            file,
-                            TexEntry {
-                                tex: Some(tex),
-                                bytes,
-                                used: now,
-                            },
-                        );
+                        self.textures.insert_unbounded(file, TexEntry { tex: Some(tex), bytes, used: now });
                     }
                     None => {
                         if files_path(&file).exists() {
-                            self.textures.insert_unbounded(
-                                file,
-                                TexEntry {
-                                    tex: None,
-                                    bytes: 0,
-                                    used: now,
-                                },
-                            );
+                            self.textures.insert_unbounded(file, TexEntry { tex: None, bytes: 0, used: now });
                         }
                     }
                 }
@@ -887,8 +807,7 @@ impl CacheState {
         // Bounded cache: forget pictures idle for 5 minutes, then evict the least recently used
         // beyond the byte budget, sparing anything that was near the screen in the last second.
         self.textures.retain(|_, e| now - e.used < 300.0);
-        self.textures
-            .trim_where(|_, e| e.bytes > 0 && now - e.used >= 1.0);
+        self.textures.trim_where(|_, e| e.bytes > 0 && now - e.used >= 1.0);
     }
 }
 
@@ -941,19 +860,12 @@ pub(crate) struct St {
 impl St {
     /// Whether a tap on empty paper starts a note right now (see `Prefs::click_to_type`).
     pub(crate) fn click_to_type(&self) -> bool {
-        self.p
-            .click_to_type(self.nav.touch_ui, self.canvas.input == Input::Pen)
+        self.p.click_to_type(self.nav.touch_ui, self.canvas.input == Input::Pen)
     }
 
     /// Remember the page before a change so Undo can bring it back.
     pub(crate) fn snap(&mut self, page: &Page) {
-        if self
-            .undo
-            .iter()
-            .rev()
-            .find(|(id, _)| *id == page.id)
-            .is_some_and(|(_, p)| same_page(p, page))
-        {
+        if self.undo.iter().rev().find(|(id, _)| *id == page.id).is_some_and(|(_, p)| same_page(p, page)) {
             self.dirty = true;
             self.cache.derived_dirty = true;
             return;
@@ -997,11 +909,7 @@ mod image_cache_tests {
     use super::*;
 
     fn entry(bytes: usize, used: f64) -> TexEntry {
-        TexEntry {
-            tex: None,
-            bytes,
-            used,
-        }
+        TexEntry { tex: None, bytes, used }
     }
 
     #[test]
@@ -1011,8 +919,7 @@ mod image_cache_tests {
         let third = VRAM_BUDGET / 3 + 1;
         // four pictures, each a third of the budget: the budget holds two
         for (i, name) in ["a", "b", "c", "d"].into_iter().enumerate() {
-            c.textures
-                .insert_unbounded(name.into(), entry(third, 100.0 + i as f64));
+            c.textures.insert_unbounded(name.into(), entry(third, 100.0 + i as f64));
         }
         // "d" was near the screen half a second ago: it stays, and so does the newest of the rest
         c.poll_images(&ctx, 100.0 + 3.0 + 0.5);
@@ -1039,9 +946,7 @@ mod image_cache_tests {
         let dir = std::env::temp_dir().join(format!("leafnotes-img-{}", new_id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let path = dir.join("p.png");
-        image::RgbaImage::from_pixel(8, 4, image::Rgba([1, 2, 3, 255]))
-            .save(&path)
-            .expect("png");
+        image::RgbaImage::from_pixel(8, 4, image::Rgba([1, 2, 3, 255])).save(&path).expect("png");
         let mut c = CacheState::default();
         let mut now = 0.0;
         for _ in 0..500 {
@@ -1064,21 +969,11 @@ mod image_cache_tests {
         let ctx = egui::Context::default();
         let mut c = CacheState::default();
         // asked once and never again (the picture scrolled away): whatever the decode did, nothing stays pending
-        c.request_image(
-            "gone.png".into(),
-            PathBuf::from("/nonexistent/gone.png"),
-            0.0,
-        );
+        c.request_image("gone.png".into(), PathBuf::from("/nonexistent/gone.png"), 0.0);
         std::thread::sleep(std::time::Duration::from_millis(100));
         c.poll_images(&ctx, 5.0);
         let loader = c.image_loader.as_ref().expect("loader");
-        assert!(
-            loader.pending.is_empty(),
-            "finished or cancelled, never stuck"
-        );
-        assert!(
-            c.textures.is_empty(),
-            "a file that doesn't exist is not remembered"
-        );
+        assert!(loader.pending.is_empty(), "finished or cancelled, never stuck");
+        assert!(c.textures.is_empty(), "a file that doesn't exist is not remembered");
     }
 }

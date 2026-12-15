@@ -5,21 +5,10 @@ impl NotesApp {
     pub(crate) fn undo(&mut self, redo: bool) -> bool {
         let here = self.page().id;
         loop {
-            let stack = if redo {
-                &mut self.st.redo
-            } else {
-                &mut self.st.undo
-            };
-            let popped = stack
-                .iter()
-                .rposition(|(id, _)| *id == here)
-                .map(|i| stack.remove(i));
+            let stack = if redo { &mut self.st.redo } else { &mut self.st.undo };
+            let popped = stack.iter().rposition(|(id, _)| *id == here).map(|i| stack.remove(i));
             let Some((id, mut old)) = popped else {
-                self.st.say(if redo {
-                    "Nothing to redo."
-                } else {
-                    "Nothing to undo."
-                });
+                self.st.say(if redo { "Nothing to redo." } else { "Nothing to undo." });
                 return false;
             };
             let Some(p) = self.find_page(id) else {
@@ -50,21 +39,10 @@ mod undo_tests {
     #[test]
     fn going_to_a_new_empty_notebook_gives_it_a_page() {
         let mut app = crate::safety::tests::app();
-        app.store.notebooks.push(Notebook {
-            id: new_id(),
-            name: "New".into(),
-            color: [0, 0, 0],
-            sections: vec![],
-        });
+        app.store.notebooks.push(Notebook { id: new_id(), name: "New".into(), color: [0, 0, 0], sections: vec![] });
         let last = app.store.notebooks.len() - 1;
         app.go_to(last, 0, 0);
-        assert!(
-            app.store.notebooks[app.nb].sections[app.sec]
-                .pages
-                .get(app.pg)
-                .is_some(),
-            "the side panel reads this right away"
-        );
+        assert!(app.store.notebooks[app.nb].sections[app.sec].pages.get(app.pg).is_some(), "the side panel reads this right away");
     }
 
     #[test]
@@ -86,25 +64,11 @@ mod undo_tests {
         });
         app.st.snap(&snap);
         let pid = app.page().id;
-        assert!(app.attach_recording(
-            pid,
-            Recording {
-                id: 9,
-                file: "9.wav".into(),
-                start: 0.0,
-                secs: 1.0
-            }
-        ));
+        assert!(app.attach_recording(pid, Recording { id: 9, file: "9.wav".into(), start: 0.0, secs: 1.0 }));
         assert!(app.undo(false), "takes back the stroke");
         assert_eq!(app.page().strokes.len(), before.strokes.len());
-        assert!(
-            app.page().recordings.iter().any(|r| r.id == 9),
-            "the recording stays"
-        );
-        assert!(
-            !app.undo(false),
-            "the focus step changed nothing, so there's nothing left"
-        );
+        assert!(app.page().recordings.iter().any(|r| r.id == 9), "the recording stays");
+        assert!(!app.undo(false), "the focus step changed nothing, so there's nothing left");
         assert!(app.undo(true) && app.page().strokes.len() == before.strokes.len() + 1);
     }
 }

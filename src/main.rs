@@ -3,18 +3,12 @@
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
-    let shot = args
-        .iter()
-        .position(|a| a == "--screenshot")
-        .and_then(|i| args.get(i + 1))
-        .map(std::path::PathBuf::from);
+    let shot = args.iter().position(|a| a == "--screenshot").and_then(|i| args.get(i + 1)).map(std::path::PathBuf::from);
     // files to open ("Open with Leaf Notes" in a file manager, or on the command line): onto the page at start
     let files: Vec<std::path::PathBuf> = args
         .iter()
         .skip(1)
-        .filter(|a| {
-            !a.starts_with("--") && shot.as_ref().is_none_or(|s| s.as_os_str() != a.as_str())
-        })
+        .filter(|a| !a.starts_with("--") && shot.as_ref().is_none_or(|s| s.as_os_str() != a.as_str()))
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_file())
         .collect();
@@ -28,8 +22,8 @@ fn main() -> eframe::Result {
     };
     if let (Some(path), true) = (&shot, opts.headless) {
         // an exact size / scale / touch layout was asked for: draw it without a window, on any machine
-        let r = std::panic::catch_unwind(|| leafnotes::headless::screenshot(path, 120, &opts))
-            .unwrap_or_else(|_| Err("drawing without a window crashed".into()));
+        let r =
+            std::panic::catch_unwind(|| leafnotes::headless::screenshot(path, 120, &opts)).unwrap_or_else(|_| Err("drawing without a window crashed".into()));
         if let Err(e) = &r {
             eprintln!("screenshot failed: {e}");
         }
@@ -43,10 +37,7 @@ fn main() -> eframe::Result {
             let start = std::time::Instant::now();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(250));
-                let (t, drawn) = (
-                    start.elapsed().as_secs_f32(),
-                    leafnotes::SHOT_FRAMES.load(std::sync::atomic::Ordering::Relaxed),
-                );
+                let (t, drawn) = (start.elapsed().as_secs_f32(), leafnotes::SHOT_FRAMES.load(std::sync::atomic::Ordering::Relaxed));
                 if (t > 6.0 && drawn == 0) || t > 45.0 {
                     break;
                 }
@@ -69,9 +60,5 @@ fn main() -> eframe::Result {
             .with_active(true),
         ..Default::default()
     };
-    eframe::run_native(
-        "Leaf Notes",
-        options,
-        Box::new(move |cc| Ok(Box::new(leafnotes::NotesApp::new(cc, shot)))),
-    )
+    eframe::run_native("Leaf Notes", options, Box::new(move |cc| Ok(Box::new(leafnotes::NotesApp::new(cc, shot)))))
 }

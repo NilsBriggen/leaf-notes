@@ -43,14 +43,7 @@ pub(crate) struct Field<'a> {
 
 impl<'a> Field<'a> {
     pub fn new(salt: &'a str, kind: Kind, width: f32, touch: bool) -> Self {
-        Field {
-            salt,
-            kind,
-            hint: None,
-            width,
-            touch,
-            prefix: None,
-        }
+        Field { salt, kind, hint: None, width, touch, prefix: None }
     }
     pub fn hint(mut self, hint: &'a str) -> Self {
         self.hint = Some(hint);
@@ -71,11 +64,7 @@ fn invisible(c: char) -> bool {
 
 /// `s` as it belongs in a field of this kind.
 pub(crate) fn clean(kind: Kind, s: &str) -> String {
-    let s: String = s
-        .chars()
-        .filter(|c| !invisible(*c))
-        .map(|c| if c == '\u{a0}' { ' ' } else { c })
-        .collect();
+    let s: String = s.chars().filter(|c| !invisible(*c)).map(|c| if c == '\u{a0}' { ' ' } else { c }).collect();
     let mut s = s.trim();
     match kind {
         Kind::Password => s.to_string(),
@@ -84,11 +73,7 @@ pub(crate) fn clean(kind: Kind, s: &str) -> String {
             // "Authorization: Bearer sk-…", "Bearer sk-…": the words are not part of the key
             for word in HEADER_WORDS {
                 let n = word.len();
-                if s.len() > n
-                    && s.is_char_boundary(n)
-                    && s[..n].eq_ignore_ascii_case(word)
-                    && s[n..].starts_with(char::is_whitespace)
-                {
+                if s.len() > n && s.is_char_boundary(n) && s[..n].eq_ignore_ascii_case(word) && s[n..].starts_with(char::is_whitespace) {
                     s = s[n..].trim_start();
                 }
             }
@@ -114,11 +99,7 @@ pub(crate) fn preview(key: &str) -> Option<String> {
     if chars.len() < 16 {
         return None;
     }
-    Some(format!(
-        "{}…{}",
-        chars[..7].iter().collect::<String>(),
-        chars[chars.len() - 3..].iter().collect::<String>()
-    ))
+    Some(format!("{}…{}", chars[..7].iter().collect::<String>(), chars[chars.len() - 3..].iter().collect::<String>()))
 }
 
 /// The shortest a key of a known service is (they are all much longer: Anthropic 100+, OpenAI 50+, Groq 50+).
@@ -137,23 +118,13 @@ pub(crate) fn check(kind: Kind, text: &str, prefix: Option<&str>) -> Check {
         },
         Kind::Key => {
             if text.chars().any(|c| !c.is_ascii_graphic()) {
-                return Check::Warn(tf!(
-                    "⚠ {n} chars, with characters that don't belong in a key",
-                    n = n
-                ));
+                return Check::Warn(tf!("⚠ {n} chars, with characters that don't belong in a key", n = n));
             }
             if let Some(p) = prefix.filter(|p| !text.starts_with(p)) {
-                return Check::Warn(tf!(
-                    "⚠ {n} chars, but keys for this server start with {prefix}",
-                    n = n,
-                    prefix = p
-                ));
+                return Check::Warn(tf!("⚠ {n} chars, but keys for this server start with {prefix}", n = n, prefix = p));
             }
             if prefix.is_some() && n < KEY_MIN {
-                return Check::Warn(tf!(
-                    "⚠ Only {n} chars: a key is usually longer, was it cut off?",
-                    n = n
-                ));
+                return Check::Warn(tf!("⚠ Only {n} chars: a key is usually longer, was it cut off?", n = n));
             }
             match preview(text) {
                 Some(p) => Check::Good(tf!("✓ {n} chars · {preview}", n = n, preview = p)),
@@ -190,8 +161,7 @@ fn mark_key(id: Id) -> Id {
 /// keyboard must treat it as one (no suggestions, nothing remembered) whatever egui reports about masking.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn is_secret(ctx: &egui::Context, id: Id) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(mark_key(id)))
-        .unwrap_or(false)
+    ctx.data(|d| d.get_temp::<bool>(mark_key(id))).unwrap_or(false)
 }
 
 /// A box for a key, password or address with its buttons and its check line. Returns the box's response:
@@ -201,13 +171,8 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
     let (edit_id, show_id, note_id) = (base.with("edit"), base.with("show"), base.with("note"));
     let secret = o.kind.secret();
     let shown = secret && ui.data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
-    let h = if o.touch {
-        44.0
-    } else {
-        ui.spacing().interact_size.y
-    };
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(mark_key(edit_id), secret));
+    let h = if o.touch { 44.0 } else { ui.spacing().interact_size.y };
+    ui.ctx().data_mut(|d| d.insert_temp(mark_key(edit_id), secret));
 
     let group = ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
@@ -225,12 +190,7 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
         // the buttons and, when there is room beside them, the check line
         let mut buttons_changed = false;
         ui.horizontal_wrapped(|ui| {
-            let button = |ui: &mut egui::Ui, label: String| {
-                ui.add(
-                    egui::Button::new(label)
-                        .min_size(Vec2::new(if o.touch { 44.0 } else { 0.0 }, h)),
-                )
-            };
+            let button = |ui: &mut egui::Ui, label: String| ui.add(egui::Button::new(label).min_size(Vec2::new(if o.touch { 44.0 } else { 0.0 }, h)));
             if crate::clip::can_read() && button(ui, format!("📋 {}", tr("Paste"))).clicked() {
                 let note = match crate::clip::get_text() {
                     Some(t) if !clean(o.kind, &t).is_empty() => {
@@ -254,13 +214,7 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
                 buttons_changed = true;
                 ui.data_mut(|d| d.remove::<Pasted>(note_id));
             }
-            if secret
-                && button(
-                    ui,
-                    format!("👁 {}", if shown { tr("Hide") } else { tr("Show") }),
-                )
-                .clicked()
-            {
+            if secret && button(ui, format!("👁 {}", if shown { tr("Hide") } else { tr("Show") })).clicked() {
                 ui.data_mut(|d| d.insert_temp(show_id, !shown));
             }
             // typed or pasted by something else (Ctrl+V, the keyboard's paste chip): clean it. A password is only trimmed
@@ -277,13 +231,8 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
                 ui.data_mut(|d| d.remove::<Pasted>(note_id));
             }
             let (msg, warn) = match ui.data(|d| d.get_temp::<Pasted>(note_id)) {
-                Some(Pasted::Nothing) => (
-                    Some(tr("Nothing to paste: copy the text first").to_string()),
-                    true,
-                ),
-                Some(Pasted::Unreadable) => {
-                    (Some(tr("Couldn't read the clipboard").to_string()), true)
-                }
+                Some(Pasted::Nothing) => (Some(tr("Nothing to paste: copy the text first").to_string()), true),
+                Some(Pasted::Unreadable) => (Some(tr("Couldn't read the clipboard").to_string()), true),
                 None => match check(o.kind, text, o.prefix) {
                     Check::Empty => (None, false),
                     Check::Good(s) => (Some(s), false),
@@ -291,11 +240,7 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
                 },
             };
             if let Some(msg) = msg {
-                let color = if warn {
-                    crate::chrome::danger_color(ui)
-                } else {
-                    crate::accent(ui)
-                };
+                let color = if warn { crate::chrome::danger_color(ui) } else { crate::accent(ui) };
                 ui.label(RichText::new(msg).size(12.0).color(color));
             }
         });
@@ -338,37 +283,19 @@ mod tests {
     #[test]
     fn a_password_keeps_its_inside() {
         assert_eq!(clean(Kind::Password, " my pass phrase\n"), "my pass phrase");
-        assert_eq!(
-            clean(Kind::Password, "Bearer x"),
-            "Bearer x",
-            "a password is never something to strip words from"
-        );
+        assert_eq!(clean(Kind::Password, "Bearer x"), "Bearer x", "a password is never something to strip words from");
         assert_eq!(clean(Kind::Password, "a\u{200b}b\u{a0}"), "ab");
     }
 
     #[test]
     fn an_address_has_no_whitespace() {
-        assert_eq!(
-            clean(
-                Kind::Url,
-                " https://cloud.example/remote.php/\ndav/files/me/ "
-            ),
-            "https://cloud.example/remote.php/dav/files/me/"
-        );
+        assert_eq!(clean(Kind::Url, " https://cloud.example/remote.php/\ndav/files/me/ "), "https://cloud.example/remote.php/dav/files/me/");
     }
 
     #[test]
     fn cleaning_is_idempotent_and_safe_on_odd_text() {
         for k in [Kind::Key, Kind::Password, Kind::Url] {
-            for s in [
-                "",
-                " ",
-                "Bearer",
-                "ä€😀",
-                "bearer ä",
-                "Authorization:",
-                "authorization:\u{a0}x",
-            ] {
+            for s in ["", " ", "Bearer", "ä€😀", "bearer ä", "Authorization:", "authorization:\u{a0}x"] {
                 let once = clean(k, s);
                 assert_eq!(clean(k, &once), once, "{k:?} {s:?}");
             }
@@ -377,67 +304,37 @@ mod tests {
 
     #[test]
     fn the_preview_shows_the_ends_of_a_long_key_only() {
-        assert_eq!(
-            preview("sk-ant-api03-abcdefghijklmnopqrstuvwxyz"),
-            Some("sk-ant-…xyz".into())
-        );
+        assert_eq!(preview("sk-ant-api03-abcdefghijklmnopqrstuvwxyz"), Some("sk-ant-…xyz".into()));
         assert_eq!(preview("short-key-123"), None);
-        assert_eq!(
-            preview("ääääääääääääääääääää").map(|p| p.chars().count()),
-            Some(11),
-            "counts characters, not bytes"
-        );
+        assert_eq!(preview("ääääääääääääääääääää").map(|p| p.chars().count()), Some(11), "counts characters, not bytes");
     }
 
     #[test]
     fn a_good_key_says_how_long_it_is() {
         let key = format!("sk-ant-{}xyz", "a".repeat(98));
         assert_eq!(key.len(), 108);
-        assert_eq!(
-            check(Kind::Key, &key, Some("sk-ant-")),
-            Check::Good("✓ 108 chars · sk-ant-…xyz".into())
-        );
+        assert_eq!(check(Kind::Key, &key, Some("sk-ant-")), Check::Good("✓ 108 chars · sk-ant-…xyz".into()));
         assert_eq!(check(Kind::Key, "", Some("sk-ant-")), Check::Empty);
     }
 
     #[test]
     fn a_wrong_or_cut_off_key_is_flagged() {
-        assert!(
-            matches!(check(Kind::Key, &format!("sk-{}", "a".repeat(60)), Some("sk-ant-")), Check::Warn(m) if m.contains("sk-ant-"))
-        );
-        assert!(
-            matches!(check(Kind::Key, "sk-ant-abc", Some("sk-ant-")), Check::Warn(m) if m.contains("10 chars")),
-            "a cut-off paste"
-        );
-        assert!(
-            matches!(
-                check(Kind::Key, "sk-ant-“quoted”-key-key-key", None),
-                Check::Warn(_)
-            ),
-            "smart quotes never belong in a key"
-        );
+        assert!(matches!(check(Kind::Key, &format!("sk-{}", "a".repeat(60)), Some("sk-ant-")), Check::Warn(m) if m.contains("sk-ant-")));
+        assert!(matches!(check(Kind::Key, "sk-ant-abc", Some("sk-ant-")), Check::Warn(m) if m.contains("10 chars")), "a cut-off paste");
+        assert!(matches!(check(Kind::Key, "sk-ant-“quoted”-key-key-key", None), Check::Warn(_)), "smart quotes never belong in a key");
         // no known prefix, no opinion: a local server's dummy key is fine
         assert!(matches!(check(Kind::Key, "ollama", None), Check::Good(_)));
     }
 
     #[test]
     fn a_password_shows_no_characters() {
-        assert_eq!(
-            check(Kind::Password, "hunter2hunter2hunter2", None),
-            Check::Good("✓ 21 chars".into())
-        );
+        assert_eq!(check(Kind::Password, "hunter2hunter2hunter2", None), Check::Good("✓ 21 chars".into()));
     }
 
     #[test]
     fn an_address_needs_a_scheme_and_a_host() {
-        assert_eq!(
-            check(Kind::Url, "https://api.groq.com/openai/v1", None),
-            Check::Good("✓ api.groq.com".into())
-        );
-        assert!(matches!(
-            check(Kind::Url, "api.groq.com", None),
-            Check::Warn(_)
-        ));
+        assert_eq!(check(Kind::Url, "https://api.groq.com/openai/v1", None), Check::Good("✓ api.groq.com".into()));
+        assert!(matches!(check(Kind::Url, "api.groq.com", None), Check::Warn(_)));
         assert!(matches!(check(Kind::Url, "https://", None), Check::Warn(_)));
     }
 

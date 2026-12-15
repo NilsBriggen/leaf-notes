@@ -47,14 +47,7 @@ pub struct LruCache<K, V> {
 
 impl<K: Hash + Eq + Clone, V: Weighted> LruCache<K, V> {
     pub fn new(capacity_bytes: usize) -> Self {
-        Self {
-            map: HashMap::new(),
-            order: BTreeMap::new(),
-            bytes: 0,
-            capacity: capacity_bytes,
-            tick: 0,
-            stats: LruStats::default(),
-        }
+        Self { map: HashMap::new(), order: BTreeMap::new(), bytes: 0, capacity: capacity_bytes, tick: 0, stats: LruStats::default() }
     }
 
     pub fn capacity(&self) -> usize {
@@ -134,14 +127,7 @@ impl<K: Hash + Eq + Clone, V: Weighted> LruCache<K, V> {
         let weight = v.weight();
         self.order.insert(self.tick, k.clone());
         self.bytes += weight;
-        self.map.insert(
-            k,
-            Slot {
-                value: v,
-                weight,
-                tick: self.tick,
-            },
-        );
+        self.map.insert(k, Slot { value: v, weight, tick: self.tick });
     }
 
     pub fn remove(&mut self, k: &K) -> Option<V> {
@@ -167,12 +153,7 @@ impl<K: Hash + Eq + Clone, V: Weighted> LruCache<K, V> {
     /// Drop every entry the predicate rejects (not counted as evictions: this is invalidation).
     /// Returns how many were dropped.
     pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) -> usize {
-        let doomed: Vec<K> = self
-            .map
-            .iter()
-            .filter(|(k, s)| !keep(k, &s.value))
-            .map(|(k, _)| k.clone())
-            .collect();
+        let doomed: Vec<K> = self.map.iter().filter(|(k, s)| !keep(k, &s.value)).map(|(k, _)| k.clone()).collect();
         for k in &doomed {
             self.remove(k);
         }

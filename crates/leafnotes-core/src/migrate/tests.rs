@@ -17,8 +17,7 @@ fn page_with_ink() -> Page {
         s.points = points;
         s
     };
-    p.strokes
-        .push(stroke(vec![[1.0, 2.0, 0.5], [3.0, 4.0, 0.7]]));
+    p.strokes.push(stroke(vec![[1.0, 2.0, 0.5], [3.0, 4.0, 0.7]]));
     p.strokes.push(stroke(vec![]));
     p
 }
@@ -77,15 +76,8 @@ fn files_from_before_0_7_0_are_version_1_and_move_forward() {
     let old = serde_json::to_vec(&page_with_ink()).unwrap();
     let (page, migrated) = decode_page(&old).unwrap();
     assert!(migrated);
-    assert_eq!(
-        page.strokes.len(),
-        1,
-        "the stroke with no points is dropped"
-    );
-    assert_eq!(
-        page.strokes[0].points,
-        vec![[1.0, 2.0, 0.5], [3.0, 4.0, 0.7]]
-    );
+    assert_eq!(page.strokes.len(), 1, "the stroke with no points is dropped");
+    assert_eq!(page.strokes[0].points, vec![[1.0, 2.0, 0.5], [3.0, 4.0, 0.7]]);
     // saved again, it is current and stays put
     let (again, migrated) = decode_page(&encode_page(&page).unwrap()).unwrap();
     assert!(!migrated && as_json(&again) == as_json(&page));
@@ -98,10 +90,7 @@ fn a_library_written_by_0_4_without_optional_lists_is_completed() {
     assert!(migrated && store.trash.is_empty() && store.study.is_empty());
     let mut v: Value = serde_json::from_slice(old).unwrap();
     migrate(&mut v, LIBRARY_STEPS, LIBRARY_SCHEMA).unwrap();
-    assert_eq!(
-        v,
-        json!({"notebooks": [], "trash": [], "study": {}, "schema": 2})
-    );
+    assert_eq!(v, json!({"notebooks": [], "trash": [], "study": {}, "schema": 2}));
 }
 
 #[test]
@@ -120,14 +109,8 @@ fn pages_waiting_in_recently_deleted_are_migrated_too() {
     migrate(&mut v, LIBRARY_STEPS, LIBRARY_SCHEMA).unwrap();
     let strokes = |p: &Value| p["strokes"].as_array().unwrap().len();
     assert_eq!(strokes(&v["trash"][0]["item"]["Page"]["page"]), 1);
-    assert_eq!(
-        strokes(&v["trash"][1]["item"]["Section"]["section"]["pages"][0]),
-        1
-    );
-    assert_eq!(
-        strokes(&v["trash"][2]["item"]["Notebook"]["sections"][0]["pages"][0]),
-        1
-    );
+    assert_eq!(strokes(&v["trash"][1]["item"]["Section"]["section"]["pages"][0]), 1);
+    assert_eq!(strokes(&v["trash"][2]["item"]["Notebook"]["sections"][0]["pages"][0]), 1);
     // and the result still reads as a library
     assert!(serde_json::from_value::<Store>(v).is_ok());
 }
@@ -145,58 +128,31 @@ fn migrating_twice_is_the_same_as_once() {
 fn a_newer_file_is_refused_not_guessed_at() {
     for newer in [3u64, 99, u32::MAX as u64, u64::MAX] {
         let lib = format!(r#"{{"schema":{newer},"notebooks":[]}}"#);
-        assert!(matches!(
-            decode_library(lib.as_bytes()),
-            Err(FormatError::Newer { supported: 2, .. })
-        ));
+        assert!(matches!(decode_library(lib.as_bytes()), Err(FormatError::Newer { supported: 2, .. })));
         let page = format!(r#"{{"schema":{newer},"id":1}}"#);
-        assert!(matches!(
-            decode_page(page.as_bytes()),
-            Err(FormatError::Newer { supported: 2, .. })
-        ));
+        assert!(matches!(decode_page(page.as_bytes()), Err(FormatError::Newer { supported: 2, .. })));
     }
     // the refusal comes before anything is read into the model: unknown future fields don't matter
-    assert!(matches!(
-        decode_page(br#"{"schema":3,"id":"not even a number","blocks":{"future":true}}"#),
-        Err(FormatError::Newer { found: 3, .. })
-    ));
+    assert!(matches!(decode_page(br#"{"schema":3,"id":"not even a number","blocks":{"future":true}}"#), Err(FormatError::Newer { found: 3, .. })));
 }
 
 #[test]
 fn a_schema_that_is_not_a_version_is_refused() {
     for bad in ["0", "-1", "1.5", "\"2\"", "null", "true", "[]", "{}", "1e3"] {
-        let page = format!(
-            r#"{{"schema":{bad},"id":1,"title":"t","created":1,"blocks":[],"strokes":[]}}"#
-        );
-        assert!(
-            matches!(decode_page(page.as_bytes()), Err(FormatError::BadSchema)),
-            "{bad}"
-        );
+        let page = format!(r#"{{"schema":{bad},"id":1,"title":"t","created":1,"blocks":[],"strokes":[]}}"#);
+        assert!(matches!(decode_page(page.as_bytes()), Err(FormatError::BadSchema)), "{bad}");
     }
 }
 
 #[test]
 fn things_that_are_not_files_of_ours_are_errors_not_panics() {
-    for junk in [
-        &b""[..],
-        b"{",
-        b"[]",
-        b"null",
-        b"42",
-        b"\"x\"",
-        b"\xff\xfe",
-        b"{\"schema\":1}",
-        b"{\"notebooks\":3}",
-    ] {
+    for junk in [&b""[..], b"{", b"[]", b"null", b"42", b"\"x\"", b"\xff\xfe", b"{\"schema\":1}", b"{\"notebooks\":3}"] {
         assert!(decode_library(junk).is_err(), "{junk:?}");
         assert!(decode_page(junk).is_err(), "{junk:?}");
     }
     // a migration step that meets the wrong shape says so
     let mut v = json!({"notebooks": 5});
-    assert!(matches!(
-        migrate(&mut v, LIBRARY_STEPS, LIBRARY_SCHEMA),
-        Err(FormatError::Step { to: 2, .. })
-    ));
+    assert!(matches!(migrate(&mut v, LIBRARY_STEPS, LIBRARY_SCHEMA), Err(FormatError::Step { to: 2, .. })));
     let mut v = json!([1, 2]);
     assert!(migrate(&mut v, PAGE_STEPS, PAGE_SCHEMA).is_err());
 }
@@ -205,20 +161,12 @@ fn things_that_are_not_files_of_ours_are_errors_not_panics() {
 fn lock_headers_are_checked_before_any_key_is_made() {
     use crate::model::{KdfParams, Lock};
     use crate::vault::{inspect, V_ARGON2, V_PBKDF2};
-    let good = Lock {
-        v: V_ARGON2,
-        salt: "AAECAwQFBgcICQoLDA0ODw==".into(),
-        nonce: "9HLh+/FmWANFR8Ut".into(),
-        data: "x".repeat(40),
-        kdf: Some(KdfParams::CURRENT),
-    };
+    let good =
+        Lock { v: V_ARGON2, salt: "AAECAwQFBgcICQoLDA0ODw==".into(), nonce: "9HLh+/FmWANFR8Ut".into(), data: "x".repeat(40), kdf: Some(KdfParams::CURRENT) };
     assert!(inspect(&good).is_ok());
     let mut headerless = good.clone();
     headerless.kdf = None;
-    assert_eq!(
-        inspect(&headerless).unwrap().kdf,
-        Some(KdfParams::LEGACY_V1)
-    );
+    assert_eq!(inspect(&headerless).unwrap().kdf, Some(KdfParams::LEGACY_V1));
     let mut v0 = good.clone();
     v0.v = V_PBKDF2;
     v0.kdf = None;
@@ -236,10 +184,7 @@ fn lock_headers_are_checked_before_any_key_is_made() {
     assert!(bad(&|l| l.kdf.as_mut().unwrap().m_kib = u32::MAX).contains("aren't supported"));
     assert!(bad(&|l| l.kdf.as_mut().unwrap().t_cost = 0).contains("aren't supported"));
     assert!(bad(&|l| l.kdf.as_mut().unwrap().kdf_v = 9).contains("newer version"));
-    assert!(
-        bad(&|l| l.v = V_PBKDF2).contains("damaged"),
-        "a PBKDF2 lock has no Argon2id header"
-    );
+    assert!(bad(&|l| l.v = V_PBKDF2).contains("damaged"), "a PBKDF2 lock has no Argon2id header");
 }
 
 #[test]
@@ -253,25 +198,10 @@ fn numbers_json_cannot_hold_never_make_a_page_unreadable() {
         s.points = vec![[f32::NEG_INFINITY, 0.0, 0.0]];
         s
     });
-    p.blocks.push(crate::model::block(
-        f32::NAN,
-        2.0,
-        f32::INFINITY,
-        crate::model::Kind::Text {
-            text: "kept".into(),
-            heading: 0,
-        },
-    ));
+    p.blocks.push(crate::model::block(f32::NAN, 2.0, f32::INFINITY, crate::model::Kind::Text { text: "kept".into(), heading: 0 }));
     let (back, _) = decode_page(&encode_page(&p).unwrap()).expect("page still reads");
-    assert_eq!(
-        back.strokes.len(),
-        1,
-        "the stroke with only bad points goes, the empty one too"
-    );
-    assert_eq!(
-        back.strokes[0].points,
-        vec![[1.0, 2.0, 0.5], [3.0, 4.0, 0.7]]
-    );
+    assert_eq!(back.strokes.len(), 1, "the stroke with only bad points goes, the empty one too");
+    assert_eq!(back.strokes[0].points, vec![[1.0, 2.0, 0.5], [3.0, 4.0, 0.7]]);
     assert_eq!(back.strokes[0].width, 1.0);
     assert_eq!(back.blocks[0].pos, [0.0, 2.0]);
     // the same for a page in Recently deleted
@@ -279,11 +209,7 @@ fn numbers_json_cannot_hold_never_make_a_page_unreadable() {
     store.trash.push(crate::model::Trashed {
         label: "x".into(),
         deleted: 1,
-        item: crate::model::TrashItem::Page {
-            notebook: 1,
-            section: 2,
-            page: p,
-        },
+        item: crate::model::TrashItem::Page { notebook: 1, section: 2, page: p },
         at: None,
     });
     assert!(decode_library(&encode_library(&store).unwrap()).is_ok());

@@ -128,10 +128,7 @@ pub fn pieces(line: &str) -> Vec<Piece> {
             // like Pandoc: no space just inside either $, and no digit right after a single closing $,
             // so "$5 and $6" stays money
             if let Some(j) = find(from, close).filter(|&j| {
-                j > from
-                    && !ch[from].is_whitespace()
-                    && !ch[j - 1].is_whitespace()
-                    && !(open == 1 && ch.get(j + 1).is_some_and(|c| c.is_ascii_digit()))
+                j > from && !ch[from].is_whitespace() && !ch[j - 1].is_whitespace() && !(open == 1 && ch.get(j + 1).is_some_and(|c| c.is_ascii_digit()))
             }) {
                 flush!();
                 let m: String = close.iter().collect();
@@ -160,9 +157,7 @@ pub fn pieces(line: &str) -> Vec<Piece> {
                 continue;
             }
         }
-        if c == '*'
-            && (st.italic || (i + 1 < n && ch[i + 1] != ' ' && find(i + 1, &['*']).is_some()))
-        {
+        if c == '*' && (st.italic || (i + 1 < n && ch[i + 1] != ' ' && find(i + 1, &['*']).is_some())) {
             flush!();
             out.push(Piece::Marker("*".into()));
             st.italic = !st.italic;
@@ -195,16 +190,8 @@ impl Colors {
             strong: v.strong_text_color(),
             dim: v.weak_text_color().gamma_multiply(0.8),
             accent,
-            mark: if v.dark_mode {
-                Color32::from_rgba_unmultiplied(234, 179, 8, 125)
-            } else {
-                Color32::from_rgb(255, 240, 150)
-            },
-            code_bg: if v.dark_mode {
-                Color32::from_gray(45)
-            } else {
-                Color32::from_rgb(238, 241, 243)
-            },
+            mark: if v.dark_mode { Color32::from_rgba_unmultiplied(234, 179, 8, 125) } else { Color32::from_rgb(255, 240, 150) },
+            code_bg: if v.dark_mode { Color32::from_gray(45) } else { Color32::from_rgb(238, 241, 243) },
         }
     }
 }
@@ -233,11 +220,7 @@ fn fmt(size: f32, s: Style, color: Color32, c: &Colors, head: bool) -> TextForma
         },
         color: if s.bold && !bold { c.strong } else { color },
         italics: s.italic,
-        strikethrough: if s.strike {
-            Stroke::new(1.0, color)
-        } else {
-            Stroke::NONE
-        },
+        strikethrough: if s.strike { Stroke::new(1.0, color) } else { Stroke::NONE },
         background: if s.code {
             c.code_bg
         } else if s.mark {
@@ -260,61 +243,18 @@ pub fn edit_job(text: &str, base: f32, heading: u8, c: &Colors) -> LayoutJob {
             LineKind::Heading(l) => (heading_size(base, l), c.strong),
             _ => (heading_size(base, heading), block_color),
         };
-        let prefix_color = if matches!(kind, LineKind::Plain) {
-            c.dim
-        } else {
-            c.accent
-        };
-        let lh = Some(
-            size * if matches!(kind, LineKind::Heading(_)) || heading > 0 {
-                1.3
-            } else {
-                line_height()
-            },
-        );
-        job.append(
-            &body[..plen],
-            0.0,
-            TextFormat {
-                font_id: FontId::proportional(size),
-                color: prefix_color,
-                line_height: lh,
-                ..Default::default()
-            },
-        );
+        let prefix_color = if matches!(kind, LineKind::Plain) { c.dim } else { c.accent };
+        let lh = Some(size * if matches!(kind, LineKind::Heading(_)) || heading > 0 { 1.3 } else { line_height() });
+        job.append(&body[..plen], 0.0, TextFormat { font_id: FontId::proportional(size), color: prefix_color, line_height: lh, ..Default::default() });
         for p in pieces_cached(&body[plen..]) {
             match p {
-                Piece::Marker(m) => job.append(
-                    &m,
-                    0.0,
-                    TextFormat {
-                        font_id: FontId::proportional(size),
-                        color: c.dim,
-                        line_height: lh,
-                        ..Default::default()
-                    },
-                ),
-                Piece::Text(t, s) => job.append(
-                    &t,
-                    0.0,
-                    fmt(
-                        size,
-                        s,
-                        color,
-                        c,
-                        heading > 0 || matches!(kind, LineKind::Heading(_)),
-                    ),
-                ),
-                Piece::Math(m) => job.append(
-                    &m,
-                    0.0,
-                    TextFormat {
-                        font_id: FontId::monospace(size * 0.88),
-                        color: c.accent,
-                        line_height: lh,
-                        ..Default::default()
-                    },
-                ),
+                Piece::Marker(m) => {
+                    job.append(&m, 0.0, TextFormat { font_id: FontId::proportional(size), color: c.dim, line_height: lh, ..Default::default() })
+                }
+                Piece::Text(t, s) => job.append(&t, 0.0, fmt(size, s, color, c, heading > 0 || matches!(kind, LineKind::Heading(_)))),
+                Piece::Math(m) => {
+                    job.append(&m, 0.0, TextFormat { font_id: FontId::monospace(size * 0.88), color: c.accent, line_height: lh, ..Default::default() })
+                }
                 Piece::Link(l) => job.append(
                     &l,
                     0.0,
@@ -328,16 +268,7 @@ pub fn edit_job(text: &str, base: f32, heading: u8, c: &Colors) -> LayoutJob {
                 ),
             }
         }
-        job.append(
-            nl,
-            0.0,
-            TextFormat {
-                font_id: FontId::proportional(size),
-                color,
-                line_height: lh,
-                ..Default::default()
-            },
-        );
+        job.append(nl, 0.0, TextFormat { font_id: FontId::proportional(size), color, line_height: lh, ..Default::default() });
     }
     if text.is_empty() {
         job.append(
@@ -356,25 +287,13 @@ pub fn edit_job(text: &str, base: f32, heading: u8, c: &Colors) -> LayoutJob {
 
 /// Read-only rendering with markers hidden, $math$ drawn and [[links]] clickable.
 /// Returns whether the text was clicked, and which page link was clicked (if any).
-pub fn view(
-    ui: &mut egui::Ui,
-    text: &str,
-    base: f32,
-    heading: u8,
-    c: &Colors,
-) -> (bool, Option<String>) {
+pub fn view(ui: &mut egui::Ui, text: &str, base: f32, heading: u8, c: &Colors) -> (bool, Option<String>) {
     let (clicked, link, _) = view_ticks(ui, text, base, heading, c);
     (clicked, link)
 }
 
 /// `view`, also saying which line's "[ ]" box was clicked (it can be ticked without editing the text).
-pub fn view_ticks(
-    ui: &mut egui::Ui,
-    text: &str,
-    base: f32,
-    heading: u8,
-    c: &Colors,
-) -> (bool, Option<String>, Option<usize>) {
+pub fn view_ticks(ui: &mut egui::Ui, text: &str, base: f32, heading: u8, c: &Colors) -> (bool, Option<String>, Option<usize>) {
     let mut clicked = false;
     let mut link = None;
     let mut tick = None;
@@ -385,20 +304,13 @@ pub fn view_ticks(
         let (kind, plen) = classify(line);
         let (size, color) = match kind {
             LineKind::Heading(l) => (heading_size(base, l), c.strong),
-            _ => (
-                heading_size(base, heading),
-                if heading > 0 { c.strong } else { c.text },
-            ),
+            _ => (heading_size(base, heading), if heading > 0 { c.strong } else { c.text }),
         };
         if line.trim().is_empty() {
             ui.add_space(size * 0.8);
             continue;
         }
-        number = if kind == LineKind::Number {
-            next_number(line, number)
-        } else {
-            0
-        };
+        number = if kind == LineKind::Number { next_number(line, number) } else { 0 };
         let indent = (line.len() - line.trim_start().len()) as f32 * 10.0; // two spaces: one sub-point step
         if matches!(kind, LineKind::Heading(_)) {
             ui.add_space(size * 0.3);
@@ -417,25 +329,13 @@ pub fn view_ticks(
                         Piece::Text(t, mut s) => {
                             s.italic |= kind == LineKind::Quote;
                             s.strike |= done;
-                            job.append(
-                                &t,
-                                0.0,
-                                fmt(
-                                    size,
-                                    s,
-                                    line_color,
-                                    c,
-                                    heading > 0 || matches!(kind, LineKind::Heading(_)),
-                                ),
-                            );
+                            job.append(&t, 0.0, fmt(size, s, line_color, c, heading > 0 || matches!(kind, LineKind::Heading(_))));
                         }
                         Piece::Math(m) => {
                             if !job.is_empty() {
                                 *clicked |= ui.label(std::mem::take(&mut job)).clicked();
                             }
-                            *clicked |=
-                                crate::math::math_label_styled(ui, &m, size, line_color, done)
-                                    .clicked();
+                            *clicked |= crate::math::math_label_styled(ui, &m, size, line_color, done).clicked();
                         }
                         Piece::Link(l) => {
                             if !job.is_empty() {
@@ -446,24 +346,9 @@ pub fn view_ticks(
                                 k.is_empty() || k.contains(&l.trim().to_lowercase())
                             });
                             let col = if exists { c.accent } else { c.dim };
-                            let lh = Some(
-                                size * if heading > 0 || matches!(kind, LineKind::Heading(_)) {
-                                    1.3
-                                } else {
-                                    line_height()
-                                },
-                            );
+                            let lh = Some(size * if heading > 0 || matches!(kind, LineKind::Heading(_)) { 1.3 } else { line_height() });
                             let mut ljob = LayoutJob::default();
-                            ljob.append(
-                                "↗ ",
-                                0.0,
-                                TextFormat {
-                                    font_id: FontId::proportional(size),
-                                    color: col,
-                                    line_height: lh,
-                                    ..Default::default()
-                                },
-                            );
+                            ljob.append("↗ ", 0.0, TextFormat { font_id: FontId::proportional(size), color: col, line_height: lh, ..Default::default() });
                             ljob.append(
                                 &l,
                                 0.0,
@@ -475,14 +360,11 @@ pub fn view_ticks(
                                     ..Default::default()
                                 },
                             );
-                            let r = ui
-                                .add(egui::Label::new(ljob).sense(egui::Sense::click()))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .tip(if exists {
-                                    "Open this page"
-                                } else {
-                                    "No page with this name yet — click to create it"
-                                });
+                            let r = ui.add(egui::Label::new(ljob).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).tip(if exists {
+                                "Open this page"
+                            } else {
+                                "No page with this name yet — click to create it"
+                            });
                             if r.clicked() {
                                 *link = Some(l);
                             }
@@ -517,10 +399,7 @@ pub fn view_ticks(
             let bar_x = start_pos.x + indent;
             let bar_rect = egui::Rect::from_min_max(
                 egui::pos2(bar_x, resp.rect.top() + 2.0),
-                egui::pos2(
-                    bar_x + 3.0,
-                    (resp.rect.bottom() - 2.0).max(resp.rect.top() + size),
-                ),
+                egui::pos2(bar_x + 3.0, (resp.rect.bottom() - 2.0).max(resp.rect.top() + size)),
             );
             ui.painter().rect_filled(bar_rect, 1.5, c.accent);
         } else if indent > 0.0 || lead.is_some() {
@@ -531,23 +410,8 @@ pub fn view_ticks(
                 }
                 if let Some(l) = lead {
                     let mut ljob = LayoutJob::default();
-                    let lh = Some(
-                        size * if heading > 0 || matches!(kind, LineKind::Heading(_)) {
-                            1.3
-                        } else {
-                            line_height()
-                        },
-                    );
-                    ljob.append(
-                        &l,
-                        0.0,
-                        TextFormat {
-                            font_id: FontId::proportional(size),
-                            color: c.accent,
-                            line_height: lh,
-                            ..Default::default()
-                        },
-                    );
+                    let lh = Some(size * if heading > 0 || matches!(kind, LineKind::Heading(_)) { 1.3 } else { line_height() });
+                    ljob.append(&l, 0.0, TextFormat { font_id: FontId::proportional(size), color: c.accent, line_height: lh, ..Default::default() });
                     let r = ui.add(egui::Label::new(ljob).sense(egui::Sense::click()));
                     if matches!(kind, LineKind::Check(_)) {
                         if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -573,18 +437,11 @@ pub fn indent_line(text: &mut String, cursor: usize, out: bool) -> Option<usize>
     let cb = byte(text, cursor);
     let start = text[..cb].rfind('\n').map_or(0, |i| i + 1);
     let end = text[cb..].find('\n').map_or(text.len(), |i| cb + i);
-    if !matches!(
-        classify(&text[start..end]).0,
-        LineKind::Bullet | LineKind::Number | LineKind::Check(_)
-    ) {
+    if !matches!(classify(&text[start..end]).0, LineKind::Bullet | LineKind::Number | LineKind::Check(_)) {
         return None;
     }
     if out {
-        let n = text[start..end]
-            .chars()
-            .take_while(|c| *c == ' ')
-            .count()
-            .min(2);
+        let n = text[start..end].chars().take_while(|c| *c == ' ').count().min(2);
         if n == 0 {
             return Some(cursor);
         }
@@ -601,12 +458,7 @@ fn next_number(line: &str, prev: usize) -> usize {
     if prev > 0 {
         return prev + 1;
     }
-    line.trim_start()
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>()
-        .parse()
-        .unwrap_or(1)
+    line.trim_start().chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(1)
 }
 
 /// Tick or untick the "[ ]" box of line `n` (the box at its start, not one written later in the line).
@@ -647,11 +499,7 @@ pub fn toggle_wrap(text: &mut String, a: usize, b: usize, m: &str) -> (usize, us
             (l[..p].to_string(), l[p..e].to_string(), l[e..].to_string())
         };
         let wrapped = |t: &str| t.chars().count() >= 2 * ml && t.starts_with(m) && t.ends_with(m);
-        let all = lines
-            .iter()
-            .map(|l| parts(l))
-            .filter(|(_, t, _)| !t.is_empty())
-            .all(|(_, t, _)| wrapped(&t));
+        let all = lines.iter().map(|l| parts(l)).filter(|(_, t, _)| !t.is_empty()).all(|(_, t, _)| wrapped(&t));
         let new: Vec<String> = lines
             .iter()
             .map(|l| {
@@ -674,14 +522,8 @@ pub fn toggle_wrap(text: &mut String, a: usize, b: usize, m: &str) -> (usize, us
     // "*" next to "**word**" is the bold's, not italics: only an odd run of stars counts as italic
     let run = |it: &mut dyn Iterator<Item = &char>| it.take_while(|c| **c == mc[0]).count();
     let outside = |k: usize| if ml == 1 { k % 2 == 1 } else { k >= ml };
-    let (before, after) = (
-        run(&mut chars[..a.min(chars.len())].iter().rev()),
-        run(&mut chars[b.min(chars.len())..].iter()),
-    );
-    let marks_match = a >= ml
-        && b + ml <= chars.len()
-        && chars[a - ml..a] == mc[..]
-        && chars[b..b + ml] == mc[..];
+    let (before, after) = (run(&mut chars[..a.min(chars.len())].iter().rev()), run(&mut chars[b.min(chars.len())..].iter()));
+    let marks_match = a >= ml && b + ml <= chars.len() && chars[a - ml..a] == mc[..] && chars[b..b + ml] == mc[..];
     if marks_match && outside(before) && outside(after) {
         let (bb, ab) = (byte(text, b), byte(text, a));
         text.replace_range(bb..bb + m.len(), "");
@@ -710,9 +552,7 @@ pub fn toggle_prefix(text: &mut String, a: usize, b: usize, prefix: &str) -> (us
     // with several lines, blank ones are left as they are (no bullet on an empty line, no gap in the numbers)
     let skip = |l: &str| lines.len() > 1 && l.trim().is_empty();
     let all = lines.iter().filter(|l| !skip(l)).all(|l| match has(l) {
-        Some(p) => {
-            l[..p].trim() == prefix.trim() || (numbered && classify(l).0 == LineKind::Number)
-        }
+        Some(p) => l[..p].trim() == prefix.trim() || (numbered && classify(l).0 == LineKind::Number),
         None => false,
     });
     let mut k = 0;
@@ -762,24 +602,10 @@ pub fn continue_list(text: &mut String, cursor: usize) -> Option<usize> {
     }
     let lead = &prev[..prev.len() - prev.trim_start().len()];
     let next = match kind {
-        LineKind::Number => format!(
-            "{lead}{}. ",
-            prev.trim_start()
-                .chars()
-                .take_while(|c| c.is_ascii_digit())
-                .collect::<String>()
-                .parse::<u32>()
-                .unwrap_or(0)
-                + 1
-        ),
-        LineKind::Check(_) => format!(
-            "{lead}{}",
-            if prev.trim_start().starts_with("- ") {
-                "- [ ] "
-            } else {
-                "[ ] "
-            }
-        ),
+        LineKind::Number => {
+            format!("{lead}{}. ", prev.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u32>().unwrap_or(0) + 1)
+        }
+        LineKind::Check(_) => format!("{lead}{}", if prev.trim_start().starts_with("- ") { "- [ ] " } else { "[ ] " }),
         _ => prev[..plen].to_string(),
     };
     let n = next.chars().count();
@@ -788,12 +614,7 @@ pub fn continue_list(text: &mut String, cursor: usize) -> Option<usize> {
 }
 
 /// Apply `f(text, sel_start, sel_end) -> new selection` to a TextEdit's buffer at its stored cursor.
-pub fn edit_at_cursor(
-    ctx: &egui::Context,
-    id: egui::Id,
-    text: &mut String,
-    f: impl FnOnce(&mut String, usize, usize) -> (usize, usize),
-) {
+pub fn edit_at_cursor(ctx: &egui::Context, id: egui::Id, text: &mut String, f: impl FnOnce(&mut String, usize, usize) -> (usize, usize)) {
     use egui::text::{CCursor, CCursorRange};
     let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
     let len = text.chars().count();
@@ -802,9 +623,7 @@ pub fn edit_at_cursor(
         (x.min(y), x.max(y))
     });
     let (na, nb) = f(text, a, b);
-    state
-        .cursor
-        .set_char_range(Some(CCursorRange::two(CCursor::new(na), CCursor::new(nb))));
+    state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(na), CCursor::new(nb))));
     state.store(ctx, id);
 }
 
@@ -814,47 +633,16 @@ mod tests {
     #[test]
     fn splits_inline_styles() {
         let p = pieces("a **b** *c* $x^2$ `d*e` 2 * 3");
-        assert!(p.contains(&Piece::Text(
-            "b".into(),
-            Style {
-                bold: true,
-                ..Default::default()
-            }
-        )));
-        assert!(p.contains(&Piece::Text(
-            "c".into(),
-            Style {
-                italic: true,
-                ..Default::default()
-            }
-        )));
+        assert!(p.contains(&Piece::Text("b".into(), Style { bold: true, ..Default::default() })));
+        assert!(p.contains(&Piece::Text("c".into(), Style { italic: true, ..Default::default() })));
         assert!(p.contains(&Piece::Math("x^2".into())));
-        assert!(p.contains(&Piece::Text(
-            "d*e".into(),
-            Style {
-                code: true,
-                ..Default::default()
-            }
-        )));
-        assert_eq!(
-            p.last(),
-            Some(&Piece::Text(" 2 * 3".into(), Style::default()))
-        );
-        assert_eq!(
-            pieces("costs $5 today"),
-            vec![Piece::Text("costs $5 today".into(), Style::default())]
-        );
-        assert!(
-            !pieces("costs $5 and $6")
-                .iter()
-                .any(|p| matches!(p, Piece::Math(_))),
-            "money isn't maths"
-        );
+        assert!(p.contains(&Piece::Text("d*e".into(), Style { code: true, ..Default::default() })));
+        assert_eq!(p.last(), Some(&Piece::Text(" 2 * 3".into(), Style::default())));
+        assert_eq!(pieces("costs $5 today"), vec![Piece::Text("costs $5 today".into(), Style::default())]);
+        assert!(!pieces("costs $5 and $6").iter().any(|p| matches!(p, Piece::Math(_))), "money isn't maths");
         assert!(pieces("so $a+b$ holds").contains(&Piece::Math("a+b".into())));
         assert!(pieces("see [[Week 2]] too").contains(&Piece::Link("Week 2".into())));
-        assert!(!pieces("a [b] c")
-            .iter()
-            .any(|p| matches!(p, Piece::Link(_))));
+        assert!(!pieces("a [b] c").iter().any(|p| matches!(p, Piece::Link(_))));
     }
     #[test]
     fn editing_helpers() {
@@ -921,13 +709,6 @@ mod tests {
         toggle_check(&mut p, 0);
         assert_eq!(p, "plain [ ] text");
         // numbered lists start at the number typed
-        assert_eq!(
-            (
-                next_number("3. c", 0),
-                next_number("1. d", 3),
-                next_number("  1. x", 0)
-            ),
-            (3, 4, 1)
-        );
+        assert_eq!((next_number("3. c", 0), next_number("1. d", 3), next_number("  1. x", 0)), (3, 4, 1));
     }
 }

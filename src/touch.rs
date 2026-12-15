@@ -72,18 +72,12 @@ pub(crate) trait TapExt {
 }
 
 /// A link to `url`: egui's own on a mouse layout; on a finger layout an underlined button, so it has a 44 dp target.
-pub(crate) fn link_to(
-    ui: &mut egui::Ui,
-    text: impl Into<egui::RichText>,
-    url: &str,
-) -> egui::Response {
+pub(crate) fn link_to(ui: &mut egui::Ui, text: impl Into<egui::RichText>, url: &str) -> egui::Response {
     if !on() {
         return ui.hyperlink_to(text.into(), url);
     }
     let colour = ui.visuals().hyperlink_color;
-    let r = ui
-        .add(button(text.into().color(colour).underline()).frame(false))
-        .on_hover_text(url);
+    let r = ui.add(button(text.into().color(colour).underline()).frame(false)).on_hover_text(url);
     if r.clicked() {
         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
     }

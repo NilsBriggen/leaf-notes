@@ -65,10 +65,7 @@ pub enum Op {
 
 impl Op {
     pub fn put(path: impl Into<String>, data: Vec<u8>) -> Op {
-        Op::Put {
-            path: path.into(),
-            data,
-        }
+        Op::Put { path: path.into(), data }
     }
     pub fn delete(path: impl Into<String>) -> Op {
         Op::Delete { path: path.into() }
@@ -136,11 +133,7 @@ const fn crc_table() -> [u32; 256] {
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {
-            c = if c & 1 != 0 {
-                0xEDB8_8320 ^ (c >> 1)
-            } else {
-                c >> 1
-            };
+            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
             k += 1;
         }
         t[i] = c;
@@ -165,16 +158,10 @@ pub fn path_allowed(path: &str) -> bool {
     if path == crate::storage::LIBRARY {
         return true;
     }
-    if let Some(id) = path
-        .strip_prefix("pages/")
-        .and_then(|r| r.strip_suffix(".json"))
-    {
+    if let Some(id) = path.strip_prefix("pages/").and_then(|r| r.strip_suffix(".json")) {
         return digits(id);
     }
-    if let Some(id) = path
-        .strip_prefix("history/")
-        .and_then(|r| r.strip_suffix(".jsonl"))
-    {
+    if let Some(id) = path.strip_prefix("history/").and_then(|r| r.strip_suffix(".jsonl")) {
         return digits(id);
     }
     false
@@ -206,11 +193,7 @@ pub fn encode_txn(id: u64, ops: &[Op]) -> Result<Vec<u8>, WalError> {
     for op in ops {
         let path = op.path();
         resolve(Path::new(""), path)?;
-        let mut p = vec![if matches!(op, Op::Put { .. }) {
-            T_PUT
-        } else {
-            T_DELETE
-        }];
+        let mut p = vec![if matches!(op, Op::Put { .. }) { T_PUT } else { T_DELETE }];
         p.extend_from_slice(&(path.len() as u16).to_le_bytes());
         p.extend_from_slice(path.as_bytes());
         if let Op::Put { data, .. } = op {
@@ -256,10 +239,7 @@ fn parse_record(payload: &[u8]) -> Result<Rec, &'static str> {
         Some(T_BEGIN) => take_u64(&mut b).map(Rec::Begin).ok_or("short BEGIN"),
         Some(T_PUT) => {
             let path = take_path(&mut b).ok_or("bad path")?;
-            Ok(Rec::Op(Op::Put {
-                path,
-                data: b.to_vec(),
-            }))
+            Ok(Rec::Op(Op::Put { path, data: b.to_vec() }))
         }
         Some(T_DELETE) => {
             let path = take_path(&mut b).ok_or("bad path")?;
@@ -280,31 +260,20 @@ fn parse_record(payload: &[u8]) -> Result<Rec, &'static str> {
 /// Read a journal. Never panics, whatever the bytes are. A journal from a newer app is an error
 /// (it must not be thrown away); everything else damaged is reported in [`Parsed::tail`].
 pub fn parse(bytes: &[u8]) -> Result<Parsed, WalError> {
-    let none = |tail| Parsed {
-        txns: vec![],
-        valid_len: 0,
-        tail,
-    };
+    let none = |tail| Parsed { txns: vec![], valid_len: 0, tail };
     if bytes.is_empty() {
         return Ok(none(Tail::Clean));
     }
     if bytes.len() < HEADER_LEN {
         // a header cut short is what a crash during the very first write leaves
-        return Ok(none(if HEADER.starts_with(bytes) {
-            Tail::Torn
-        } else {
-            Tail::Corrupt("bad header")
-        }));
+        return Ok(none(if HEADER.starts_with(bytes) { Tail::Torn } else { Tail::Corrupt("bad header") }));
     }
     if bytes.get(..MAGIC.len()) != Some(&MAGIC[..]) {
         return Ok(none(Tail::Corrupt("bad header")));
     }
     let version = bytes.get(MAGIC.len()).copied().unwrap_or(0);
     if version > WAL_VERSION {
-        return Err(WalError::Newer {
-            found: version,
-            supported: WAL_VERSION,
-        });
+        return Err(WalError::Newer { found: version, supported: WAL_VERSION });
     }
     if version == 0 {
         return Ok(none(Tail::Corrupt("bad header")));
@@ -316,25 +285,13 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, WalError> {
     let tail = loop {
         let rest = bytes.get(pos..).unwrap_or_default();
         if rest.is_empty() {
-            break if open.is_some() {
-                Tail::Torn
-            } else {
-                Tail::Clean
-            };
+            break if open.is_some() { Tail::Torn } else { Tail::Clean };
         }
         let Some(head) = rest.get(..RECORD_HEAD) else {
             break Tail::Torn;
         };
-        let len = head
-            .get(..4)
-            .and_then(|x| x.try_into().ok())
-            .map(u32::from_le_bytes)
-            .unwrap_or(0) as usize;
-        let crc = head
-            .get(4..8)
-            .and_then(|x| x.try_into().ok())
-            .map(u32::from_le_bytes)
-            .unwrap_or(0);
+        let len = head.get(..4).and_then(|x| x.try_into().ok()).map(u32::from_le_bytes).unwrap_or(0) as usize;
+        let crc = head.get(4..8).and_then(|x| x.try_into().ok()).map(u32::from_le_bytes).unwrap_or(0);
         if len > MAX_RECORD {
             break Tail::Corrupt("record too long");
         }
@@ -365,11 +322,7 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, WalError> {
             _ => break Tail::Corrupt("records out of order"),
         }
     };
-    Ok(Parsed {
-        txns,
-        valid_len: committed_end,
-        tail,
-    })
+    Ok(Parsed { txns, valid_len: committed_end, tail })
 }
 
 /// One thread at a time reads or writes the journal.
@@ -429,9 +382,7 @@ fn append(dir: &Path, rec: &[u8]) -> Result<(), WalError> {
 
 /// Empty the journal once its transactions are in the files.
 fn checkpoint(dir: &Path) -> Result<(), WalError> {
-    let f = std::fs::OpenOptions::new()
-        .write(true)
-        .open(dir.join(JOURNAL))?;
+    let f = std::fs::OpenOptions::new().write(true).open(dir.join(JOURNAL))?;
     f.set_len(HEADER_LEN as u64)?;
     f.sync_all()?;
     Ok(())
@@ -443,10 +394,7 @@ fn sweep_tmp(dir: &Path) -> usize {
     for d in [dir.to_path_buf(), dir.join("pages"), dir.join("history")] {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
             let is_tmp = e.path().extension().is_some_and(|x| x == "tmp");
-            if is_tmp
-                && e.file_type().is_ok_and(|t| t.is_file())
-                && std::fs::remove_file(e.path()).is_ok()
-            {
+            if is_tmp && e.file_type().is_ok_and(|t| t.is_file()) && std::fs::remove_file(e.path()).is_ok() {
                 n += 1;
             }
         }
@@ -474,9 +422,7 @@ fn recover_locked(dir: &Path) -> Result<Recovery, WalError> {
     if (header_ok && !tail.is_empty()) || (!header_ok && matches!(parsed.tail, Tail::Corrupt(_))) {
         rep.discarded_bytes = tail.len();
         rep.corrupt = matches!(parsed.tail, Tail::Corrupt(_));
-        let keep = tail
-            .get(..tail.len().min(KEEP_DISCARDED))
-            .unwrap_or_default();
+        let keep = tail.get(..tail.len().min(KEEP_DISCARDED)).unwrap_or_default();
         let _ = crate::storage::write_atomic(&dir.join(DISCARDED), keep);
     }
     if bytes != HEADER {

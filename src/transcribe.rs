@@ -13,8 +13,7 @@ impl NotesApp {
             return;
         }
         if !self.st.ai.ready() {
-            self.st
-                .say("Add your AI key first — it stays on this device.");
+            self.st.say("Add your AI key first — it stays on this device.");
             return;
         }
         let page = self.page();
@@ -25,20 +24,15 @@ impl NotesApp {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = cancel.clone();
         let (tx, rx) = channel::<TranscribeEvent>();
-        bg_with(
-            jobs::Lane::Io,
-            jobs::Priority::Normal,
-            jobs::CancelToken::from_flag(cancel.clone()),
-            move |_| {
-                let tx_prog = tx.clone();
-                let r = audio::load_wav(&path).and_then(|samples| {
-                    ai::transcribe(&ai, &samples, audio::RATE, &cancel_bg, |done, total| {
-                        let _ = tx_prog.send(TranscribeEvent::Progress(done, total));
-                    })
-                });
-                let _ = tx.send(TranscribeEvent::Done(r));
-            },
-        );
+        bg_with(jobs::Lane::Io, jobs::Priority::Normal, jobs::CancelToken::from_flag(cancel.clone()), move |_| {
+            let tx_prog = tx.clone();
+            let r = audio::load_wav(&path).and_then(|samples| {
+                ai::transcribe(&ai, &samples, audio::RATE, &cancel_bg, |done, total| {
+                    let _ = tx_prog.send(TranscribeEvent::Progress(done, total));
+                })
+            });
+            let _ = tx.send(TranscribeEvent::Done(r));
+        });
         self.st.jobs.transcribe = Some((pid, rec.start, cancel, rx));
         self.st.jobs.transcribe_progress = Some((0, 1));
         self.st.say("Making a transcript…");
@@ -85,34 +79,18 @@ impl NotesApp {
         let width = self.st.p.note_width;
         let Some(page) = self.find_page(pid) else {
             self.st.canvas.heights = heights;
-            self.st
-                .say("The transcript finished, but its page was removed.");
+            self.st.say("The transcript finished, but its page was removed.");
             return;
         };
         let snap = page.clone();
-        let mut y = page
-            .blocks
-            .iter()
-            .map(|b| b.pos[1] + heights.get(&b.id).copied().unwrap_or(40.0) + 18.0)
-            .fold(8.0, f32::max)
-            + 20.0;
+        let mut y = page.blocks.iter().map(|b| b.pos[1] + heights.get(&b.id).copied().unwrap_or(40.0) + 18.0).fold(8.0, f32::max) + 20.0;
         let mut add = |kind: Kind, t: f64, lines: f32| {
             let mut b = block(24.0, y, width, kind);
             b.t = t;
             y += 26.0 * lines + 16.0;
             page.blocks.push(b);
         };
-        add(
-            Kind::Text {
-                text: tf!(
-                    "Transcript · {when}",
-                    when = chrome::format_date(start as u64, true)
-                ),
-                heading: 2,
-            },
-            start,
-            1.0,
-        );
+        add(Kind::Text { text: tf!("Transcript · {when}", when = chrome::format_date(start as u64, true)), heading: 2 }, start, 1.0);
         let paras = ai::paragraphs(&segs);
         let n = paras.len();
         for (t, text) in paras {
@@ -122,9 +100,6 @@ impl NotesApp {
         self.st.canvas.heights = heights;
         self.st.snap(&snap);
         self.st.dirty = true;
-        self.st.say(tf!(
-            "Added a transcript in {n} paragraphs — tap one to hear that moment.",
-            n = n
-        ));
+        self.st.say(tf!("Added a transcript in {n} paragraphs — tap one to hear that moment.", n = n));
     }
 }

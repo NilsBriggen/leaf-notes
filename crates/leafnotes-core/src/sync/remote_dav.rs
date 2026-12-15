@@ -19,37 +19,17 @@ impl DavRemote {
         let url = s.url.trim().trim_end_matches('/');
         validate_http_url(url, s.allow_lan_http)?;
         let agent = agent(quick);
-        let auth = format!(
-            "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(format!(
-                "{}:{}",
-                s.user.trim(),
-                s.password
-            ))
-        );
-        let r = DavRemote {
-            agent,
-            dir: format!("{url}/LeafNotes/"),
-            auth,
-        };
+        let auth = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", s.user.trim(), s.password)));
+        let r = DavRemote { agent, dir: format!("{url}/LeafNotes/"), auth };
         r.mkcol("")?;
         r.mkcol("files/")?;
         r.mkcol("pages/")?;
         Ok(r)
     }
 
-    fn dav(
-        &self,
-        method: &str,
-        path: &str,
-        headers: &[(&str, &str)],
-        body: Option<Vec<u8>>,
-    ) -> Result<ureq::http::Response<ureq::Body>, String> {
+    fn dav(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Result<ureq::http::Response<ureq::Body>, String> {
         let DavRemote { agent, dir, auth } = self;
-        let mut b = ureq::http::Request::builder()
-            .method(method)
-            .uri(format!("{dir}{path}"))
-            .header("authorization", auth.as_str());
+        let mut b = ureq::http::Request::builder().method(method).uri(format!("{dir}{path}")).header("authorization", auth.as_str());
         for (k, v) in headers {
             b = b.header(*k, *v);
         }
@@ -59,9 +39,7 @@ impl DavRemote {
         };
         let resp = r.map_err(|e| tf!("Couldn't reach the sync server: {e}", e = e))?;
         match resp.status().as_u16() {
-            401 | 403 => {
-                Err(crate::tr("The sync server refused the user name or password.").into())
-            }
+            401 | 403 => Err(crate::tr("The sync server refused the user name or password.").into()),
             507 => Err(crate::tr("The sync server is full.").into()),
             _ => Ok(resp),
         }
@@ -71,45 +49,25 @@ impl DavRemote {
         let s = self.dav("MKCOL", path, &[], None)?.status().as_u16();
         match s {
             200..=299 | 301 | 405 => Ok(()),
-            404 | 409 => {
-                Err(crate::tr("The server address doesn't point to a folder on the server.").into())
-            }
-            _ => Err(tf!(
-                "The sync server answered {s} when creating its folder.",
-                s = s
-            )),
+            404 | 409 => Err(crate::tr("The server address doesn't point to a folder on the server.").into()),
+            _ => Err(tf!("The sync server answered {s} when creating its folder.", s = s)),
         }
     }
 }
 
 impl Remote for DavRemote {
     fn get_named_root(&self, name: &str, known: Option<&str>) -> Result<Got, String> {
-        let h: Vec<(&str, &str)> = known
-            .map(|t| vec![("if-none-match", t)])
-            .unwrap_or_default();
+        let h: Vec<(&str, &str)> = known.map(|t| vec![("if-none-match", t)]).unwrap_or_default();
         let mut resp = self.dav("GET", name, &h, None)?;
         match resp.status().as_u16() {
             404 => Ok(Got::Missing),
             304 => Ok(Got::Same),
             200 => {
-                let tag = resp
-                    .headers()
-                    .get("etag")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-                let b = resp
-                    .body_mut()
-                    .with_config()
-                    .limit(1 << 31)
-                    .read_to_vec()
-                    .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
+                let tag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                let b = resp.body_mut().with_config().limit(1 << 31).read_to_vec().map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
                 Ok(Got::Data(b, tag))
             }
-            s => Err(tf!(
-                "The sync server answered {s} when reading the notes.",
-                s = s
-            )),
+            s => Err(tf!("The sync server answered {s} when reading the notes.", s = s)),
         }
     }
 
@@ -121,18 +79,9 @@ impl Remote for DavRemote {
         };
         let resp = self.dav("PUT", LIBRARY_FILE, &h, Some(bytes.to_vec()))?;
         match resp.status().as_u16() {
-            200..=299 => Ok(Put::Done(
-                resp.headers()
-                    .get("etag")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string(),
-            )),
+            200..=299 => Ok(Put::Done(resp.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string())),
             412 => Ok(Put::Changed),
-            s => Err(tf!(
-                "The sync server answered {s} when saving the notes.",
-                s = s
-            )),
+            s => Err(tf!("The sync server answered {s} when saving the notes.", s = s)),
         }
     }
 
@@ -142,34 +91,20 @@ impl Remote for DavRemote {
         match resp.status().as_u16() {
             404 => Ok(None),
             200 => {
-                let b = resp
-                    .body_mut()
-                    .with_config()
-                    .limit(1 << 28)
-                    .read_to_vec()
-                    .map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
+                let b = resp.body_mut().with_config().limit(1 << 28).read_to_vec().map_err(|e| tf!("The download of the notes broke off: {e}", e = e))?;
                 Ok(Some(b))
             }
-            s => Err(tf!(
-                "The sync server answered {s} when reading the notes.",
-                s = s
-            )),
+            s => Err(tf!("The sync server answered {s} when reading the notes.", s = s)),
         }
     }
 
     fn put_page(&self, id: u64, bytes: &[u8]) -> Result<(), String> {
         let name = format!("{id}.json");
-        let s = self
-            .dav("PUT", &format!("pages/{name}"), &[], Some(bytes.to_vec()))?
-            .status()
-            .as_u16();
+        let s = self.dav("PUT", &format!("pages/{name}"), &[], Some(bytes.to_vec()))?.status().as_u16();
         if (200..300).contains(&s) {
             Ok(())
         } else {
-            Err(tf!(
-                "The sync server answered {s} when saving the notes.",
-                s = s
-            ))
+            Err(tf!("The sync server answered {s} when saving the notes.", s = s))
         }
     }
 
@@ -180,20 +115,12 @@ impl Remote for DavRemote {
     }
 
     fn put_file(&self, name: &str, from: &Path) -> Result<(), String> {
-        let data = std::fs::read(from)
-            .map_err(|e| tf!("Couldn't read {name}: {e}", name = name, e = e))?;
-        let s = self
-            .dav("PUT", &format!("files/{name}"), &[], Some(data))?
-            .status()
-            .as_u16();
+        let data = std::fs::read(from).map_err(|e| tf!("Couldn't read {name}: {e}", name = name, e = e))?;
+        let s = self.dav("PUT", &format!("files/{name}"), &[], Some(data))?.status().as_u16();
         if (200..300).contains(&s) {
             Ok(())
         } else {
-            Err(tf!(
-                "The sync server answered {s} when uploading {name}.",
-                s = s,
-                name = name
-            ))
+            Err(tf!("The sync server answered {s} when uploading {name}.", s = s, name = name))
         }
     }
 
@@ -212,11 +139,7 @@ impl Remote for DavRemote {
                     .map(|_| true)
                     .map_err(|e| tf!("The download of {name} broke off: {e}", name = name, e = e))
             }
-            s => Err(tf!(
-                "The sync server answered {s} when downloading {name}.",
-                s = s,
-                name = name
-            )),
+            s => Err(tf!("The sync server answered {s} when downloading {name}.", s = s, name = name)),
         }
     }
 }

@@ -20,12 +20,7 @@ pub fn merge(base: &Store, local: &Store, remote: &Store) -> Result<Store, Strin
         return Ok(s);
     }
     let v = mv(&b, &l, &r, false, None).unwrap_or(l);
-    let mut s: Store = serde_json::from_value(v).map_err(|e| {
-        tf!(
-            "Couldn't combine the changes ({e}); nothing was changed.",
-            e = e
-        )
-    })?;
+    let mut s: Store = serde_json::from_value(v).map_err(|e| tf!("Couldn't combine the changes ({e}); nothing was changed.", e = e))?;
     tidy(&mut s);
     dedupe(&mut s);
     Ok(s)
@@ -60,24 +55,14 @@ fn rescue_locked(s: &mut Store) {
         while i < n.sections.len() {
             let sec = &mut n.sections[i];
             if sec.lock.is_some() && sec.pages.iter().any(|p| p.kind != PageKind::Locked) {
-                let mut pages: Vec<Page> = std::mem::take(&mut sec.pages)
-                    .into_iter()
-                    .filter(|p| p.kind != PageKind::Locked)
-                    .collect();
+                let mut pages: Vec<Page> = std::mem::take(&mut sec.pages).into_iter().filter(|p| p.kind != PageKind::Locked).collect();
                 sec.pages = vec![sec.placeholder()];
                 for p in &mut pages {
                     p.id = new_id();
                     p.other_of = None;
                     reid_page_contents(p);
                 }
-                let copy = Section {
-                    id: new_id(),
-                    name: format!("{} (other device)", sec.name),
-                    color: sec.color,
-                    pages,
-                    lock: None,
-                    locked_files: vec![],
-                };
+                let copy = Section { id: new_id(), name: format!("{} (other device)", sec.name), color: sec.color, pages, lock: None, locked_files: vec![] };
                 n.sections.insert(i + 1, copy);
                 i += 1;
             }
@@ -130,10 +115,7 @@ fn mv(b: &Value, l: &Value, r: &Value, strict: bool, field: Option<&str>) -> Res
             for k in lo.keys().chain(ro.keys().filter(|k| !lo.contains_key(*k))) {
                 match (bo.get(k), lo.get(k), ro.get(k)) {
                     (bv, Some(lv), Some(rv)) => {
-                        out.insert(
-                            k.clone(),
-                            mv(bv.unwrap_or(&Value::Null), lv, rv, strict, Some(k.as_str()))?,
-                        );
+                        out.insert(k.clone(), mv(bv.unwrap_or(&Value::Null), lv, rv, strict, Some(k.as_str()))?);
                     }
                     // removed on one side: gone, unless the other side changed it (then keep the change)
                     (Some(bv), Some(v), None) | (Some(bv), None, Some(v)) => {
@@ -154,28 +136,14 @@ fn mv(b: &Value, l: &Value, r: &Value, strict: bool, field: Option<&str>) -> Res
         }
         (Value::Array(la), Value::Array(ra)) if ids(la) && ids(ra) => {
             let empty = vec![];
-            Ok(Value::Array(merge_ids(
-                b.as_array().filter(|a| ids(a)).unwrap_or(&empty),
-                la,
-                ra,
-                strict,
-                field,
-            )?))
+            Ok(Value::Array(merge_ids(b.as_array().filter(|a| ids(a)).unwrap_or(&empty), la, ra, strict, field)?))
         }
         // `Store::trash` list (no numeric `id`s): keep what either side added, drop what either side removed.
         (Value::Array(la), Value::Array(ra)) if !strict && field == Some("trash") => {
             let empty = vec![];
             let ba = b.as_array().unwrap_or(&empty);
-            let mut out: Vec<Value> = la
-                .iter()
-                .filter(|v| !ba.contains(v) || ra.contains(v))
-                .cloned()
-                .collect();
-            out.extend(
-                ra.iter()
-                    .filter(|v| !ba.contains(v) && !la.contains(v))
-                    .cloned(),
-            );
+            let mut out: Vec<Value> = la.iter().filter(|v| !ba.contains(v) || ra.contains(v)).cloned().collect();
+            out.extend(ra.iter().filter(|v| !ba.contains(v) && !la.contains(v)).cloned());
             Ok(Value::Array(out))
         }
         // `Section::locked_files` manifest (string set): union of both sides so no attachment is lost.
@@ -209,13 +177,7 @@ fn ids(a: &[Value]) -> bool {
 }
 
 /// Linear-time O(|l| + |r|) three-way merge for ID-keyed arrays (notebooks, sections, pages, blocks, strokes, cards, recordings).
-fn merge_ids(
-    b: &[Value],
-    l: &[Value],
-    r: &[Value],
-    strict: bool,
-    field: Option<&str>,
-) -> Result<Vec<Value>, ()> {
+fn merge_ids(b: &[Value], l: &[Value], r: &[Value], strict: bool, field: Option<&str>) -> Result<Vec<Value>, ()> {
     let bm: HashMap<u64, &Value> = b.iter().filter_map(|v| Some((id_of(v)?, v))).collect();
     let rm: HashMap<u64, &Value> = r.iter().filter_map(|v| Some((id_of(v)?, v))).collect();
     let lm: HashMap<u64, &Value> = l.iter().filter_map(|v| Some((id_of(v)?, v))).collect();
@@ -231,11 +193,7 @@ fn merge_ids(
                 let bv = bv.copied().unwrap_or(&Value::Null);
                 // A locked section's pages are one encrypted blob: if changed on both sides, keep both.
                 let lock = |v: &Value| v.get("lock").cloned().unwrap_or(Value::Null);
-                if is_sections
-                    && lock(lv) != lock(bv)
-                    && lock(rv) != lock(bv)
-                    && lock(lv) != lock(rv)
-                {
+                if is_sections && lock(lv) != lock(bv) && lock(rv) != lock(bv) && lock(lv) != lock(rv) {
                     kept.push(lv.clone());
                     kept_ids.insert(i);
                     let copy = section_copy(rv);
@@ -301,8 +259,7 @@ fn merge_ids(
         }
     }
 
-    let mut out =
-        Vec::with_capacity(kept.len() + front.len() + after.values().map(Vec::len).sum::<usize>());
+    let mut out = Vec::with_capacity(kept.len() + front.len() + after.values().map(Vec::len).sum::<usize>());
     out.extend(front);
     for v in kept {
         let i = id_of(&v).unwrap_or_default();
@@ -332,15 +289,7 @@ fn conflict_copy(v: &Value) -> Value {
     c["other_of"] = c["id"].clone();
     c["id"] = new_id().into();
     let t = c["title"].as_str().unwrap_or("").to_string();
-    c["title"] = format!(
-        "{} (other device)",
-        if t.trim().is_empty() {
-            "Untitled page"
-        } else {
-            &t
-        }
-    )
-    .into();
+    c["title"] = format!("{} (other device)", if t.trim().is_empty() { "Untitled page" } else { &t }).into();
     for list in ["blocks", "strokes", "cards", "recordings"] {
         if let Some(a) = c[list].as_array_mut() {
             for x in a {
@@ -377,8 +326,5 @@ pub fn dedupe(s: &mut Store) {
 
 /// Floats and maps compare reliably only after a round trip through JSON text.
 pub(super) fn canon<T: Serialize>(v: &T) -> Value {
-    serde_json::to_vec(v)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or(Value::Null)
+    serde_json::to_vec(v).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
 }

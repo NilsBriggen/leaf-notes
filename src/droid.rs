@@ -17,12 +17,7 @@ fn string(env: &mut Env<'_>, o: JObject<'_>) -> jni::errors::Result<String> {
 pub fn pick(kind: i32, mime: &str, many: bool) -> Result<(), String> {
     with_activity(|env, act| {
         let m = env.new_string(mime)?;
-        env.call_method(
-            &act,
-            JNIString::new("pickFile"),
-            jni::jni_sig!("(ILjava/lang/String;Z)V"),
-            &[kind.into(), (&m).into(), many.into()],
-        )?;
+        env.call_method(&act, JNIString::new("pickFile"), jni::jni_sig!("(ILjava/lang/String;Z)V"), &[kind.into(), (&m).into(), many.into()])?;
         Ok(())
     })
 }
@@ -38,14 +33,7 @@ pub fn take_photo() -> Result<(), String> {
 /// Files picked or shared since the last call: `(kind, clean_display_name, where_the_copy_is)`.
 pub fn incoming() -> Vec<(i32, String, PathBuf)> {
     let text = with_activity(|env, act| {
-        let o = env
-            .call_method(
-                &act,
-                JNIString::new("takeIncoming"),
-                jni::jni_sig!("()Ljava/lang/String;"),
-                &[],
-            )?
-            .l()?;
+        let o = env.call_method(&act, JNIString::new("takeIncoming"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
         string(env, o)
     })
     .unwrap_or_default();
@@ -57,10 +45,7 @@ pub fn incoming() -> Vec<(i32, String, PathBuf)> {
                 Some((n, p)) => (n.to_string(), PathBuf::from(p)),
                 None => {
                     let p = PathBuf::from(rest);
-                    let n = p
-                        .file_name()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default();
+                    let n = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                     (n, p)
                 }
             };
@@ -71,16 +56,7 @@ pub fn incoming() -> Vec<(i32, String, PathBuf)> {
 
 /// Something was picked or shared and waits to be collected.
 pub fn has_incoming() -> bool {
-    with_activity(|env, act| {
-        env.call_method(
-            &act,
-            JNIString::new("hasIncoming"),
-            jni::jni_sig!("()Z"),
-            &[],
-        )?
-        .z()
-    })
-    .unwrap_or(false)
+    with_activity(|env, act| env.call_method(&act, JNIString::new("hasIncoming"), jni::jni_sig!("()Z"), &[])?.z()).unwrap_or(false)
 }
 
 /// Open a file in another app (via a copy in Downloads/Leaf Notes).
@@ -90,21 +66,12 @@ pub fn open(path: &Path, name: &str) {
 
 /// Show the share menu for an exported file (a copy also lands in Downloads/Leaf Notes).
 pub fn share(path: &Path) {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     call_file("shareFile", path, &name)
 }
 
 fn call_file(method: &str, path: &Path, name: &str) {
-    let mime = match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase()
-        .as_str()
-    {
+    let mime = match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
         "pdf" => "application/pdf",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -118,11 +85,7 @@ fn call_file(method: &str, path: &Path, name: &str) {
         _ => "application/octet-stream",
     };
     let _ = with_activity(|env, act| {
-        let (p, n, m) = (
-            env.new_string(path.to_string_lossy())?,
-            env.new_string(name)?,
-            env.new_string(mime)?,
-        );
+        let (p, n, m) = (env.new_string(path.to_string_lossy())?, env.new_string(name)?, env.new_string(mime)?);
         env.call_method(
             &act,
             JNIString::new(method),
@@ -137,12 +100,7 @@ fn call_file(method: &str, path: &Path, name: &str) {
 /// the app shows a "recording" notification (a foreground service in LeafActivity).
 pub fn recording(on: bool) {
     let _ = with_activity(|env, act| {
-        env.call_method(
-            &act,
-            JNIString::new("recording"),
-            jni::jni_sig!("(Z)V"),
-            &[on.into()],
-        )?;
+        env.call_method(&act, JNIString::new("recording"), jni::jni_sig!("(Z)V"), &[on.into()])?;
         Ok(())
     });
 }
@@ -150,14 +108,7 @@ pub fn recording(on: bool) {
 /// The system language ("de", "fr", …).
 pub fn language() -> Option<String> {
     with_activity(|env, act| {
-        let o = env
-            .call_method(
-                &act,
-                JNIString::new("language"),
-                jni::jni_sig!("()Ljava/lang/String;"),
-                &[],
-            )?
-            .l()?;
+        let o = env.call_method(&act, JNIString::new("language"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
         string(env, o)
     })
     .ok()
@@ -166,12 +117,7 @@ pub fn language() -> Option<String> {
 /// Send the app to the background, as Back does in other apps when there is nothing left to close.
 pub fn to_background() {
     let _ = with_activity(|env, act| {
-        env.call_method(
-            &act,
-            JNIString::new("moveTaskToBack"),
-            jni::jni_sig!("(Z)Z"),
-            &[true.into()],
-        )?;
+        env.call_method(&act, JNIString::new("moveTaskToBack"), jni::jni_sig!("(Z)Z"), &[true.into()])?;
         Ok(())
     });
 }
@@ -179,14 +125,7 @@ pub fn to_background() {
 fn crypt(method: &str, input: &str) -> Option<String> {
     with_activity(|env, act| {
         let s = env.new_string(input)?;
-        let o = env
-            .call_method(
-                &act,
-                JNIString::new(method),
-                jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
-                &[(&s).into()],
-            )?
-            .l()?;
+        let o = env.call_method(&act, JNIString::new(method), jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[(&s).into()])?.l()?;
         string(env, o)
     })
     .ok()
@@ -205,14 +144,7 @@ pub fn unprotect(sealed: &str) -> Option<String> {
 /// `None` when it can't be asked.
 pub fn clipboard_text() -> Option<String> {
     with_activity(|env, act| {
-        let o = env
-            .call_method(
-                &act,
-                JNIString::new("getClipboardText"),
-                jni::jni_sig!("()Ljava/lang/String;"),
-                &[],
-            )?
-            .l()?;
+        let o = env.call_method(&act, JNIString::new("getClipboardText"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
         if o.is_null() {
             return Ok(None);
         }
@@ -226,12 +158,7 @@ pub fn clipboard_text() -> Option<String> {
 pub fn set_clipboard_text(text: &str) -> bool {
     with_activity(|env, act| {
         let s = env.new_string(text)?;
-        env.call_method(
-            &act,
-            JNIString::new("setClipboardText"),
-            jni::jni_sig!("(Ljava/lang/String;)V"),
-            &[(&s).into()],
-        )?;
+        env.call_method(&act, JNIString::new("setClipboardText"), jni::jni_sig!("(Ljava/lang/String;)V"), &[(&s).into()])?;
         Ok(())
     })
     .is_ok()
@@ -258,10 +185,7 @@ pub fn ime_pending() -> bool {
 
 /// Called by `ImeView` (Java, UI thread) after it queued something from the keyboard.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_leafnotes_app_ImeView_nativeWake(
-    _env: *mut std::ffi::c_void,
-    _class: *mut std::ffi::c_void,
-) {
+pub extern "system" fn Java_org_leafnotes_app_ImeView_nativeWake(_env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void) {
     IME_PENDING.store(true, std::sync::atomic::Ordering::Release);
     if let Some(c) = IME_WAKE.lock().ok().and_then(|c| c.clone()) {
         c.request_repaint();
@@ -272,12 +196,7 @@ pub extern "system" fn Java_org_leafnotes_app_ImeView_nativeWake(
 /// suggestions). `restart`: a different field or kind of field, so the keyboard starts over.
 pub fn ime_show(secret: bool, restart: bool) {
     let _ = with_activity(|env, act| {
-        env.call_method(
-            &act,
-            JNIString::new("imeShow"),
-            jni::jni_sig!("(ZZ)V"),
-            &[secret.into(), restart.into()],
-        )?;
+        env.call_method(&act, JNIString::new("imeShow"), jni::jni_sig!("(ZZ)V"), &[secret.into(), restart.into()])?;
         Ok(())
     });
 }
@@ -301,14 +220,7 @@ pub fn ime_moved() {
 /// What the keyboard did since the last call (a JSON array, "" when nothing).
 pub fn ime_take() -> String {
     with_activity(|env, act| {
-        let o = env
-            .call_method(
-                &act,
-                JNIString::new("imeTake"),
-                jni::jni_sig!("()Ljava/lang/String;"),
-                &[],
-            )?
-            .l()?;
+        let o = env.call_method(&act, JNIString::new("imeTake"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
         string(env, o)
     })
     .unwrap_or_default()
@@ -330,14 +242,7 @@ pub extern "system" fn Java_org_leafnotes_app_ImeView_nativeInsets(
     ime: i32,
     ime_visible: u8,
 ) {
-    let i = crate::insets::Insets {
-        top,
-        bottom,
-        left,
-        right,
-        ime,
-        ime_visible: ime_visible != 0,
-    };
+    let i = crate::insets::Insets { top, bottom, left, right, ime, ime_visible: ime_visible != 0 };
     if crate::insets::push(i) {
         if let Some(c) = IME_WAKE.lock().ok().and_then(|c| c.clone()) {
             c.request_repaint();
@@ -348,14 +253,7 @@ pub extern "system" fn Java_org_leafnotes_app_ImeView_nativeInsets(
 /// Ask once for the insets known so far: the first frame can come before the first push.
 pub fn insets_pull() {
     let v = with_activity(|env, act| {
-        let o = env
-            .call_method(
-                &act,
-                JNIString::new("getInsets"),
-                jni::jni_sig!("()[I"),
-                &[],
-            )?
-            .l()?;
+        let o = env.call_method(&act, JNIString::new("getInsets"), jni::jni_sig!("()[I"), &[])?.l()?;
         if o.is_null() {
             return Ok(None);
         }
@@ -365,26 +263,14 @@ pub fn insets_pull() {
         Ok(Some(v))
     });
     if let Ok(Some([top, bottom, left, right, ime, vis])) = v {
-        crate::insets::push(crate::insets::Insets {
-            top,
-            bottom,
-            left,
-            right,
-            ime,
-            ime_visible: vis != 0,
-        });
+        crate::insets::push(crate::insets::Insets { top, bottom, left, right, ime, ime_visible: vis != 0 });
     }
 }
 
 /// Writing mode: hide the system bars too (a swipe from the screen's edge shows them for a moment), or bring them back.
 pub fn immersive(on: bool) {
     let _ = with_activity(|env, act| {
-        env.call_method(
-            &act,
-            JNIString::new("immersive"),
-            jni::jni_sig!("(Z)V"),
-            &[on.into()],
-        )?;
+        env.call_method(&act, JNIString::new("immersive"), jni::jni_sig!("(Z)V"), &[on.into()])?;
         Ok(())
     });
 }
@@ -392,12 +278,7 @@ pub fn immersive(on: bool) {
 /// The system bars are drawn by the app now (edge to edge): light icons for a dark page, dark ones for a light page.
 pub fn bars_light(light: bool) {
     let _ = with_activity(|env, act| {
-        env.call_method(
-            &act,
-            JNIString::new("barsLight"),
-            jni::jni_sig!("(Z)V"),
-            &[light.into()],
-        )?;
+        env.call_method(&act, JNIString::new("barsLight"), jni::jni_sig!("(Z)V"), &[light.into()])?;
         Ok(())
     });
 }

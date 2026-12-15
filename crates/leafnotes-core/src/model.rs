@@ -11,20 +11,13 @@ pub fn new_id() -> u64 {
     // the time plus some randomness: two devices started at the same moment still count from different places (and stay below 2^53)
     let mut r = [0u8; 4];
     let _ = getrandom::fill(&mut r);
-    let seed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_micros() as u64)
-        .unwrap_or(1)
-        + u32::from_le_bytes(r) as u64;
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(1) + u32::from_le_bytes(r) as u64;
     let _ = NEXT.compare_exchange(0, seed, Ordering::SeqCst, Ordering::SeqCst);
     NEXT.fetch_add(1, Ordering::SeqCst)
 }
 
 pub fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -55,10 +48,7 @@ pub struct Recording {
 }
 
 pub fn now_f() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 /// Deleted things wait here so a mistaken delete can be restored.
@@ -74,15 +64,8 @@ pub struct Trashed {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum TrashItem {
-    Page {
-        notebook: u64,
-        section: u64,
-        page: Page,
-    },
-    Section {
-        notebook: u64,
-        section: Section,
-    },
+    Page { notebook: u64, section: u64, page: Page },
+    Section { notebook: u64, section: Section },
     Notebook(Notebook),
 }
 
@@ -164,13 +147,7 @@ pub fn collect_page_files(pages: &[Page]) -> Vec<String> {
 impl Section {
     /// The page shown in place of a locked section's pages (its id is the section's, which no page has).
     pub fn placeholder(&self) -> Page {
-        Page {
-            id: self.id,
-            title: "🔒 Locked".into(),
-            created: 0,
-            kind: PageKind::Locked,
-            ..Page::new("")
-        }
+        Page { id: self.id, title: "🔒 Locked".into(), created: 0, kind: PageKind::Locked, ..Page::new("") }
     }
     /// Locked and not opened in this session.
     pub fn sealed(&self) -> bool {
@@ -218,11 +195,7 @@ pub struct DeckCard {
 
 impl DeckCard {
     pub fn new(front: &str, back: &str) -> Self {
-        DeckCard {
-            id: new_id(),
-            front: front.into(),
-            back: back.into(),
-        }
+        DeckCard { id: new_id(), front: front.into(), back: back.into() }
     }
 }
 
@@ -330,11 +303,7 @@ impl Stroke {
             PenKind::Fountain => self.width * (0.35 + 0.65 * p),
             PenKind::Ballpoint => self.width * (0.8 + 0.2 * p),
             PenKind::Pencil => self.width * (0.55 + 0.45 * p),
-            PenKind::Calligraphy => {
-                self.width
-                    * 1.8
-                    * (0.18 + 0.82 * (dy.atan2(dx) - std::f32::consts::FRAC_PI_4).sin().abs())
-            }
+            PenKind::Calligraphy => self.width * 1.8 * (0.18 + 0.82 * (dy.atan2(dx) - std::f32::consts::FRAC_PI_4).sin().abs()),
             PenKind::Marker => self.width * 1.6,
         }
     }
@@ -352,13 +321,7 @@ pub enum PenKind {
 }
 
 impl PenKind {
-    pub const ALL: [PenKind; 5] = [
-        PenKind::Fountain,
-        PenKind::Ballpoint,
-        PenKind::Pencil,
-        PenKind::Calligraphy,
-        PenKind::Marker,
-    ];
+    pub const ALL: [PenKind; 5] = [PenKind::Fountain, PenKind::Ballpoint, PenKind::Pencil, PenKind::Calligraphy, PenKind::Marker];
     pub fn name(self) -> &'static str {
         match self {
             PenKind::Fountain => "Fountain pen",
@@ -380,49 +343,17 @@ pub struct Pen {
 
 pub fn default_pens() -> Vec<Pen> {
     vec![
-        Pen {
-            kind: PenKind::Fountain,
-            color: [30, 41, 59, 255],
-            width: 2.5,
-        },
-        Pen {
-            kind: PenKind::Ballpoint,
-            color: [37, 99, 235, 255],
-            width: 2.0,
-        },
-        Pen {
-            kind: PenKind::Ballpoint,
-            color: [220, 38, 38, 255],
-            width: 2.0,
-        },
-        Pen {
-            kind: PenKind::Pencil,
-            color: [75, 85, 99, 255],
-            width: 2.0,
-        },
-        Pen {
-            kind: PenKind::Calligraphy,
-            color: [15, 118, 110, 255],
-            width: 4.0,
-        },
-        Pen {
-            kind: PenKind::Marker,
-            color: [22, 163, 74, 235],
-            width: 5.0,
-        },
+        Pen { kind: PenKind::Fountain, color: [30, 41, 59, 255], width: 2.5 },
+        Pen { kind: PenKind::Ballpoint, color: [37, 99, 235, 255], width: 2.0 },
+        Pen { kind: PenKind::Ballpoint, color: [220, 38, 38, 255], width: 2.0 },
+        Pen { kind: PenKind::Pencil, color: [75, 85, 99, 255], width: 2.0 },
+        Pen { kind: PenKind::Calligraphy, color: [15, 118, 110, 255], width: 4.0 },
+        Pen { kind: PenKind::Marker, color: [22, 163, 74, 235], width: 5.0 },
     ]
 }
 
-pub const PALETTE: [[u8; 3]; 8] = [
-    [15, 118, 110],
-    [232, 106, 90],
-    [217, 155, 40],
-    [79, 90, 200],
-    [205, 70, 120],
-    [40, 140, 200],
-    [110, 140, 60],
-    [100, 116, 139],
-];
+pub const PALETTE: [[u8; 3]; 8] =
+    [[15, 118, 110], [232, 106, 90], [217, 155, 40], [79, 90, 200], [205, 70, 120], [40, 140, 200], [110, 140, 60], [100, 116, 139]];
 
 impl Page {
     pub fn new(title: &str) -> Self {
@@ -444,12 +375,7 @@ impl Page {
     pub fn plain_text(&self) -> String {
         let mut out = format!("# {}\n\n", self.title);
         let mut blocks: Vec<&Block> = self.blocks.iter().collect();
-        blocks.sort_by(|a, b| {
-            (a.pos[1] / 40.0)
-                .floor()
-                .total_cmp(&(b.pos[1] / 40.0).floor())
-                .then(a.pos[0].total_cmp(&b.pos[0]))
-        });
+        blocks.sort_by(|a, b| (a.pos[1] / 40.0).floor().total_cmp(&(b.pos[1] / 40.0).floor()).then(a.pos[0].total_cmp(&b.pos[0])));
         for b in blocks {
             match b.tag {
                 Tag::Done => out += "☑ ",
@@ -474,10 +400,7 @@ impl Page {
                 }
                 Kind::Table { rows } => {
                     for (i, r) in rows.iter().enumerate() {
-                        let cells: Vec<String> = r
-                            .iter()
-                            .map(|c| c.replace('|', "\\|").replace('\n', " "))
-                            .collect();
+                        let cells: Vec<String> = r.iter().map(|c| c.replace('|', "\\|").replace('\n', " ")).collect();
                         out += &format!("| {} |\n", cells.join(" | "));
                         // Markdown needs the line under the header row to show a table at all
                         if i == 0 {
@@ -488,9 +411,7 @@ impl Page {
                 Kind::Code { lang, code } => out += &format!("```{lang}\n{code}\n```"),
                 Kind::Image { .. } => out += "[image]",
                 Kind::File { name, .. } => out += &format!("[file: {name}]"),
-                Kind::Link { url, title } => {
-                    out += &format!("[{}]({url})", if title.is_empty() { url } else { title })
-                }
+                Kind::Link { url, title } => out += &format!("[{}]({url})", if title.is_empty() { url } else { title }),
             }
             out += "\n\n";
         }
@@ -498,11 +419,7 @@ impl Page {
             out += &format!("[{} handwritten strokes]\n", self.strokes.len());
         }
         for c in &self.cards {
-            out += &format!(
-                "- {} :: {}\n",
-                c.front.replace('\n', " "),
-                c.back.replace('\n', " ")
-            );
+            out += &format!("- {} :: {}\n", c.front.replace('\n', " "), c.back.replace('\n', " "));
         }
         out
     }
@@ -511,18 +428,9 @@ impl Page {
 impl Kind {
     pub fn summary(&self) -> String {
         match self {
-            Kind::Text { text, .. } => text
-                .lines()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("")
-                .trim_start_matches(['#', ' ', '-', '>'])
-                .to_string(),
+            Kind::Text { text, .. } => text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim_start_matches(['#', ' ', '-', '>']).to_string(),
             Kind::Math { src } => src.clone(),
-            Kind::Checklist { items } => items
-                .iter()
-                .map(|i| i.1.as_str())
-                .collect::<Vec<_>>()
-                .join(", "),
+            Kind::Checklist { items } => items.iter().map(|i| i.1.as_str()).collect::<Vec<_>>().join(", "),
             Kind::Table { rows } => rows.first().map(|r| r.join(" · ")).unwrap_or_default(),
             Kind::Code { code, .. } => code.lines().next().unwrap_or("").to_string(),
             Kind::Image { .. } => crate::tr("Picture").into(),
@@ -552,11 +460,7 @@ pub fn page_from_markdown(title: &str, md: &str, width: f32) -> Page {
             Kind::Code { code, .. } => code.lines().count() + 2,
             _ => 3,
         };
-        let w = if matches!(k, Kind::Checklist { .. } | Kind::Table { .. }) {
-            380.0
-        } else {
-            width
-        };
+        let w = if matches!(k, Kind::Checklist { .. } | Kind::Table { .. }) { 380.0 } else { width };
         p.blocks.push(block(24.0, y, w, k));
         y += 26.0 * lines.max(1) as f32 + 18.0;
     }
@@ -571,10 +475,7 @@ pub fn blocks_from_markdown(md: &str) -> Vec<Kind> {
     let flush = |text: &mut String, out: &mut Vec<Kind>| {
         let t = text.trim_matches('\n').to_string();
         if !t.trim().is_empty() {
-            out.push(Kind::Text {
-                text: t,
-                heading: 0,
-            });
+            out.push(Kind::Text { text: t, heading: 0 });
         }
         text.clear();
     };
@@ -588,34 +489,19 @@ pub fn blocks_from_markdown(md: &str) -> Vec<Kind> {
                 code.push(lines[i]);
                 i += 1;
             }
-            out.push(Kind::Code {
-                lang: if lang.is_empty() {
-                    "text".into()
-                } else {
-                    lang.trim().into()
-                },
-                code: code.join("\n"),
-            });
+            out.push(Kind::Code { lang: if lang.is_empty() { "text".into() } else { lang.trim().into() }, code: code.join("\n") });
         } else if (l.starts_with("$$") || l.starts_with("\\["))
             // only when it ends within a few lines: an unclosed $$ stays text instead of swallowing the rest
             && std::iter::once(&l[2..]).chain(lines.iter().skip(i + 1).take(30).map(|x| x.trim())).any(|x| x.ends_with("$$") || x.ends_with("\\]"))
         {
             flush(&mut text, &mut out);
             let mut src = l.to_string();
-            while !(src.len() > 2 && (src.ends_with("$$") || src.ends_with("\\]")))
-                && i + 1 < lines.len()
-            {
+            while !(src.len() > 2 && (src.ends_with("$$") || src.ends_with("\\]"))) && i + 1 < lines.len() {
                 i += 1;
                 src += "\n";
                 src += lines[i].trim();
             }
-            let src = src
-                .trim_start_matches("$$")
-                .trim_end_matches("$$")
-                .trim_start_matches("\\[")
-                .trim_end_matches("\\]")
-                .trim()
-                .to_string();
+            let src = src.trim_start_matches("$$").trim_end_matches("$$").trim_start_matches("\\[").trim_end_matches("\\]").trim().to_string();
             out.push(Kind::Math { src });
         } else if l.starts_with("- [ ]") || l.starts_with("- [x]") || l.starts_with("- [X]") {
             flush(&mut text, &mut out);
@@ -659,16 +545,10 @@ pub fn densify(pts: &[[f32; 3]], step: f32) -> Vec<[f32; 3]> {
     let mut out = Vec::with_capacity(pts.len());
     for w in pts.windows(2) {
         let (a, b) = (w[0], w[1]);
-        let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / step.max(0.5))
-            .ceil()
-            .clamp(1.0, 10_000.0) as usize;
+        let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / step.max(0.5)).ceil().clamp(1.0, 10_000.0) as usize;
         for k in 0..n {
             let t = k as f32 / n as f32;
-            out.push([
-                a[0] + (b[0] - a[0]) * t,
-                a[1] + (b[1] - a[1]) * t,
-                a[2] + (b[2] - a[2]) * t,
-            ]);
+            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
         }
     }
     if let Some(l) = pts.last() {
@@ -681,8 +561,7 @@ pub fn densify(pts: &[[f32; 3]], step: f32) -> Vec<[f32; 3]> {
 pub fn stroke_hit(s: &Stroke, p: [f32; 2], r: f32) -> bool {
     let near = |a: &[f32; 3], b: &[f32; 3]| {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6))
-            .clamp(0.0, 1.0);
+        let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
         (a[0] + dx * t - p[0]).hypot(a[1] + dy * t - p[1]) < r
     };
     match s.points.as_slice() {
@@ -751,11 +630,7 @@ pub fn erase_partial(strokes: &mut Vec<Stroke>, p: [f32; 2], r: f32) -> bool {
         for q in &densify(&s.points, (reach * 0.5).max(1.0)) {
             if hit(q) {
                 if run.len() > 1 {
-                    out.push(Stroke {
-                        id: new_id(),
-                        points: std::mem::take(&mut run),
-                        ..s.clone()
-                    });
+                    out.push(Stroke { id: new_id(), points: std::mem::take(&mut run), ..s.clone() });
                 }
                 run.clear();
             } else {
@@ -763,11 +638,7 @@ pub fn erase_partial(strokes: &mut Vec<Stroke>, p: [f32; 2], r: f32) -> bool {
             }
         }
         if run.len() > 1 {
-            out.push(Stroke {
-                id: new_id(),
-                points: run,
-                ..s
-            });
+            out.push(Stroke { id: new_id(), points: run, ..s });
         }
     }
     *strokes = out;
@@ -792,34 +663,12 @@ pub fn shape_points(shape: Shape, a: [f32; 2], b: [f32; 2]) -> Vec<[f32; 3]> {
             let len = dx.hypot(dy).max(1.0);
             let (ux, uy) = (dx / len, dy / len);
             let h = (len * 0.25).clamp(8.0, 22.0);
-            let wing = |s: f32| {
-                p(
-                    b[0] - h * ux + s * h * 0.55 * uy,
-                    b[1] - h * uy - s * h * 0.55 * ux,
-                )
-            };
-            vec![
-                p(a[0], a[1]),
-                p(b[0], b[1]),
-                wing(1.0),
-                p(b[0], b[1]),
-                wing(-1.0),
-            ]
+            let wing = |s: f32| p(b[0] - h * ux + s * h * 0.55 * uy, b[1] - h * uy - s * h * 0.55 * ux);
+            vec![p(a[0], a[1]), p(b[0], b[1]), wing(1.0), p(b[0], b[1]), wing(-1.0)]
         }
-        Shape::Rect => vec![
-            p(a[0], a[1]),
-            p(b[0], a[1]),
-            p(b[0], b[1]),
-            p(a[0], b[1]),
-            p(a[0], a[1]),
-        ],
+        Shape::Rect => vec![p(a[0], a[1]), p(b[0], a[1]), p(b[0], b[1]), p(a[0], b[1]), p(a[0], a[1])],
         Shape::Ellipse => {
-            let (cx, cy, rx, ry) = (
-                (a[0] + b[0]) / 2.0,
-                (a[1] + b[1]) / 2.0,
-                (b[0] - a[0]).abs() / 2.0,
-                (b[1] - a[1]).abs() / 2.0,
-            );
+            let (cx, cy, rx, ry) = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (b[0] - a[0]).abs() / 2.0, (b[1] - a[1]).abs() / 2.0);
             (0..=48)
                 .map(|i| {
                     let t = i as f32 / 48.0 * std::f32::consts::TAU;
@@ -847,11 +696,7 @@ impl Page {
         self.cards
             .iter()
             .filter(|c| !c.front.trim().is_empty() && !c.back.trim().is_empty())
-            .map(|c| Card {
-                key: format!("card{}", c.id),
-                front: c.front.clone(),
-                back: c.back.clone(),
-            })
+            .map(|c| Card { key: format!("card{}", c.id), front: c.front.clone(), back: c.back.clone() })
             .collect()
     }
 }
@@ -862,41 +707,24 @@ pub const STUDY_DAYS: [u64; 6] = [0, 1, 3, 7, 16, 35];
 fn push_card(cards: &mut Vec<Card>, f: &str, b: &str) {
     let (f, b) = (f.trim().to_string(), b.trim().to_string());
     if !f.is_empty() && !b.is_empty() && !cards.iter().any(|c| c.front == f) {
-        cards.push(Card {
-            key: card_key(&f),
-            front: f,
-            back: b.chars().take(600).collect(),
-        });
+        cards.push(Card { key: card_key(&f), front: f, back: b.chars().take(600).collect() });
     }
 }
 
 /// The progress key of a card written inside notes: a hash of its question, the same on every device
 /// (the question itself would stay readable in the library after its section is locked).
 pub fn card_key(front: &str) -> String {
-    format!(
-        "q{:016x}",
-        front
-            .bytes()
-            .fold(0xcbf29ce484222325u64, |h, x| (h ^ x as u64)
-                .wrapping_mul(0x100000001b3))
-    )
+    format!("q{:016x}", front.bytes().fold(0xcbf29ce484222325u64, |h, x| (h ^ x as u64).wrapping_mul(0x100000001b3)))
 }
 
 fn is_card_key(k: &str) -> bool {
-    k.strip_prefix("card")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        || k.strip_prefix('q')
-            .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+    k.strip_prefix("card").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        || k.strip_prefix('q').is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// Progress saved by older versions under the question text: moved to the hashed key.
 pub fn rekey_study(s: &mut Store) {
-    let old: Vec<String> = s
-        .study
-        .keys()
-        .filter(|k| !is_card_key(k))
-        .cloned()
-        .collect();
+    let old: Vec<String> = s.study.keys().filter(|k| !is_card_key(k)).cloned().collect();
     for k in old {
         if let Some(v) = s.study.remove(&k) {
             s.study.entry(card_key(k.trim())).or_insert(v);
@@ -910,11 +738,7 @@ pub fn rekey_study(s: &mut Store) {
 pub fn flashcards(page: &Page) -> Vec<Card> {
     let mut cards: Vec<Card> = vec![];
     let mut blocks: Vec<&Block> = page.blocks.iter().collect();
-    blocks.sort_by(|a, b| {
-        a.pos[1]
-            .total_cmp(&b.pos[1])
-            .then(a.pos[0].total_cmp(&b.pos[0]))
-    });
+    blocks.sort_by(|a, b| a.pos[1].total_cmp(&b.pos[1]).then(a.pos[0].total_cmp(&b.pos[0])));
     // heading → whatever follows until the next heading
     let mut heading: Option<(String, String)> = None;
     for b in blocks {
@@ -968,29 +792,9 @@ pub fn flashcards(page: &Page) -> Vec<Card> {
                     let marks: Vec<&str> = line.split("==").collect();
                     if marks.len() >= 3 {
                         for k in (1..marks.len() - 1).step_by(2) {
-                            let front: String = marks
-                                .iter()
-                                .enumerate()
-                                .map(|(j, m)| {
-                                    if j == k {
-                                        "______".to_string()
-                                    } else {
-                                        m.to_string()
-                                    }
-                                })
-                                .collect();
+                            let front: String = marks.iter().enumerate().map(|(j, m)| if j == k { "______".to_string() } else { m.to_string() }).collect();
                             // the answer side shows the whole sentence with the answer in bold, not the word alone
-                            let back: String = marks
-                                .iter()
-                                .enumerate()
-                                .map(|(j, m)| {
-                                    if j == k {
-                                        format!("**{m}**")
-                                    } else {
-                                        m.to_string()
-                                    }
-                                })
-                                .collect();
+                            let back: String = marks.iter().enumerate().map(|(j, m)| if j == k { format!("**{m}**") } else { m.to_string() }).collect();
                             push_card(&mut cards, &front, &back);
                         }
                     }
@@ -1003,18 +807,8 @@ pub fn flashcards(page: &Page) -> Vec<Card> {
             }
             Kind::Table { rows } if rows.len() > 1 && rows[0].len() > 1 => {
                 for r in &rows[1..] {
-                    let back: Vec<String> = rows[0]
-                        .iter()
-                        .zip(r)
-                        .skip(1)
-                        .filter(|(_, v)| !v.trim().is_empty())
-                        .map(|(h, v)| format!("**{h}**: {v}"))
-                        .collect();
-                    push_card(
-                        &mut cards,
-                        &format!("{}: {}", rows[0][0], r[0]),
-                        &back.join("\n"),
-                    );
+                    let back: Vec<String> = rows[0].iter().zip(r).skip(1).filter(|(_, v)| !v.trim().is_empty()).map(|(h, v)| format!("**{h}**: {v}")).collect();
+                    push_card(&mut cards, &format!("{}: {}", rows[0][0], r[0]), &back.join("\n"));
                 }
             }
             other => {
@@ -1052,10 +846,7 @@ pub fn scratched(pts: &[[f32; 3]], strokes: &[Stroke]) -> Vec<u64> {
         return vec![];
     }
     let axis = if w >= h { 0 } else { 1 };
-    let path: f32 = pts
-        .windows(2)
-        .map(|q| (q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1]))
-        .sum();
+    let path: f32 = pts.windows(2).map(|q| (q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1])).sum();
     if path < 4.5 * major {
         return vec![];
     }
@@ -1088,35 +879,16 @@ pub fn scratched(pts: &[[f32; 3]], strokes: &[Stroke]) -> Vec<u64> {
     if turns < 5 || avg_leg < major * 0.35 {
         return vec![];
     }
-    let inside = |p: &[f32; 3]| {
-        p[0] >= lo[0] - 4.0 && p[0] <= hi[0] + 4.0 && p[1] >= lo[1] - 4.0 && p[1] <= hi[1] + 4.0
-    };
+    let inside = |p: &[f32; 3]| p[0] >= lo[0] - 4.0 && p[0] <= hi[0] + 4.0 && p[1] >= lo[1] - 4.0 && p[1] <= hi[1] + 4.0;
     // The scribble must tightly cover the stroke (not just graze a wide highlighter or neighboring line).
-    let scribble = Stroke {
-        id: 0,
-        points: pts.to_vec(),
-        color: [0; 4],
-        width: 0.0,
-        highlighter: false,
-        pen: PenKind::Ballpoint,
-        t: 0.0,
-    };
+    let scribble = Stroke { id: 0, points: pts.to_vec(), color: [0; 4], width: 0.0, highlighter: false, pen: PenKind::Ballpoint, t: 0.0 };
     let covered = |s: &Stroke| {
         let hit_r = 4.0 + s.width.min(6.0) * 0.5;
-        s.points
-            .iter()
-            .filter(|q| stroke_hit(&scribble, [q[0], q[1]], hit_r))
-            .count()
-            * 10
-            >= s.points.len() * 6
+        s.points.iter().filter(|q| stroke_hit(&scribble, [q[0], q[1]], hit_r)).count() * 10 >= s.points.len() * 6
     };
     strokes
         .iter()
-        .filter(|s| {
-            !s.points.is_empty()
-                && s.points.iter().filter(|p| inside(p)).count() * 10 >= s.points.len() * 7
-                && covered(s)
-        })
+        .filter(|s| !s.points.is_empty() && s.points.iter().filter(|p| inside(p)).count() * 10 >= s.points.len() * 7 && covered(s))
         .map(|s| s.id)
         .collect()
 }
@@ -1159,28 +931,13 @@ pub fn snap_shape(pts: &[[f32; 3]]) -> Option<(Vec<[f32; 3]>, &'static str)> {
     if dist(a, b) > 0.25 * diag {
         // open: a straight line if nothing strays far from the chord
         let len = dist(a, b);
-        let dev = pts
-            .iter()
-            .map(|q| {
-                ((b[1] - a[1]) * q[0] - (b[0] - a[0]) * q[1] + b[0] * a[1] - b[1] * a[0]).abs()
-                    / len
-            })
-            .fold(0.0, f32::max);
+        let dev = pts.iter().map(|q| ((b[1] - a[1]) * q[0] - (b[0] - a[0]) * q[1] + b[0] * a[1] - b[1] * a[0]).abs() / len).fold(0.0, f32::max);
         let e = level([a[0], a[1]], [b[0], b[1]]);
         return (dev < 0.08 * len).then(|| (vec![flat((a[0], a[1])), flat((e[0], e[1]))], "line"));
     }
     // closed: how round is it? (0 = perfect ellipse through the bounding box)
-    let (cx, cy, rx, ry) = (
-        (x0 + x1) / 2.0,
-        (y0 + y1) / 2.0,
-        (w / 2.0).max(1.0),
-        (h / 2.0).max(1.0),
-    );
-    let err = pts
-        .iter()
-        .map(|p| ((((p[0] - cx) / rx).powi(2) + ((p[1] - cy) / ry).powi(2)).sqrt() - 1.0).abs())
-        .sum::<f32>()
-        / pts.len() as f32;
+    let (cx, cy, rx, ry) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (w / 2.0).max(1.0), (h / 2.0).max(1.0));
+    let err = pts.iter().map(|p| ((((p[0] - cx) / rx).powi(2) + ((p[1] - cy) / ry).powi(2)).sqrt() - 1.0).abs()).sum::<f32>() / pts.len() as f32;
     let ellipse = || {
         let (rx, ry) = if (rx - ry).abs() < 0.15 * rx.max(ry) {
             let r = (rx + ry) / 2.0;
@@ -1203,14 +960,8 @@ pub fn snap_shape(pts: &[[f32; 3]]) -> Option<(Vec<[f32; 3]>, &'static str)> {
         return Some(ellipse());
     }
     // corners: simplify the outline, then drop points where it barely turns
-    let mut poly = rdp(
-        &pts.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(),
-        0.07 * diag,
-    );
-    if poly.len() > 1
-        && (poly[0].0 - poly[poly.len() - 1].0).hypot(poly[0].1 - poly[poly.len() - 1].1)
-            < 0.25 * diag
-    {
+    let mut poly = rdp(&pts.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(), 0.07 * diag);
+    if poly.len() > 1 && (poly[0].0 - poly[poly.len() - 1].0).hypot(poly[0].1 - poly[poly.len() - 1].1) < 0.25 * diag {
         poly.pop();
     }
     loop {
@@ -1243,16 +994,7 @@ pub fn snap_shape(pts: &[[f32; 3]]) -> Option<(Vec<[f32; 3]>, &'static str)> {
                 ang < 0.26 || ang > std::f32::consts::FRAC_PI_2 - 0.26
             });
             if axis {
-                return Some((
-                    vec![
-                        flat((x0, y0)),
-                        flat((x1, y0)),
-                        flat((x1, y1)),
-                        flat((x0, y1)),
-                        flat((x0, y0)),
-                    ],
-                    "box",
-                ));
+                return Some((vec![flat((x0, y0)), flat((x1, y0)), flat((x1, y1)), flat((x0, y1)), flat((x0, y0))], "box"));
             }
             let mut v: Vec<[f32; 3]> = poly.iter().map(|&p| flat(p)).collect();
             v.push(v[0]);
@@ -1287,13 +1029,7 @@ fn rdp(p: &[(f32, f32)], eps: f32) -> Vec<(f32, f32)> {
             ((b.1 - a.1) * q.0 - (b.0 - a.0) * q.1 + b.0 * a.1 - b.1 * a.0).abs() / len
         }
     };
-    let (i, dmax) = p
-        .iter()
-        .enumerate()
-        .skip(1)
-        .take(p.len() - 2)
-        .map(|(i, &q)| (i, d(q)))
-        .fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m });
+    let (i, dmax) = p.iter().enumerate().skip(1).take(p.len() - 2).map(|(i, &q)| (i, d(q))).fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m });
     if dmax > eps {
         let mut left = rdp(&p[..=i], eps);
         left.pop();
@@ -1306,61 +1042,39 @@ fn rdp(p: &[(f32, f32)], eps: f32) -> Vec<(f32, f32)> {
 
 /// A new, empty flashcard deck page.
 pub fn deck_page(title: &str) -> Page {
-    Page {
-        kind: PageKind::Deck,
-        cards: vec![DeckCard::new("", "")],
-        ..Page::new(title)
-    }
+    Page { kind: PageKind::Deck, cards: vec![DeckCard::new("", "")], ..Page::new(title) }
 }
 
 /// Render a PDF's pages to PNG files next to it; returns the file names, one per line
 /// (plus "…N" when the document had more than `max` pages).
 /// Caps render scale to avoid OOM on oversized pages, catches parser/renderer panics, and writes atomically.
 pub fn print_pdf(pdf: &std::path::Path, max: usize) -> Result<String, String> {
-    use hayro::{
-        hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render, PixmapSettings,
-        RenderCache, RenderSettings,
-    };
+    use hayro::{hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render, PixmapSettings, RenderCache, RenderSettings};
     let raw = std::fs::read(pdf).map_err(|e| e.to_string())?;
-    let stem = pdf
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let pdf_dir = pdf
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .to_path_buf();
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        move || -> Result<String, String> {
-            let doc = Pdf::new(raw).map_err(|e| format!("This PDF can't be read ({e:?})"))?;
-            let (cache, settings) = (RenderCache::new(), InterpreterSettings::default());
-            let mut names = vec![];
-            for (i, page) in doc.pages().iter().take(max).enumerate() {
-                let (pw, ph) = page.render_dimensions();
-                let max_dim = pw.max(ph).max(1.0);
-                let scale = (1.6f32).min(3200.0 / max_dim).max(0.2);
-                let pix = PixmapSettings {
-                    x_scale: scale,
-                    y_scale: scale,
-                    bg_color: hayro::vello_cpu::color::palette::css::WHITE,
-                };
-                let png = render(page, &cache, &settings, &RenderSettings::default(), &pix)
-                    .into_png()
-                    .map_err(|e| format!("{e:?}"))?;
-                let name = format!("{stem}-page{}.png", i + 1);
-                crate::storage::write_atomic(&pdf_dir.join(&name), &png)
-                    .map_err(|e| e.to_string())?;
-                names.push(name);
-            }
-            if names.is_empty() {
-                return Err("This PDF has no pages.".into());
-            }
-            if doc.pages().len() > max {
-                names.push(format!("…{}", doc.pages().len()));
-            }
-            Ok(names.join("\n"))
-        },
-    ));
+    let stem = pdf.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let pdf_dir = pdf.parent().unwrap_or_else(|| std::path::Path::new(".")).to_path_buf();
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<String, String> {
+        let doc = Pdf::new(raw).map_err(|e| format!("This PDF can't be read ({e:?})"))?;
+        let (cache, settings) = (RenderCache::new(), InterpreterSettings::default());
+        let mut names = vec![];
+        for (i, page) in doc.pages().iter().take(max).enumerate() {
+            let (pw, ph) = page.render_dimensions();
+            let max_dim = pw.max(ph).max(1.0);
+            let scale = (1.6f32).min(3200.0 / max_dim).max(0.2);
+            let pix = PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
+            let png = render(page, &cache, &settings, &RenderSettings::default(), &pix).into_png().map_err(|e| format!("{e:?}"))?;
+            let name = format!("{stem}-page{}.png", i + 1);
+            crate::storage::write_atomic(&pdf_dir.join(&name), &png).map_err(|e| e.to_string())?;
+            names.push(name);
+        }
+        if names.is_empty() {
+            return Err("This PDF has no pages.".into());
+        }
+        if doc.pages().len() > max {
+            names.push(format!("…{}", doc.pages().len()));
+        }
+        Ok(names.join("\n"))
+    }));
     match res {
         Ok(r) => r,
         Err(_) => Err("This PDF couldn't be rendered (unsupported or damaged content).".into()),
@@ -1368,21 +1082,11 @@ pub fn print_pdf(pdf: &std::path::Path, max: usize) -> Result<String, String> {
 }
 
 pub fn block(x: f32, y: f32, w: f32, kind: Kind) -> Block {
-    Block {
-        id: new_id(),
-        pos: [x, y],
-        width: w,
-        tag: Tag::None,
-        kind,
-        t: now_f(),
-    }
+    Block { id: new_id(), pos: [x, y], width: w, tag: Tag::None, kind, t: now_f() }
 }
 
 fn text(s: &str) -> Kind {
-    Kind::Text {
-        text: s.into(),
-        heading: 0,
-    }
+    Kind::Text { text: s.into(), heading: 0 }
 }
 
 /// First-run content so the app opens on something useful.
@@ -1404,22 +1108,10 @@ pub fn sample() -> Store {
     let wave: Vec<[f32; 3]> = (0..54)
         .map(|i| {
             let x = i as f32 * 4.0;
-            [
-                386.0 + x,
-                352.0 - 22.0 * (x / 18.0).sin(),
-                0.55 + 0.45 * (x / 40.0).sin().abs(),
-            ]
+            [386.0 + x, 352.0 - 22.0 * (x / 18.0).sin(), 0.55 + 0.45 * (x / 40.0).sin().abs()]
         })
         .collect();
-    p.strokes.push(Stroke {
-        id: new_id(),
-        points: wave,
-        color: [37, 99, 235, 255],
-        width: 3.0,
-        highlighter: false,
-        pen: PenKind::Fountain,
-        t: 0.0,
-    });
+    p.strokes.push(Stroke { id: new_id(), points: wave, color: [37, 99, 235, 255], width: 3.0, highlighter: false, pen: PenKind::Fountain, t: 0.0 });
     p.strokes.push(Stroke {
         id: new_id(),
         points: vec![[376.0, 404.0, 1.0], [606.0, 404.0, 1.0]],
@@ -1431,27 +1123,14 @@ pub fn sample() -> Store {
     });
     p.strokes.push(Stroke {
         id: new_id(),
-        points: (0..34)
-            .map(|i| {
-                [
-                    386.0 + i as f32 * 3.0,
-                    452.0 + (i as f32 * 0.7).sin() * 3.0,
-                    1.0,
-                ]
-            })
-            .collect(),
+        points: (0..34).map(|i| [386.0 + i as f32 * 3.0, 452.0 + (i as f32 * 0.7).sin() * 3.0, 1.0]).collect(),
         color: [220, 38, 38, 255],
         width: 2.5,
         highlighter: false,
         pen: PenKind::Fountain,
         t: 0.0,
     });
-    p.blocks.push(block(
-        376.0,
-        388.0,
-        214.0,
-        text("← odd harmonics build a square wave"),
-    ));
+    p.blocks.push(block(376.0, 388.0, 214.0, text("← odd harmonics build a square wave")));
 
     let mut sub = Page::new("Worked example: square wave");
     sub.level = 1;
@@ -1459,124 +1138,50 @@ pub fn sample() -> Store {
         block(24.0, 8.0, 500.0, Kind::Math { src: r"x(t) = \frac{4}{\pi}\sum_{k=0}^{\infty}\frac{\sin((2k+1)t)}{2k+1}".into() }),
         block(24.0, 100.0, 500.0, Kind::Math { src: r"R(\theta) = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix}".into() }),
         block(24.0, 200.0, 500.0, Kind::Math { src: r"|x| = \begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}".into() }),
-
     ];
     let mut deck = Page::new("Fourier — flashcards");
     deck.kind = PageKind::Deck;
     deck.cards = vec![
-        DeckCard::new(
-            "What is a harmonic?",
-            "A whole-number multiple of the base frequency",
-        ),
-        DeckCard::new(
-            "Which harmonics build a square wave?",
-            "Only the **odd** ones",
-        ),
-        DeckCard::new(
-            "Fourier coefficient $a_n$",
-            r"$a_n = \frac{2}{T}\int_0^T f(t)\cos(n\omega t)\,dt$",
-        ),
-        DeckCard::new(
-            "What is the Gibbs phenomenon?",
-            "The overshoot near a jump that never goes away as you add terms",
-        ),
+        DeckCard::new("What is a harmonic?", "A whole-number multiple of the base frequency"),
+        DeckCard::new("Which harmonics build a square wave?", "Only the **odd** ones"),
+        DeckCard::new("Fourier coefficient $a_n$", r"$a_n = \frac{2}{T}\int_0^T f(t)\cos(n\omega t)\,dt$"),
+        DeckCard::new("What is the Gibbs phenomenon?", "The overshoot near a jump that never goes away as you add terms"),
     ];
     let lect = Section {
         id: new_id(),
         name: "Lectures".into(),
         color: PALETTE[0],
-        pages: vec![
-            p,
-            sub,
-            deck,
-            Page::new("Week 2 — Convolution"),
-            Page::new("Week 1 — Intro"),
-        ],
+        pages: vec![p, sub, deck, Page::new("Week 2 — Convolution"), Page::new("Week 1 — Intro")],
         lock: None,
         locked_files: vec![],
     };
     let mut idea = Page::new("App ideas");
-    idea.blocks = vec![block(
-        24.0,
-        8.0,
-        400.0,
-        text("Sketch the onboarding flow with the pen, then convert it."),
-    )];
-    let ideas = Section {
-        id: new_id(),
-        name: "Ideas".into(),
-        color: PALETTE[2],
-        pages: vec![idea],
-        lock: None,
-        locked_files: vec![],
-    };
+    idea.blocks = vec![block(24.0, 8.0, 400.0, text("Sketch the onboarding flow with the pen, then convert it."))];
+    let ideas = Section { id: new_id(), name: "Ideas".into(), color: PALETTE[2], pages: vec![idea], lock: None, locked_files: vec![] };
     let mut q = Page::new("Quick notes");
-    q.blocks = vec![block(
-        24.0,
-        8.0,
-        400.0,
-        text("Tap anywhere on the page to type."),
-    )];
-    let quick = Section {
-        id: new_id(),
-        name: "Quick Notes".into(),
-        color: PALETTE[4],
-        pages: vec![q],
-        lock: None,
-        locked_files: vec![],
-    };
-    let study = Notebook {
-        id: new_id(),
-        name: "Study".into(),
-        color: PALETTE[0],
-        sections: vec![lect, ideas, quick],
-    };
+    q.blocks = vec![block(24.0, 8.0, 400.0, text("Tap anywhere on the page to type."))];
+    let quick = Section { id: new_id(), name: "Quick Notes".into(), color: PALETTE[4], pages: vec![q], lock: None, locked_files: vec![] };
+    let study = Notebook { id: new_id(), name: "Study".into(), color: PALETTE[0], sections: vec![lect, ideas, quick] };
     let mut pl = Page::new("Groceries");
-    pl.blocks = vec![block(
-        24.0,
-        8.0,
-        300.0,
-        Kind::Checklist {
-            items: vec![(false, "Oats".into()), (false, "Lemons".into())],
-        },
-    )];
+    pl.blocks = vec![block(24.0, 8.0, 300.0, Kind::Checklist { items: vec![(false, "Oats".into()), (false, "Lemons".into())] })];
     let personal = Notebook {
         id: new_id(),
         name: "Personal".into(),
         color: PALETTE[3],
-        sections: vec![Section {
-            id: new_id(),
-            name: "Home".into(),
-            color: PALETTE[3],
-            pages: vec![pl],
-            lock: None,
-            locked_files: vec![],
-        }],
+        sections: vec![Section { id: new_id(), name: "Home".into(), color: PALETTE[3], pages: vec![pl], lock: None, locked_files: vec![] }],
     };
-    Store {
-        notebooks: vec![study, personal],
-        trash: vec![],
-        study: Default::default(),
-    }
+    Store { notebooks: vec![study, personal], trash: vec![], study: Default::default() }
 }
 
 /// Attachment names come from other devices: only plain names, never paths.
 pub fn safe_name(n: &str) -> bool {
-    !n.is_empty()
-        && n.len() < 200
-        && !n.starts_with('.')
-        && n.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    !n.is_empty() && n.len() < 200 && !n.starts_with('.') && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 /// An attachment in the files folder. Names that aren't plain (`../x`, from a synced note) never
 /// leave the folder: they name a file that doesn't exist.
 pub fn files_path(name: &str) -> PathBuf {
-    data_dir().join("files").join(if safe_name(name) {
-        name
-    } else {
-        "invalid-name"
-    })
+    data_dir().join("files").join(if safe_name(name) { name } else { "invalid-name" })
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1597,19 +1202,14 @@ pub fn data_dir() -> PathBuf {
     }
     #[cfg(target_os = "android")]
     {
-        return ANDROID_DATA
-            .get()
-            .cloned()
-            .unwrap_or_else(|| PathBuf::from("/data/local/tmp/leafnotes"));
+        return ANDROID_DATA.get().cloned().unwrap_or_else(|| PathBuf::from("/data/local/tmp/leafnotes"));
     }
     #[allow(unreachable_code)]
     {
         let base = if cfg!(windows) {
             std::env::var_os("APPDATA").map(PathBuf::from)
         } else {
-            std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         };
         base.unwrap_or_else(|| PathBuf::from(".")).join("LeafNotes")
     }
@@ -1635,10 +1235,7 @@ pub fn save<T: Serialize>(name: &str, value: &T) -> std::io::Result<()> {
 
 /// Draw strokes onto a white PNG for handwriting recognition.
 pub fn rasterize(strokes: &[&Stroke]) -> Option<Vec<u8>> {
-    let pts = strokes
-        .iter()
-        .filter(|s| !s.highlighter)
-        .flat_map(|s| s.points.iter());
+    let pts = strokes.iter().filter(|s| !s.highlighter).flat_map(|s| s.points.iter());
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for p in pts {
         x0 = x0.min(p[0]);
@@ -1651,15 +1248,9 @@ pub fn rasterize(strokes: &[&Stroke]) -> Option<Vec<u8>> {
     }
     let m = 24.0;
     let scale = (1024.0 / (x1 - x0 + 2.0 * m).max(y1 - y0 + 2.0 * m)).min(2.0);
-    let (w, h) = (
-        ((x1 - x0 + 2.0 * m) * scale) as u32 + 1,
-        ((y1 - y0 + 2.0 * m) * scale) as u32 + 1,
-    );
+    let (w, h) = (((x1 - x0 + 2.0 * m) * scale) as u32 + 1, ((y1 - y0 + 2.0 * m) * scale) as u32 + 1);
     let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255]));
-    for s in strokes
-        .iter()
-        .filter(|s| !s.highlighter && !s.points.is_empty())
-    {
+    for s in strokes.iter().filter(|s| !s.highlighter && !s.points.is_empty()) {
         let r = (s.width * scale * 0.5).max(1.2);
         let map = |p: &[f32; 3]| ((p[0] - x0 + m) * scale, (p[1] - y0 + m) * scale);
         let mut stamp = |cx: f32, cy: f32| {
@@ -1687,9 +1278,7 @@ pub fn rasterize(strokes: &[&Stroke]) -> Option<Vec<u8>> {
         }
     }
     let mut out = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(img)
-        .write_to(&mut out, image::ImageFormat::Png)
-        .ok()?;
+    image::DynamicImage::ImageRgba8(img).write_to(&mut out, image::ImageFormat::Png).ok()?;
     Some(out.into_inner())
 }
 
@@ -1700,12 +1289,7 @@ pub fn move_pages(pages: &mut Vec<Page>, from: usize, to: usize) {
         return;
     }
     let lvl = pages[from].level;
-    let end = from
-        + 1
-        + pages[from + 1..]
-            .iter()
-            .take_while(|p| p.level > lvl)
-            .count();
+    let end = from + 1 + pages[from + 1..].iter().take_while(|p| p.level > lvl).count();
     if (from..end).contains(&to) {
         return;
     }
@@ -1721,21 +1305,13 @@ mod tests {
     use super::*;
     #[test]
     fn old_card_progress_moves_to_hashed_keys() {
-        let mut s = Store {
-            notebooks: vec![],
-            trash: vec![],
-            study: Default::default(),
-        };
+        let mut s = Store { notebooks: vec![], trash: vec![], study: Default::default() };
         let st = CardState { bx: 3, due: 9 };
         s.study.insert("What is a pole?".into(), st);
         s.study.insert("card42".into(), st);
         rekey_study(&mut s);
         assert_eq!(s.study.get(&card_key("What is a pole?")), Some(&st));
-        assert!(
-            s.study.contains_key("card42")
-                && !s.study.contains_key("What is a pole?")
-                && s.study.len() == 2
-        );
+        assert!(s.study.contains_key("card42") && !s.study.contains_key("What is a pole?") && s.study.len() == 2);
         rekey_study(&mut s);
         assert_eq!(s.study.len(), 2, "already converted keys stay");
     }
@@ -1755,23 +1331,13 @@ mod tests {
         let mut v = vec![line];
         assert!(erase_partial(&mut v, [100.0, 0.0], 5.0));
         assert_eq!(v.len(), 2, "cut in two at the middle");
-        assert!(v
-            .iter()
-            .all(|s| s.points.iter().all(|p| (p[0] - 100.0).abs() > 4.0)));
+        assert!(v.iter().all(|s| s.points.iter().all(|p| (p[0] - 100.0).abs() > 4.0)));
         assert!(densify(&[[0.0, 0.0, 1.0], [60.0, 0.0, 1.0]], 6.0).len() >= 11);
     }
     #[test]
     fn dragged_pages_land_where_the_line_shows_with_their_subpages() {
-        let mk = |t: &str, level: u8| Page {
-            level,
-            ..Page::new(t)
-        };
-        let names = |v: &Vec<Page>| {
-            v.iter()
-                .map(|p| p.title.as_str())
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
+        let mk = |t: &str, level: u8| Page { level, ..Page::new(t) };
+        let names = |v: &Vec<Page>| v.iter().map(|p| p.title.as_str()).collect::<Vec<_>>().join(" ");
         let mut v = vec![mk("A", 0), mk("a1", 1), mk("B", 0), mk("C", 0)];
         move_pages(&mut v, 0, 3); // A (and a1) dropped on the line above C
         assert_eq!(names(&v), "B A a1 C");
@@ -1785,16 +1351,8 @@ mod tests {
 
     #[test]
     fn cards_from_pasted_text() {
-        let c =
-            cards_from_text("- cell :: the unit of life\nATP\tenergy\nQ: 2+2?\nA: 4\njunk line");
-        assert_eq!(
-            c,
-            vec![
-                ("cell".into(), "the unit of life".into()),
-                ("ATP".into(), "energy".into()),
-                ("2+2?".into(), "4".into())
-            ]
-        );
+        let c = cards_from_text("- cell :: the unit of life\nATP\tenergy\nQ: 2+2?\nA: 4\njunk line");
+        assert_eq!(c, vec![("cell".into(), "the unit of life".into()), ("ATP".into(), "energy".into()), ("2+2?".into(), "4".into())]);
     }
     #[test]
     fn links_follow_a_renamed_page() {
@@ -1805,99 +1363,32 @@ mod tests {
     #[test]
     fn an_unclosed_equation_stays_text() {
         let k = blocks_from_markdown("$$ x^2\nline two\nline three");
-        assert!(
-            !k.iter().any(|b| matches!(b, Kind::Math { .. })),
-            "nothing swallowed"
-        );
+        assert!(!k.iter().any(|b| matches!(b, Kind::Math { .. })), "nothing swallowed");
         let k = blocks_from_markdown("$$\nx^2\n$$\nafter");
         assert!(matches!(&k[0], Kind::Math { src } if src == "x^2"));
-        assert!(!files_path("../../etc/passwd")
-            .to_string_lossy()
-            .contains("etc"));
+        assert!(!files_path("../../etc/passwd").to_string_lossy().contains("etc"));
     }
     #[test]
     fn scratch_out() {
-        let line = |id, pts: Vec<[f32; 3]>| Stroke {
-            id,
-            points: pts,
-            color: [0, 0, 0, 255],
-            width: 2.0,
-            highlighter: false,
-            pen: PenKind::Ballpoint,
-            t: 0.0,
-        };
-        let word = line(
-            1,
-            (0..20)
-                .map(|i| [100.0 + i as f32 * 3.0, 50.0, 1.0])
-                .collect(),
-        );
-        let far = line(
-            2,
-            (0..20)
-                .map(|i| [400.0 + i as f32 * 3.0, 300.0, 1.0])
-                .collect(),
-        );
+        let line = |id, pts: Vec<[f32; 3]>| Stroke { id, points: pts, color: [0, 0, 0, 255], width: 2.0, highlighter: false, pen: PenKind::Ballpoint, t: 0.0 };
+        let word = line(1, (0..20).map(|i| [100.0 + i as f32 * 3.0, 50.0, 1.0]).collect());
+        let far = line(2, (0..20).map(|i| [400.0 + i as f32 * 3.0, 300.0, 1.0]).collect());
         // a back-and-forth scribble across the word
-        let zag: Vec<[f32; 3]> = (0..48)
-            .map(|i| {
-                [
-                    if i % 2 == 0 { 95.0 } else { 165.0 },
-                    42.0 + i as f32 * 0.35,
-                    1.0,
-                ]
-            })
-            .collect();
+        let zag: Vec<[f32; 3]> = (0..48).map(|i| [if i % 2 == 0 { 95.0 } else { 165.0 }, 42.0 + i as f32 * 0.35, 1.0]).collect();
         assert_eq!(scratched(&zag, &[word.clone(), far.clone()]), vec![1]);
         // a plain stroke over the word is not a scribble
-        let plain: Vec<[f32; 3]> = (0..30)
-            .map(|i| [90.0 + i as f32 * 3.0, 50.0 + i as f32, 1.0])
-            .collect();
+        let plain: Vec<[f32; 3]> = (0..30).map(|i| [90.0 + i as f32 * 3.0, 50.0 + i as f32, 1.0]).collect();
         assert!(scratched(&plain, &[word.clone(), far]).is_empty());
         // a scribble over nothing erases nothing
-        let alone: Vec<[f32; 3]> = zag
-            .iter()
-            .map(|p| [p[0] + 600.0, p[1] + 600.0, 1.0])
-            .collect();
+        let alone: Vec<[f32; 3]> = zag.iter().map(|p| [p[0] + 600.0, p[1] + 600.0, 1.0]).collect();
         assert!(scratched(&alone, std::slice::from_ref(&word)).is_empty());
         // Shading a box (120×100) must NOT delete underlying diagram strokes (Q2 regression).
-        let box_strokes: Vec<Stroke> = (0..5)
-            .map(|k| {
-                line(
-                    10 + k,
-                    (0..20)
-                        .map(|i| [100.0 + i as f32 * 6.0, 40.0 + k as f32 * 22.0, 1.0])
-                        .collect(),
-                )
-            })
-            .collect();
-        let shade: Vec<[f32; 3]> = (0..40)
-            .map(|i| {
-                [
-                    if i % 2 == 0 { 100.0 } else { 220.0 },
-                    40.0 + i as f32 * 2.6,
-                    1.0,
-                ]
-            })
-            .collect();
-        assert!(
-            scratched(&shade, &box_strokes).is_empty(),
-            "shading a diagram box must not erase strokes"
-        );
+        let box_strokes: Vec<Stroke> = (0..5).map(|k| line(10 + k, (0..20).map(|i| [100.0 + i as f32 * 6.0, 40.0 + k as f32 * 22.0, 1.0]).collect())).collect();
+        let shade: Vec<[f32; 3]> = (0..40).map(|i| [if i % 2 == 0 { 100.0 } else { 220.0 }, 40.0 + i as f32 * 2.6, 1.0]).collect();
+        assert!(scratched(&shade, &box_strokes).is_empty(), "shading a diagram box must not erase strokes");
         // A progressive resistor zig-zag advancing left-to-right must NOT erase underlying lines.
-        let resistor: Vec<[f32; 3]> = (0..24)
-            .map(|i| {
-                [
-                    100.0 + i as f32 * 5.0,
-                    50.0 + if i % 2 == 0 { -12.0 } else { 12.0 },
-                    1.0,
-                ]
-            })
-            .collect();
-        assert!(
-            scratched(&resistor, std::slice::from_ref(&word)).is_empty(),
-            "resistor zig-zag must not erase"
-        );
+        let resistor: Vec<[f32; 3]> = (0..24).map(|i| [100.0 + i as f32 * 5.0, 50.0 + if i % 2 == 0 { -12.0 } else { 12.0 }, 1.0]).collect();
+        assert!(scratched(&resistor, std::slice::from_ref(&word)).is_empty(), "resistor zig-zag must not erase");
         // A spiral must NOT erase underlying strokes.
         let spiral: Vec<[f32; 3]> = (0..80)
             .map(|i| {
@@ -1906,10 +1397,7 @@ mod tests {
                 [130.0 + r * a.cos(), 50.0 + r * a.sin(), 1.0]
             })
             .collect();
-        assert!(
-            scratched(&spiral, &[word]).is_empty(),
-            "spiral must not erase"
-        );
+        assert!(scratched(&spiral, &[word]).is_empty(), "spiral must not erase");
     }
     #[test]
     fn rasterizes_and_roundtrips() {
@@ -1945,7 +1433,16 @@ mod tests {
         let mut p = Page::new("t");
         p.blocks = vec![
             block(0.0, 0.0, 300.0, Kind::Text { text: "Fourier".into(), heading: 1 }),
-            block(0.0, 40.0, 300.0, Kind::Text { text: "Sums of sines.\nOhm's law :: V = IR\nQ: Capital of France?\nA: Paris\n**Entropy**: disorder\nThe ==mitochondria== is the powerhouse".into(), heading: 0 }),
+            block(
+                0.0,
+                40.0,
+                300.0,
+                Kind::Text {
+                    text: "Sums of sines.\nOhm's law :: V = IR\nQ: Capital of France?\nA: Paris\n**Entropy**: disorder\nThe ==mitochondria== is the powerhouse"
+                        .into(),
+                    heading: 0,
+                },
+            ),
             block(0.0, 200.0, 300.0, Kind::Math { src: "x^2".into() }),
             block(0.0, 300.0, 300.0, Kind::Table { rows: vec![vec!["Signal".into(), "Period".into()], vec!["Square".into(), "2π".into()]] }),
         ];
@@ -1964,55 +1461,30 @@ mod tests {
         let circle: Vec<[f32; 3]> = (0..=60)
             .map(|i| {
                 let t = i as f32 / 60.0 * std::f32::consts::TAU;
-                [
-                    100.0 + (50.0 + wobble(i)) * t.cos(),
-                    100.0 + (50.0 + wobble(i)) * t.sin(),
-                    1.0,
-                ]
+                [100.0 + (50.0 + wobble(i)) * t.cos(), 100.0 + (50.0 + wobble(i)) * t.sin(), 1.0]
             })
             .collect();
         assert_eq!(snap_shape(&circle).unwrap().1, "circle");
         let mut sq = vec![];
-        for (a, b) in [
-            ((0.0, 0.0), (100.0, 0.0)),
-            ((100.0, 0.0), (100.0, 100.0)),
-            ((100.0, 100.0), (0.0, 100.0)),
-            ((0.0, 100.0), (0.0, 2.0)),
-        ] {
+        for (a, b) in [((0.0, 0.0), (100.0, 0.0)), ((100.0, 0.0), (100.0, 100.0)), ((100.0, 100.0), (0.0, 100.0)), ((0.0, 100.0), (0.0, 2.0))] {
             for i in 0..20 {
                 let t = i as f32 / 20.0;
-                sq.push([
-                    a.0 + (b.0 - a.0) * t + wobble(i),
-                    a.1 + (b.1 - a.1) * t,
-                    1.0,
-                ]);
+                sq.push([a.0 + (b.0 - a.0) * t + wobble(i), a.1 + (b.1 - a.1) * t, 1.0]);
             }
         }
         assert_eq!(snap_shape(&sq).unwrap().1, "box");
         let mut tri = vec![];
-        for (a, b) in [
-            ((0.0, 100.0), (50.0, 0.0)),
-            ((50.0, 0.0), (100.0, 100.0)),
-            ((100.0, 100.0), (2.0, 99.0)),
-        ] {
+        for (a, b) in [((0.0, 100.0), (50.0, 0.0)), ((50.0, 0.0), (100.0, 100.0)), ((100.0, 100.0), (2.0, 99.0))] {
             for i in 0..20 {
                 let t = i as f32 / 20.0;
-                tri.push([
-                    a.0 + (b.0 - a.0) * t,
-                    a.1 + (b.1 - a.1) * t + wobble(i),
-                    1.0,
-                ]);
+                tri.push([a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t + wobble(i), 1.0]);
             }
         }
         assert_eq!(snap_shape(&tri).unwrap().1, "triangle");
-        let line: Vec<[f32; 3]> = (0..30)
-            .map(|i| [i as f32 * 5.0, 10.0 + wobble(i), 1.0])
-            .collect();
+        let line: Vec<[f32; 3]> = (0..30).map(|i| [i as f32 * 5.0, 10.0 + wobble(i), 1.0]).collect();
         let (pts, kind) = snap_shape(&line).unwrap();
         assert_eq!((kind, pts.len()), ("line", 2));
-        let scribble: Vec<[f32; 3]> = (0..40)
-            .map(|i| [i as f32 * 3.0, (i as f32 * 0.9).sin() * 30.0, 1.0])
-            .collect();
+        let scribble: Vec<[f32; 3]> = (0..40).map(|i| [i as f32 * 3.0, (i as f32 * 0.9).sin() * 30.0, 1.0]).collect();
         assert!(snap_shape(&scribble).is_none());
     }
     #[test]
@@ -2023,10 +1495,7 @@ mod tests {
             "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R >>".to_string(),
-            format!(
-                "<< /Length {} >>\nstream\n{content}\nendstream",
-                content.len()
-            ),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
         ];
         let mut pdf = String::from("%PDF-1.4\n");
         let mut offs = vec![];
@@ -2039,10 +1508,7 @@ mod tests {
         for o in offs {
             pdf += &format!("{o:010} 00000 n \n");
         }
-        pdf += &format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            objs.len() + 1
-        );
+        pdf += &format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1);
         let dir = std::env::temp_dir().join(format!("leafnotes-pdf-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doc.pdf");
@@ -2051,16 +1517,8 @@ mod tests {
         assert_eq!(names, "doc-page1.png");
         let img = image::open(dir.join("doc-page1.png")).unwrap().to_rgba8();
         assert_eq!((img.width(), img.height()), (640, 640));
-        assert_eq!(
-            img.get_pixel(320, 320).0,
-            [0, 0, 255, 255],
-            "square drawn blue"
-        );
-        assert_eq!(
-            img.get_pixel(20, 20).0,
-            [255, 255, 255, 255],
-            "paper is white"
-        );
+        assert_eq!(img.get_pixel(320, 320).0, [0, 0, 255, 255], "square drawn blue");
+        assert_eq!(img.get_pixel(20, 20).0, [255, 255, 255, 255], "paper is white");
         let _ = std::fs::remove_dir_all(dir);
     }
     /// Manual check with a real document: LEAFNOTES_PDF=/path/file.pdf cargo test --release -- --ignored real_pdf --nocapture

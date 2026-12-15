@@ -78,11 +78,7 @@ impl NotesApp {
     /// the window (what the page occupies).
     pub(crate) fn writing_handle(&mut self, ctx: &egui::Context, page: Rect) {
         // not while a stroke is under way, under a dialog, or in a PDF export's photograph
-        if !self.st.p.writing_mode
-            || self.st.canvas.current.is_some()
-            || !self.st.modals.is_empty()
-            || self.st.canvas.capture.is_some()
-            || !page.is_positive()
+        if !self.st.p.writing_mode || self.st.canvas.current.is_some() || !self.st.modals.is_empty() || self.st.canvas.capture.is_some() || !page.is_positive()
         {
             return;
         }
@@ -91,20 +87,11 @@ impl NotesApp {
         // the swipe strip: the gap above a tablet's page (nothing is written there, so it costs the page nothing)
         if gap > 0.0 {
             let strip = Rect::from_min_size(page.min, egui::vec2(page.width(), gap));
-            egui::Area::new(Id::unique("writing-edge"))
-                .order(Order::Foreground)
-                .fixed_pos(strip.min)
-                .show(ctx, |ui| {
-                    let r = ui.allocate_rect(strip, Sense::drag());
-                    r.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Button,
-                            true,
-                            tr("Swipe down to show the bars"),
-                        )
-                    });
-                    leave |= swiped(ui, &r);
-                });
+            egui::Area::new(Id::unique("writing-edge")).order(Order::Foreground).fixed_pos(strip.min).show(ctx, |ui| {
+                let r = ui.allocate_rect(strip, Sense::drag());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Swipe down to show the bars")));
+                leave |= swiped(ui, &r);
+            });
         }
         // the handle itself: a pill centred on the page column, 40 dp tall as a target, much smaller to look at
         let pill_h = if gap > 0.0 { gap - 6.0 } else { 20.0 };
@@ -114,17 +101,9 @@ impl NotesApp {
             .fixed_pos(Pos2::new(page.center().x, page.top()))
             .show(ctx, |ui| {
                 let v = ui.visuals();
-                let (fill, line, ink) = (
-                    v.extreme_bg_color,
-                    v.widgets.noninteractive.bg_stroke.color,
-                    v.weak_text_color(),
-                );
-                let (rect, r) =
-                    ui.allocate_exact_size(Vec2::new(HANDLE_W, HANDLE), Sense::click_and_drag());
-                let pill = Rect::from_min_size(
-                    rect.min + Vec2::new(16.0, 0.0),
-                    Vec2::new(HANDLE_W - 32.0, pill_h),
-                );
+                let (fill, line, ink) = (v.extreme_bg_color, v.widgets.noninteractive.bg_stroke.color, v.weak_text_color());
+                let (rect, r) = ui.allocate_exact_size(Vec2::new(HANDLE_W, HANDLE), Sense::click_and_drag());
+                let pill = Rect::from_min_size(rect.min + Vec2::new(16.0, 0.0), Vec2::new(HANDLE_W - 32.0, pill_h));
                 // translucent: the page shows through, and a hover or a press makes it clearer
                 let a = if r.is_pointer_button_down_on() {
                     235
@@ -136,29 +115,15 @@ impl NotesApp {
                 let faint = |c: Color32| Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a);
                 ui.painter().rect(
                     pill,
-                    egui::CornerRadius {
-                        nw: 0,
-                        ne: 0,
-                        sw: 12,
-                        se: 12,
-                    },
+                    egui::CornerRadius { nw: 0, ne: 0, sw: 12, se: 12 },
                     faint(fill),
                     egui::Stroke::new(1.0, faint(line)),
                     egui::StrokeKind::Inside,
                 );
                 let c = pill.center();
-                let chevron = vec![
-                    c + Vec2::new(-6.0, -2.5),
-                    c + Vec2::new(0.0, 3.0),
-                    c + Vec2::new(6.0, -2.5),
-                ];
-                ui.painter().add(egui::Shape::line(
-                    chevron,
-                    egui::Stroke::new(2.0, faint(ink)),
-                ));
-                r.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Show the bars"))
-                });
+                let chevron = vec![c + Vec2::new(-6.0, -2.5), c + Vec2::new(0.0, 3.0), c + Vec2::new(6.0, -2.5)];
+                ui.painter().add(egui::Shape::line(chevron, egui::Stroke::new(2.0, faint(ink))));
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Show the bars")));
                 leave |= r.clicked() || swiped(ui, &r);
             });
         if leave {
@@ -190,24 +155,17 @@ impl NotesApp {
         if now - self.st.nav.write_last > PAUSE {
             self.st.nav.write_since = None;
         } else if now - since >= secs {
-            if self.st.canvas.current.is_none()
-                && self.st.modals.is_empty()
-                && !egui::Popup::is_any_open(ctx)
-                && self.st.canvas.capture.is_none()
-            {
+            if self.st.canvas.current.is_none() && self.st.modals.is_empty() && !egui::Popup::is_any_open(ctx) && self.st.canvas.capture.is_none() {
                 self.set_writing_mode(true);
             }
         } else {
             // look again when the stretch could be long enough (the app sleeps between inputs)
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
-                (since + secs - now).clamp(0.2, 5.0),
-            ));
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64((since + secs - now).clamp(0.2, 5.0)));
         }
     }
 }
 
 /// A drag that has gone down by more than [`SWIPE`] dp from where it began.
 fn swiped(ui: &egui::Ui, r: &egui::Response) -> bool {
-    r.dragged()
-        && matches!((ui.input(|i| i.pointer.press_origin()), r.interact_pointer_pos()), (Some(a), Some(b)) if b.y - a.y > SWIPE)
+    r.dragged() && matches!((ui.input(|i| i.pointer.press_origin()), r.interact_pointer_pos()), (Some(a), Some(b)) if b.y - a.y > SWIPE)
 }
