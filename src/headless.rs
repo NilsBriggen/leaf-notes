@@ -1521,6 +1521,45 @@ mod clickthrough {
 
     type Scene = (&'static str, fn(&mut Harness));
 
+    /// The first page as a recorded lecture: a 25-minute recording, ink written at known moments through it, two
+    /// star flags (a starred note and a "Mark this moment" note) and a `term :: meaning` card.
+    fn lecture_page(h: &mut Harness) {
+        let start = crate::model::now_f() - 1800.0;
+        let page = h.app.page();
+        page.recordings = vec![crate::Recording { id: 777, file: "lecture-777.wav".into(), start, secs: 1500.0 }];
+        // the sample's ink, spread over the lecture, and more of it in bursts
+        let n = page.strokes.len().max(1);
+        for (i, s) in page.strokes.iter_mut().enumerate() {
+            s.t = start + 240.0 + i as f64 * 900.0 / n as f64;
+        }
+        for k in 0..36 {
+            let burst = [300.0, 420.0, 700.0, 1120.0, 1380.0][k % 5];
+            let y = 800.0 + (k / 6) as f32 * 30.0;
+            let x = 40.0 + (k % 6) as f32 * 52.0;
+            page.strokes.push(crate::model::Stroke {
+                id: 9_000 + k as u64,
+                points: (0..10).map(|j| [x + j as f32 * 4.0, y + (j as f32 * 0.9).sin() * 6.0, 0.7]).collect(),
+                color: if k % 7 == 0 { [37, 99, 235, 255] } else { [30, 41, 59, 255] },
+                width: 2.4,
+                highlighter: false,
+                pen: crate::model::PenKind::Ballpoint,
+                t: start + burst + (k / 5) as f64 * 9.0,
+            });
+        }
+        for b in page.blocks.iter_mut() {
+            b.t = start + 120.0 + b.pos[1] as f64;
+        }
+        if let Some(b) = page.blocks.iter_mut().find(|b| b.tag == crate::Tag::Important) {
+            b.t = start + 430.0;
+        }
+        let mut mark = crate::model::block(376.0, 480.0, 232.0, crate::Kind::Text { text: format!("{}  Marked at 11:40", crate::icons::FLAG), heading: 0 });
+        mark.tag = crate::Tag::Important;
+        mark.t = start + 700.0;
+        page.blocks.push(mark);
+        page.blocks.push(crate::model::block(376.0, 560.0, 232.0, crate::Kind::Text { text: "Gibbs overshoot :: about 9 % at every jump".into(), heading: 0 }));
+        h.app.st.cache.derived_dirty = true;
+    }
+
     /// The screens and dialogs the app has, each as a step that brings it up. The gallery draws them and the
     /// finger-target check walks them.
     fn scenes() -> Vec<Scene> {
@@ -1544,6 +1583,69 @@ mod clickthrough {
                 sample_ink(h);
                 h.app.st.canvas.tool = crate::Tool::Pen;
                 h.app.st.canvas.dock.flyout = true;
+            }),
+            // ---- 0.9.0 "Lecture Flow" ----
+            ("slots", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.p.pen_slots[4] = None;
+                h.app.use_slot(1);
+            }),
+            ("radial", |h| {
+                sample_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.p.pen_slots[4] = None;
+                h.app.use_slot(2);
+                settle(h);
+                let at = h.app.st.canvas.sheet.center();
+                let ctx = h.ctx.clone();
+                h.app.open_radial(&ctx, at);
+            }),
+            ("split", |h| {
+                lecture_page(h);
+                h.app.st.p.show_nav = false;
+                let other = h.app.store.notebooks[0].sections[0].pages[1].id;
+                h.app.show_beside(other);
+            }),
+            ("split-70", |h| {
+                lecture_page(h);
+                h.app.st.p.show_nav = false;
+                let other = h.app.store.notebooks[0].sections[0].pages[1].id;
+                h.app.show_beside(other);
+                h.app.st.p.split_ratio = 0.7;
+            }),
+            ("split-drag", |h| {
+                lecture_page(h);
+                h.app.st.p.show_nav = false;
+                let other = h.app.store.notebooks[0].sections[0].pages[1].id;
+                h.app.show_beside(other);
+                settle(h);
+                let over = h.app.st.canvas.sheet.center();
+                let input = h.app.st.canvas.input;
+                h.run(vec![egui::Event::PointerMoved(over)]);
+                h.run(vec![egui::Event::PointerButton { pos: over, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }]);
+                // the press was a mouse's: keep the device's own layout (a finger drags the same way)
+                h.app.st.canvas.input = input;
+                h.run(vec![]);
+                let p = &h.app.store.notebooks[0].sections[0].pages[1];
+                h.app.st.canvas.snippet =
+                    Some(crate::canvas::split::Snippet { from: p.id, title: p.title.clone(), kind: p.blocks[0].kind.clone(), width: p.blocks[0].width });
+            }),
+            ("replay", |h| {
+                lecture_page(h);
+                let (id, start) = (h.app.page().id, h.app.page().recordings[0].start);
+                h.app.st.canvas.replay = Some((id, start + 760.0));
+            }),
+            ("study-pack", |h| {
+                lecture_page(h);
+                h.app.open_study_pack();
+            }),
+            ("backlinks", |h| {
+                let (nb, sec) = (h.app.nb, h.app.sec);
+                h.app.go_to(nb, sec, 1);
+                settle(h);
+                // the capsule layout only: a phone keeps the links in the page menu
+                let _ = h.try_click("Linked from");
             }),
             ("type", |h| {
                 h.app.st.canvas.tool = crate::Tool::Type;
@@ -2917,6 +3019,10 @@ mod clickthrough {
             let mut h = device(w, hgt, ppp);
             let (page, small) = (h.app.st.canvas.sheet, too_small(&h, MIN_TARGET).len());
             lecture(&mut h, false);
+            // 0.9.0: a page with a recording has the ink replay strip under it; the pill itself still costs nothing
+            let strip = h.app.st.canvas.strip_h;
+            assert!(strip == 0.0 || (strip - crate::canvas::scrubber::STRIP_H - 4.0).abs() < 0.5, "{name}: the strip is {strip} dp");
+            let page = egui::Rect::from_min_max(page.min, page.max - egui::vec2(0.0, strip));
             assert_eq!(h.app.st.canvas.sheet, page, "{name}: the page does not move for the recording (the old bar cost ~46 dp)");
             let pill = h.app.st.audio.pill_lift - 20.0;
             assert!((pill - 32.0).abs() < 0.5, "{name}: the collapsed pill is 32 dp tall, not {pill}");
@@ -4929,5 +5035,272 @@ mod clickthrough {
         assert_eq!((focused(&h), kb.up, kb.hides), (None, false, 1));
         kb.frames(&mut h, 120);
         assert_eq!((kb.up, kb.shows), (false, 4), "and it stays down");
+    }
+
+    // ---- 0.9.0 "Lecture Flow" ----
+
+    fn hold(h: &mut Harness, p: egui::Pos2, pressed: bool) {
+        h.run(vec![
+            egui::Event::PointerMoved(p),
+            egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() },
+        ]);
+    }
+
+    fn slot_rect(h: &Harness, i: usize) -> egui::Rect {
+        h.controls
+            .values()
+            .find(|(_, l, _)| l.starts_with(&format!("Favourite pen {}:", i + 1)))
+            .map(|c| c.2)
+            .unwrap_or_else(|| panic!("favourite pen {} on screen", i + 1))
+    }
+
+    #[test]
+    fn the_favourite_pens_sit_in_bar_2_tap_to_use_hold_to_keep_drag_to_reorder() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        h.app.st.canvas.tool = crate::Tool::Pen;
+        settle(&mut h);
+        // five slots, each a full finger target, in one row
+        let rects: Vec<egui::Rect> = (0..5).map(|i| slot_rect(&h, i)).collect();
+        for r in &rects {
+            assert!(r.width() >= 44.0 && r.height() >= 44.0, "slot {r:?} is a 44 dp target");
+            assert!((r.center().y - rects[0].center().y).abs() < 0.5, "one row");
+        }
+        // tap: write with it
+        let want = h.app.st.p.pen_slots[2].expect("a default pen in slot 3");
+        hold(&mut h, rects[2].center(), true);
+        hold(&mut h, rects[2].center(), false);
+        settle(&mut h);
+        assert_eq!(h.app.st.pen().color, want.color, "tapping slot 3 picks its pen");
+        // hold: keep the pen in hand there
+        {
+            let i = h.app.st.p.pen;
+            h.app.st.p.pens[i].color = [10, 200, 30, 255];
+        }
+        {
+            let i = h.app.st.p.pen;
+            h.app.st.p.pens[i].width = 7.5;
+        }
+        hold(&mut h, rects[0].center(), true);
+        for _ in 0..40 {
+            h.run(vec![]);
+        }
+        hold(&mut h, rects[0].center(), false);
+        let kept = h.app.st.p.pen_slots[0].expect("slot 1 kept the pen");
+        assert_eq!((kept.color, kept.width), ([10, 200, 30, 255], 7.5), "holding saved the pen in hand");
+        // drag slot 1 onto slot 4: it moves there and the others close up
+        let before = h.app.st.p.pen_slots;
+        hold(&mut h, rects[0].center(), true);
+        for k in 1..=10 {
+            h.run(vec![egui::Event::PointerMoved(rects[0].center().lerp(rects[3].center(), k as f32 / 10.0))]);
+        }
+        hold(&mut h, rects[3].center(), false);
+        settle(&mut h);
+        let after = &h.app.st.p.pen_slots;
+        assert_eq!(after[3], before[0], "the dragged pen is in slot 4");
+        assert_eq!(after[0], before[1], "the rest moved up");
+        assert_eq!(after[2], before[3]);
+        assert_eq!(after[4], before[4]);
+    }
+
+    #[test]
+    fn the_radial_palette_offers_the_same_pens_and_a_pick_closes_it() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        h.app.st.canvas.tool = crate::Tool::Pen;
+        settle(&mut h);
+        let at = egui::pos2(760.0, 400.0);
+        // an S Pen barrel tap (still, short) on the page opens it there
+        let barrel = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: at, force: Some(1.5) };
+        h.run(vec![egui::Event::PointerMoved(at), barrel(egui::TouchPhase::Start)]);
+        h.run(vec![barrel(egui::TouchPhase::End)]);
+        settle(&mut h);
+        assert_eq!(h.app.st.canvas.radial.map(|r| r.0), Some(at), "a barrel tap opens the quick palette where the pen is");
+        let pens: Vec<(String, egui::Rect)> =
+            h.controls.values().filter(|(_, l, r)| l.starts_with("Favourite pen") && r.center().distance(at) < 120.0).map(|c| (c.1.clone(), c.2)).collect();
+        assert_eq!(pens.len(), 5, "the five favourites around it: {pens:?}");
+        for (l, r) in &pens {
+            assert!(r.width() >= 44.0 && r.height() >= 44.0, "{l}: a 44 dp target ({r:?})");
+        }
+        let (_, r) = pens.iter().find(|(l, _)| l.starts_with("Favourite pen 2:")).expect("pen 2");
+        let want = h.app.st.p.pen_slots[1].expect("pen 2");
+        hold(&mut h, r.center(), true);
+        hold(&mut h, r.center(), false);
+        settle(&mut h);
+        assert_eq!(h.app.st.pen().color, want.color, "the pick is the pen in hand");
+        assert!(h.app.st.canvas.radial.is_none(), "and the palette closes");
+        // Q opens it from the keyboard, Esc closes it
+        h.run(vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::Key { key: egui::Key::Q, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() },
+        ]);
+        assert!(h.app.st.canvas.radial.is_some());
+        h.run(vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        assert!(h.app.st.canvas.radial.is_none());
+    }
+
+    #[test]
+    fn split_view_shows_two_pages_and_a_dragged_note_lands_as_a_linked_snippet() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        h.app.st.p.show_nav = false;
+        settle(&mut h);
+        h.click("Split view: a second page beside this one (Ctrl+\\)");
+        settle(&mut h);
+        let other = h.app.st.p.split_with.expect("split view is on");
+        assert_ne!(other, h.app.page().id);
+        let page = h.app.st.canvas.sheet;
+        let divider = h.controls.values().find(|(_, l, _)| l.starts_with("Split view divider")).map(|c| c.2).expect("the divider");
+        assert!(page.right() <= divider.left() + 1.0, "the page in front stays left of the divider");
+        // 70/30 from the pane's header, then drag the divider back near the middle: it snaps to 50/50
+        h.click("70 / 30");
+        settle(&mut h);
+        assert!((h.app.st.p.split_ratio - 0.7).abs() < 1e-6);
+        let d = h.controls.values().find(|(_, l, _)| l.starts_with("Split view divider")).map(|c| c.2).expect("the divider");
+        hold(&mut h, d.center(), true);
+        for k in 1..=8 {
+            h.run(vec![egui::Event::PointerMoved(egui::pos2(d.center().x - k as f32 * 30.0, d.center().y))]);
+        }
+        let to = egui::pos2(640.0 - 10.0, d.center().y);
+        h.run(vec![egui::Event::PointerMoved(to)]);
+        hold(&mut h, to, false);
+        settle(&mut h);
+        assert!((h.app.st.p.split_ratio - 0.5).abs() < 1e-6, "snapped to 50/50, got {}", h.app.st.p.split_ratio);
+        // drag the first note of the second page onto the page in front
+        let (title, first) = {
+            let p = h.app.find_page(other).expect("the second page");
+            (p.title.clone(), p.blocks.iter().min_by(|a, b| a.pos[1].total_cmp(&b.pos[1])).map(|b| b.id).expect("a note"))
+        };
+        let _ = first;
+        let note = h
+            .controls
+            .values()
+            .filter(|(_, l, _)| l.starts_with("Drag onto your page as a linked snippet"))
+            .map(|c| c.2)
+            .min_by(|a, b| a.top().total_cmp(&b.top()))
+            .unwrap_or_else(|| panic!("the second page's notes can be dragged"));
+        // egui reports a scene's widgets in the scene's own coordinates: map onto the screen
+        let (view, scale) = (h.app.st.canvas.views[&other], h.app.st.canvas.scales[&other]);
+        let header =
+            h.controls.values().find(|(_, l, r)| l.contains(title.trim()) && r.left() > divider.right()).map(|c| c.2).expect("the second page's header");
+        let local = note.left_top() + egui::vec2(20.0, 16.0);
+        let from = egui::pos2(divider.right() + (local.x - view.min.x) * scale, header.bottom() + 2.0 + (local.y - view.min.y) * scale);
+        let n_before = h.app.page().blocks.len();
+        hold(&mut h, from, true);
+        for k in 1..=12 {
+            h.run(vec![egui::Event::PointerMoved(from.lerp(egui::pos2(300.0, 420.0), k as f32 / 12.0))]);
+        }
+        assert!(h.app.st.canvas.snippet.is_some(), "a note of the second page is on its way");
+        hold(&mut h, egui::pos2(300.0, 420.0), false);
+        settle(&mut h);
+        assert!(h.app.st.canvas.snippet.is_none());
+        let added: Vec<&crate::Block> = h.app.page().blocks.iter().skip(n_before).collect();
+        assert!(!added.is_empty(), "the snippet landed on the page in front");
+        let link = format!("[[{}]]", title.trim());
+        assert!(added.iter().any(|b| matches!(&b.kind, crate::Kind::Text { text, .. } if text.contains(&link))), "with a link back to “{title}”");
+        // Swap and Close
+        let front = h.app.page().id;
+        h.click("Swap: bring this page to the front to write on it");
+        settle(&mut h);
+        assert_eq!((h.app.page().id, h.app.st.p.split_with), (other, Some(front)));
+        h.click("Close split view");
+        settle(&mut h);
+        assert!(h.app.st.p.split_with.is_none());
+    }
+
+    #[test]
+    fn the_replay_strip_rewinds_the_ink_and_its_flags_jump_there() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let start = 1_700_000_000.0;
+        {
+            let page = h.app.page();
+            page.recordings = vec![crate::Recording { id: 5, file: "none.wav".into(), start, secs: 600.0 }];
+            let n = page.strokes.len().max(1);
+            for (i, s) in page.strokes.iter_mut().enumerate() {
+                s.t = start + 30.0 + i as f64 * 500.0 / n as f64;
+            }
+            let mut f = crate::model::block(40.0, 900.0, 200.0, crate::Kind::Text { text: "the key bit".into(), heading: 0 });
+            f.tag = crate::Tag::Important;
+            f.t = start + 300.0;
+            page.blocks.push(f);
+        }
+        settle(&mut h);
+        assert!(h.app.st.canvas.strip_h > 0.0, "a recorded page has the strip");
+        let track = h.controls.values().find(|(_, l, _)| l.starts_with("Ink replay")).map(|c| c.2).expect("the track");
+        assert!(track.height() >= 40.0, "the track is a finger target ({track:?})");
+        assert!(track.top() >= h.app.st.canvas.sheet.bottom(), "the strip sits under the page");
+        // tap a third of the way: the page shows its ink as it was then
+        let p = egui::pos2(track.left() + track.width() / 3.0, track.center().y);
+        hold(&mut h, p, true);
+        hold(&mut h, p, false);
+        settle(&mut h);
+        let (id, at) = h.app.st.canvas.replay.expect("replaying");
+        assert_eq!(id, h.app.page().id);
+        assert!((at - (start + 200.0)).abs() < 8.0, "a third into the 10-minute lecture, got {}", at - start);
+        // the flag: a star on the strip, a tap jumps there
+        let star = h.controls.values().find(|(_, l, _)| l.starts_with("Flag at 05:00")).map(|c| c.2).expect("the flag on the strip");
+        assert!(star.width() >= 24.0);
+        hold(&mut h, star.center(), true);
+        hold(&mut h, star.center(), false);
+        settle(&mut h);
+        assert_eq!(h.app.st.canvas.replay.map(|r| r.1), Some(start + 300.0));
+        // Show all leaves the replay
+        h.click("Show all");
+        settle(&mut h);
+        assert!(h.app.st.canvas.replay.is_none());
+    }
+
+    #[test]
+    fn the_study_pack_turns_flags_into_cards_and_exports_them_for_anki() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        {
+            let page = h.app.page();
+            let mut f = crate::model::block(40.0, 900.0, 200.0, crate::Kind::Text { text: "Gibbs overshoot is about 9 %".into(), heading: 0 });
+            f.tag = crate::Tag::Important;
+            f.t = 1_700_000_100.0;
+            page.blocks.push(f);
+        }
+        settle(&mut h);
+        h.app.open_study_pack();
+        settle(&mut h);
+        let Some(ActiveModal::StudyPack(d)) = h.app.st.modals.top() else {
+            panic!("the study pack is open");
+        };
+        assert!(d.cards.iter().any(|c| c.back.contains("Gibbs overshoot")), "the starred note is a card");
+        let n = d.keep.iter().filter(|k| **k).count();
+        let draft = crate::chrome::study_pack::PackDraft { page: d.page, title: d.title.clone(), cards: d.cards.clone(), keep: d.keep.clone() };
+        // the Anki package
+        let out = std::env::temp_dir().join(format!("ln-pack-{}.apkg", std::process::id()));
+        assert_eq!(h.app.export_pack_to(&draft, &out), Ok(n));
+        let bytes = std::fs::read(&out).expect("written");
+        assert_eq!(&bytes[..4], b"PK\x03\x04", "a zip");
+        assert!(bytes.windows(16).any(|w| w == b"collection.anki2"), "with Anki's collection in it");
+        let _ = std::fs::remove_file(&out);
+        // … and as a deck next to the page
+        let decks_before = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.iter().filter(|p| p.kind == crate::PageKind::Deck).count();
+        h.click(&format!("Make deck ({n})"));
+        settle(&mut h);
+        let sec = &h.app.store.notebooks[h.app.nb].sections[h.app.sec];
+        assert_eq!(sec.pages.iter().filter(|p| p.kind == crate::PageKind::Deck).count(), decks_before + 1);
+        assert!(h.app.st.modals.is_empty(), "the dialog closed");
+    }
+
+    #[test]
+    fn the_backlinks_panel_lists_the_linking_line_and_opens_it_beside() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let (nb, sec) = (h.app.nb, h.app.sec);
+        h.app.go_to(nb, sec, 1);
+        settle(&mut h);
+        assert!(!h.app.st.cache.backlink_rows.is_empty(), "the sample's first page links to the second");
+        let row = h.app.st.cache.backlink_rows[0].clone();
+        assert!(row.line.contains("[["), "the row shows the line with the link: {}", row.line);
+        h.click("Linked from");
+        settle(&mut h);
+        h.click("Open it beside this page (split view)");
+        settle(&mut h);
+        assert_eq!(h.app.st.p.split_with, Some(row.id), "the linking page opens beside this one");
     }
 }

@@ -114,6 +114,17 @@ impl NotesApp {
                     if cap_btn(ui, icons::SEARCH, "Search all notes (Ctrl+F)", self.st.nav.spotlight).clicked() {
                         self.open_spotlight();
                     }
+                    let split = self.st.p.split_with.is_some();
+                    if cap_btn(
+                        ui,
+                        icons::COLUMNS,
+                        if split { "Close split view (Ctrl+\\)" } else { "Split view: a second page beside this one (Ctrl+\\)" },
+                        split,
+                    )
+                    .clicked()
+                    {
+                        self.toggle_split();
+                    }
                     if let Some((_, url, notes)) = self.st.jobs.update.clone() {
                         let tip = if notes.is_empty() { tr("Download it").to_string() } else { format!("{notes}\n\n{}", tr("Click to download it.")) };
                         if cap_btn(ui, icons::UPDATE, &tip, false).clicked() {
@@ -330,6 +341,14 @@ impl NotesApp {
                 self.deck_from_notes();
                 ui.close();
             }
+            if ui
+                .add_enabled(!is_deck, egui::Button::new(ti(icons::STACK, "Study pack…")))
+                .tip("Flashcards from this page's star flags and notes, as a deck or for Anki")
+                .clicked()
+            {
+                self.open_study_pack();
+                ui.close();
+            }
             if ui.add_enabled(!is_deck, egui::Button::new(ti(icons::SPARKLE, "Cards with AI"))).clicked() {
                 self.ai_cards();
                 ui.close();
@@ -509,6 +528,9 @@ impl NotesApp {
                 self.width_dots(ui, |w| w.1, |me| &mut me.st.p.hl_width);
             }
             _ => {
+                // the five favourite pens, then the inline colours and widths
+                self.pen_slot_row(ui);
+                cap_div(ui);
                 let cur = self.st.pen().color;
                 for (c, name) in BAR_COLORS {
                     let shown = c4(ink_style::display_color(c, dark));
@@ -914,6 +936,12 @@ pub(crate) fn indirect_texts() -> Vec<&'static str> {
         "Notebooks",
         "New notebook",
         "New page (Ctrl+N)",
+        "Close split view (Ctrl+\\)",
+        "Split view: a second page beside this one (Ctrl+\\)",
+        "Close split view",
+        "Swap: bring this page to the front to write on it",
+        "Show another page here",
+        "Divide the width like this",
     ]);
     v
 }

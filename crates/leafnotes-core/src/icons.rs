@@ -247,6 +247,14 @@ pub const BOLT: &str = "\u{fe2de}";
 pub const BOOK_CLOSED: &str = "\u{fe0e2}";
 /// Phosphor `file-pdf`.
 pub const FILE_PDF: &str = "\u{fe702}";
+/// Phosphor `columns`.
+pub const COLUMNS: &str = "\u{fe546}";
+/// Phosphor `waveform`.
+pub const WAVEFORM: &str = "\u{fe802}";
+/// Phosphor `dots-six-vertical`.
+pub const GRIP: &str = "\u{feae2}";
+/// Phosphor `stack`.
+pub const STACK: &str = "\u{fe466}";
 
 /// Every icon with its name.
 pub const ALL: &[(&str, &str)] = &[
@@ -372,4 +380,8 @@ pub const ALL: &[(&str, &str)] = &[
     ("BOLT", BOLT),
     ("BOOK_CLOSED", BOOK_CLOSED),
     ("FILE_PDF", FILE_PDF),
+    ("COLUMNS", COLUMNS),
+    ("WAVEFORM", WAVEFORM),
+    ("GRIP", GRIP),
+    ("STACK", STACK),
 ];

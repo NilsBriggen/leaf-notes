@@ -174,7 +174,7 @@ fn apply(s: &mut Store, op: &Op, ink: &mut Ink) {
             false
         }
         Op::Study => {
-            s.study.insert(format!("card{id}"), CardState { bx: 2, due: id });
+            s.study.insert(format!("card{id}"), CardState { bx: 2, due: id, ..Default::default() });
             ink.written.insert(format!("card{id}"));
             false
         }

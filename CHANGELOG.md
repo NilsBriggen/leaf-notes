@@ -2,6 +2,33 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.9.0 — 2026-12-15
+
+"Lecture Flow": the pens you use most one tap away, two pages side by side, the lecture replayed with its ink, and flashcards that bring the lecture with them. Everything stays on the device and in your own sync (WebDAV, folder, Drive).
+
+### Favourite pens
+
+- **Five favourite pens in the tool bar**, before the colours: each shows its colour, kind and width. **Tap** to write with it, **hold** to keep the pen in hand there, **drag** one onto another place to reorder (the others close up); tap an empty one to fill it, right-click one to keep the pen there or empty it. They sync with your other settings.
+- **The radial quick palette**: a tap with the S Pen's side button held (still and short, so the eraser it gives when you rub stays as it was), a middle click on the page, or **Q** opens the same five pens in a ring where the pen is. Pick one and it closes; Esc or a tap beside it closes it too.
+
+### Split view
+
+- **Two pages side by side** (Ctrl+\\ or the columns button in the top bar): a PDF next to the notes on it, or two notes. The page in front stays the one you write on; the second one scrolls and zooms on its own.
+- **The divider** drags from 30 % to 75 % and snaps to **50/50** and **70/30**; a double tap swaps between them, and the second page's header has both as buttons, a page picker, **Swap** and **Close**.
+- **Linked snippets**: drag any note, equation, table or picture from the second page onto the page in front. It lands as a copy with a `[[link]]` back to where it came from.
+- **Backlinks**: the link button by the page title counts the pages that link here and lists each with where it lives and the line that links; the columns button beside each opens it in split view.
+
+### Ink replay
+
+- **A strip under recorded pages** shows when the ink was written (bars), where the recordings run (a band) and the page's **star flags** (Important notes and "Mark this moment").
+- **Tap or drag** it to see the page as it was then: what came later fades out, and the recording plays from that moment. A star jumps to its note and its moment. **Show all** brings the page back.
+
+### Study pack and Anki
+
+- **Study pack** (page menu or the Study button's menu) proposes flashcards from the page: each star flag becomes a card with **the ink written around it** (45 s before, 15 s after) as a picture and **the recording around it** as a clip; `term :: meaning` notes and starred notes become text cards. Untick any you don't want.
+- **Make deck** keeps them next to the page; the card shows the ink and plays the clip. Rating now follows **SM-2** (1 day, 6 days, then about 2.5 times longer, adjusted by how hard you found it).
+- **Export to Anki (.apkg)** writes a package for Anki or AnkiDroid with the pictures, the clips and your progress; maths shows in Anki's MathJax. Exporting again updates the same notes instead of adding copies.
+
 ## 0.8.0 — 2026-12-15
 
 A new layout for tablets and computers, after Goodnotes 6 with Apple's glass: two bars over a soft green ground, the notebooks, the page list and the page side by side under them. Phones keep their one-row layout.

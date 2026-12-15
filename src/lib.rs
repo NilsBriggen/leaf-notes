@@ -296,6 +296,12 @@ pub(crate) struct Prefs {
     pub ink_autohide: bool,
     /// The capsule layout's tool bar sits at the bottom of the window (Apple Notes) instead of under the top bar.
     pub toolbar_bottom: bool,
+    /// Five favourite pens: Bar 2 and the radial quick palette.
+    pub pen_slots: chrome::pen_slots::Slots,
+    /// Split view: the page shown beside the one in front (none: split view is off).
+    pub split_with: Option<u64>,
+    /// Split view: the share of the width the page in front takes (0.5 or 0.7, or wherever the divider was dragged).
+    pub split_ratio: f32,
 }
 
 impl Prefs {
@@ -383,6 +389,9 @@ impl Default for Prefs {
             ink_dock_edge: chrome::ink_dock::Edge::default(),
             ink_autohide: true,
             toolbar_bottom: false,
+            pen_slots: chrome::pen_slots::default_slots(),
+            split_with: None,
+            split_ratio: 0.5,
         }
     }
 }

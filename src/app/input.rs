@@ -10,7 +10,7 @@ impl NotesApp {
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             let lock_busy = matches!(self.st.locks.pending, Some(PendingLockOp::Lock { .. }));
-            if self.st.canvas.popup.take().is_some() {
+            if self.st.canvas.radial.take().is_some() || self.st.canvas.popup.take().is_some() {
                 return;
             }
             if self.st.canvas.capture.is_some() {
@@ -80,6 +80,17 @@ impl NotesApp {
             if key(Key::L) {
                 self.st.canvas.tool = Tool::Lasso;
             }
+            // the radial quick palette of the favourite pens, at the pointer (or the middle of the page)
+            if key(Key::Q) && self.st.canvas.radial.take().is_none() {
+                let at = ctx.input(|i| i.pointer.latest_pos()).filter(|p| self.st.canvas.sheet.contains(*p)).unwrap_or_else(|| {
+                    if self.st.canvas.sheet.is_positive() {
+                        self.st.canvas.sheet.center()
+                    } else {
+                        ctx.content_rect().center()
+                    }
+                });
+                self.open_radial(ctx, at);
+            }
             if !self.st.canvas.selected.is_empty() && (key(Key::Delete) || key(Key::Backspace)) {
                 self.delete_selected_ink();
             }
@@ -136,6 +147,9 @@ impl NotesApp {
         }
         if cmd(Key::N) {
             self.new_page(None);
+        }
+        if !typing && cmd(Key::Backslash) {
+            self.toggle_split();
         }
         let (nb, sec, pg) = (self.nb, self.sec, self.pg);
         let pages = self.store.notebooks[nb].sections[sec].pages.len();
@@ -209,6 +223,8 @@ impl NotesApp {
         let lock_busy = matches!(self.st.locks.pending, Some(PendingLockOp::Lock { .. }));
         if egui::Popup::is_any_open(ctx) {
             egui::Popup::close_all(ctx);
+        } else if self.st.canvas.radial.is_some() {
+            self.st.canvas.radial = None;
         } else if self.st.canvas.popup.take().is_some() {
         } else if self.st.canvas.capture.is_some() {
             self.cancel_capture("PDF export cancelled.");

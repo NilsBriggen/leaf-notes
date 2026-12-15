@@ -445,6 +445,13 @@ pub fn rename_refs<'a>(pages: impl IntoIterator<Item = &'a mut Page>, map: &Hash
                 r.file = n.clone();
             }
         }
+        for c in &mut p.cards {
+            for f in c.img.iter_mut().chain(c.clip.as_mut().map(|k| &mut k.file)) {
+                if let Some(n) = map.get(f.as_str()) {
+                    *f = n.clone();
+                }
+            }
+        }
     }
 }
 

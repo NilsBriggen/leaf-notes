@@ -1,7 +1,7 @@
 //! The card editor of a flashcard deck page.
 
 use crate::*;
-use eframe::egui::RichText;
+use eframe::egui::{Rect, RichText, Sense};
 
 /// The card editor of a flashcard deck. Returns true when "Study" is pressed.
 pub(crate) fn deck_view(ui: &mut egui::Ui, page: &mut Page, st: &mut St, study: &std::collections::HashMap<String, CardState>) -> bool {
@@ -178,6 +178,25 @@ pub(crate) fn deck_view(ui: &mut egui::Ui, page: &mut Page, st: &mut St, study: 
                         ui.columns(2, |cols| {
                             draw_side(&mut cols[0], 0, tr("FRONT"), &mut c.front, tr("Question or term"));
                             draw_side(&mut cols[1], 1, tr("BACK"), &mut c.back, tr("Answer"));
+                        });
+                    }
+                    // a card from a lecture: the ink picture and the recording it carries
+                    if c.img.is_some() || c.clip.is_some() {
+                        ui.horizontal_wrapped(|ui| {
+                            if let Some(file) = c.img.clone() {
+                                if let Some(t) = super::split::texture(ui, st, &file) {
+                                    let s = t.size_vec2();
+                                    let h = 56.0;
+                                    let (r, _) = ui.allocate_exact_size(Vec2::new((h * s.x / s.y.max(1.0)).min(220.0), h), Sense::hover());
+                                    ui.painter().rect_filled(r, 6.0, Color32::WHITE);
+                                    ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                                }
+                            }
+                            if let Some(k) = &c.clip {
+                                ui.label(
+                                    RichText::new(tfi!(icons::WAVEFORM, "{len} s of the recording", len = format!("{:.0}", k.to - k.from))).size(12.0).weak(),
+                                );
+                            }
                         });
                     }
                 });

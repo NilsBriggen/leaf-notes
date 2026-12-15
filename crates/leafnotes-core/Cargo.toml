@@ -1,6 +1,6 @@
 [package]
 name = "leafnotes-core"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 description = "Headless core of Leaf Notes: notes model, on-disk storage, sync and the vault. No UI dependencies."
 authors = ["Nils Briggen"]
@@ -25,6 +25,8 @@ zeroize = { version = "1", features = ["derive"] }
 # zeroize: scrubs the AES key schedule and the GHASH key on drop (the `ring` AEAD keeps both unscrubbed)
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
 hkdf = "0.13"
+rusqlite = { version = "0.37", features = ["bundled"] }
+crc32fast = "1.5"
 
 [target.'cfg(windows)'.dependencies]
 # the system language ("Same as system")

@@ -3,7 +3,7 @@ members = [".", "crates/leafnotes-core"]
 
 [package]
 name = "leafnotes"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 description = "Notes with pen, maths, recordings and flashcards"
 authors = ["Nils Briggen"]
@@ -18,7 +18,7 @@ name = "leafnotes"
 path = "src/main.rs"
 
 [dependencies]
-leafnotes-core = { version = "0.8.0", path = "crates/leafnotes-core" }
+leafnotes-core = { version = "0.9.0", path = "crates/leafnotes-core" }
 
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "links"] }
 serde = { version = "1", features = ["derive"] }

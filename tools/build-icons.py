@@ -65,6 +65,8 @@ ICONS = [
     ("MIC", "microphone", ""), ("SHAPES", "shapes", ""), ("TEXT_B", "text-b", ""),
     ("TEXT_ITALIC", "text-italic", ""), ("TEXT_H", "text-h", ""), ("LIST_CHECKS", "list-checks", ""),
     ("BOLT", "lightning", ""), ("BOOK_CLOSED", "book", ""), ("FILE_PDF", "file-pdf", ""),
+    ("COLUMNS", "columns", ""), ("WAVEFORM", "waveform", ""), ("GRIP", "dots-six-vertical", ""),
+    ("STACK", "stack", ""),
 ]
 FILL_SHIFT = 0x1000
 BASE = 0xF0000  # code points of the icons: plane 15, private use
@@ -150,7 +152,7 @@ def main(src: Path) -> None:
         seen.add(const)
         lines.append(f"/// Phosphor `{name}`{' (filled)' if weight == 'fill' else ''}.")
         lines.append(f'pub const {const}: &str = "\\u{{{cp:x}}}";')
-    lines += ["", "/// Every icon with its name.", "#[cfg(test)]", "pub const ALL: &[(&str, &str)] = &["]
+    lines += ["", "/// Every icon with its name.", "pub const ALL: &[(&str, &str)] = &["]
     lines += [f'    ("{c}", {c}),' for c, *_ in entries]
     lines.append("];")
     (root / "crates" / "leafnotes-core" / "src" / "icons.rs").write_text("\n".join(lines) + "\n")
