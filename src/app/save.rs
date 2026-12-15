@@ -180,7 +180,7 @@ impl NotesApp {
                         }
                         if conflicts > 0 {
                             self.st.warn(tf!(
-                                "{n} page(s) were changed on two devices at once. Both versions are kept (the other device's is marked “(other device)”): open Sync conflicts in the sidebar to compare them and keep one.",
+                                "{n} change(s) were made on two devices at once. Both versions are kept: a page as “… (other device)” (open Sync conflicts in the sidebar to compare them and keep one), a paragraph, stroke or page title twice on its page (the other title as a heading at the bottom).",
                                 n = conflicts
                             ));
                         }

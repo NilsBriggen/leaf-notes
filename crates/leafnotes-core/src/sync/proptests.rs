@@ -331,6 +331,58 @@ fn real_sync(cfg: &SyncSettings, home: &std::path::Path, notes: &Store, first: O
     }
 }
 
+/// Two devices in sync each rename the same page, then both sync (through a real shared folder,
+/// with and without other changes in the same round): both titles are still on both devices, the
+/// devices agree, and syncing again settles the copy without losing or doubling it.
+#[test]
+fn two_devices_retitling_the_same_page_keep_both_titles() {
+    for add_section in [false, true] {
+        let shared = tmp("shared");
+        let homes = [tmp("a"), tmp("b")];
+        let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), ..Default::default() };
+        let sync = |i: usize, n: &Store, first: Option<First>| real_sync(&cfg, &homes[i], n, first).unwrap();
+        let mut a = sync(0, &base_store(), None);
+        let mut b = sync(1, &base_store(), Some(First::UseShared));
+        if add_section {
+            a.notebooks[0].sections.push(section(5_000, "new section", vec![page(5_001, "first", vec![text_block(5_002, "hello")])]));
+        }
+        pages_mut(&mut b).into_iter().find(|p| p.id == 101).unwrap().title.push_str(" WORD-FROM-B");
+        pages_mut(&mut a).into_iter().find(|p| p.id == 101).unwrap().title.push_str(" WORD-FROM-A");
+        for _ in 0..2 {
+            a = sync(0, &a, None);
+            b = sync(1, &b, None);
+        }
+        assert!(same(&a, &b), "the two devices differ (add_section={add_section})");
+        let count = |s: &Store, w: &str| serde_json::to_string(&(&s.notebooks, &s.trash)).unwrap().matches(w).count();
+        for s in [&a, &b] {
+            assert_eq!(count(s, "WORD-FROM-A"), 1, "A's title (add_section={add_section})");
+            assert_eq!(count(s, "WORD-FROM-B"), 1, "B's title (add_section={add_section})");
+            let p = s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).find(|p| p.id == 101).unwrap();
+            let blocks = serde_json::to_string(&p.blocks).unwrap();
+            // one title is the page's, the other a block on the same page (not some other page)
+            assert!(
+                p.title.contains("WORD-FROM-") && blocks.contains("WORD-FROM-") && !blocks.contains(p.title.as_str()),
+                "both on page 101: {:?} / {blocks}",
+                p.title
+            );
+        }
+        // once more each: settled, still both titles once, and then nothing left to do
+        for _ in 0..2 {
+            a = sync(0, &a, None);
+            b = sync(1, &b, None);
+        }
+        assert!(same(&a, &b));
+        assert_eq!((count(&a, "WORD-FROM-A"), count(&a, "WORD-FROM-B")), (1, 1));
+        match run(&cfg, &homes[0], &a, None, false) {
+            Ok(Outcome::Synced { up, changed, .. }) => assert!(up == 0 && !changed),
+            _ => panic!("a quiet sync failed"),
+        }
+        for d in [shared, homes[0].clone(), homes[1].clone()] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 12, ..ProptestConfig::default() })]
 
