@@ -8,7 +8,7 @@
 //!   the next round. Other servers get the file under a temporary name, moved into place once
 //!   complete, so no device ever downloads half a recording;
 //! - downloads are checked against the size the server announced.
-use super::remote::{agent, hash, save_download, Area, Got, Listing, Put, Remote, TRASH_DIR};
+use super::remote::{agent, hash, save_download, Area, Got, Listing, Put, Remote, LOGS_DIR, TRASH_DIR};
 use super::resume::{read_chunk, Chunking, Journal};
 use super::retry::{passing_status, passing_transport, retry_after, skew, with_backoff, Backoff, ErrKind, SResult, Step, SyncError};
 use super::settings::SyncSettings;
@@ -440,6 +440,43 @@ impl Remote for DavRemote {
 
     fn list(&self, area: Area) -> SResult<Option<Listing>> {
         self.list_path(&format!("{}/", area.dir()), area.dir(), false)
+    }
+
+    fn keeps_logs(&self) -> bool {
+        true
+    }
+
+    fn get_log(&self, name: &str) -> SResult<Option<Vec<u8>>> {
+        let mut resp = self.dav("GET", &format!("{LOGS_DIR}/{name}"), &[], Body::Empty)?;
+        match resp.status().as_u16() {
+            404 => Ok(None),
+            200 => Ok(Some(read_body(&mut resp, 1 << 28)?)),
+            s => Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when reading the notes.", s = s))),
+        }
+    }
+
+    fn put_log(&self, name: &str, bytes: &[u8]) -> SResult<()> {
+        let path = format!("{LOGS_DIR}/{name}");
+        let mut s = self.dav("PUT", &path, &[], Body::Bytes(bytes))?.status().as_u16();
+        // `logs/` isn't there yet (made when first needed, so older servers' set-up stays the same)
+        if s == 404 || s == 409 {
+            self.mkcol(&format!("{LOGS_DIR}/"))?;
+            s = self.dav("PUT", &path, &[], Body::Bytes(bytes))?.status().as_u16();
+        }
+        if ok(s) {
+            Ok(())
+        } else {
+            Err(SyncError::new(ErrKind::Other, tf!("The sync server answered {s} when saving the notes.", s = s)))
+        }
+    }
+
+    fn list_logs(&self) -> SResult<Option<Listing>> {
+        self.list_path(&format!("{LOGS_DIR}/"), LOGS_DIR, true)
+    }
+
+    fn delete_log(&self, name: &str) -> SResult<()> {
+        let _ = self.dav("DELETE", &format!("{LOGS_DIR}/{name}"), &[], Body::Empty);
+        Ok(())
     }
 }
 

@@ -22,11 +22,18 @@
 #[cfg(test)]
 mod faults;
 mod health;
+mod history;
+mod logsync;
 mod maint;
 mod merge;
 #[cfg(test)]
 mod mock_http;
 mod oauth;
+pub mod oplog;
+#[cfg(test)]
+mod oplog_props;
+#[cfg(test)]
+mod oplog_rounds;
 #[cfg(test)]
 mod proptests;
 mod remote;
@@ -45,7 +52,8 @@ mod lease;
 pub(crate) use lease::device_id;
 
 pub use health::{load as health, summary as health_summary, Health};
-pub use maint::{clean_up, finding_text, verify, verify_summary, Check, Finding, Fix, GcReport, Problem, VerifyReport, GC_GRACE_SECS};
+pub use history::{from_shared_trash, history, insert_restored, page_at, restore_at, shared_history, shared_page_at, shared_trash, History, RestorePoint};
+pub use maint::{clean_up, finding_text, verify, verify_summary, Check, Finding, Fix, GcReport, Problem, VerifyReport, GC_GRACE_SECS, STALE_DEVICE_MS};
 pub use merge::dedupe;
 pub use merge::merge;
 pub use oauth::{google_finish, google_ready, google_revoke, google_start, SignIn};

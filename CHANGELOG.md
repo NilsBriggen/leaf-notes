@@ -2,9 +2,9 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
-## Unreleased — 0.9.0 "Lecture Flow" (engine)
+## 0.9.0 — 2026-12-15 "Lecture Flow"
 
-The core engine for the 0.9.0 lecture workflow, all on this device (no relay). The screens for the scroller, the scrubber and the PDF update are the UI team's part of 0.9.0; what is here is what they build on.
+"Lecture Flow": the pens you use most one tap away, two pages side by side, the lecture replayed with its ink, flashcards that bring the lecture with them, and a notes folder that merges between your devices. Everything stays on your devices and in your own sync (WebDAV, folder or Drive), with no relay. The continuous scroller, PDF deck update, unified search and group commit are engine pieces in `leafnotes-core` in this release (tested, not yet on a screen); the rest is in the app.
 
 ### Ink that remembers the lecture
 - While a recording runs, every stroke is stamped with the **audio clock**: which recording and how many milliseconds into it the pen went down, counted from the samples that reached the file (not from the wall clock, which jumps and drifts). Tapping a stroke seeks the player to exactly that sample. Ink from before 0.9.0 still seeks, by its wall-clock time, with the old two seconds of lead-in. Older apps ignore the new `audio` field.
@@ -22,7 +22,6 @@ The core engine for the 0.9.0 lecture workflow, all on this device (no relay). T
 - **Group commit** (`GroupCommit`, about 8 ms): saves that arrive together are written as one journal transaction and one flush; every caller still returns only when its data is on the disk. A refused change can't spoil anyone else's.
 - **The tile cache gives memory back by distance × age** when the system asks (`SharedTiles::apply_pressure`, with Android's `onTrimMemory` levels), and never touches the tiles in view or the ring around them, nor goes below a floor, so scrolling never stalls.
 
-## Unreleased — 0.9.0 (device, backup & release part)
 
 ### Encrypted backup of everything
 
@@ -46,9 +45,6 @@ The core engine for the 0.9.0 lecture workflow, all on this device (no relay). T
 
 - The background job runner tells time through a `Clock`; its tests run on a fake clock that only moves when the test says so. Two tests that failed now and then on a busy machine (about 4 runs in 100) no longer can: 400 runs side by side, no failure. A job result taken once now reads "taken" at once, instead of "pending" for a moment.
 
-## 0.9.0 — 2026-12-15
-
-"Lecture Flow": the pens you use most one tap away, two pages side by side, the lecture replayed with its ink, and flashcards that bring the lecture with them. Everything stays on the device and in your own sync (WebDAV, folder, Drive).
 
 ### Favourite pens
 
@@ -72,6 +68,14 @@ The core engine for the 0.9.0 lecture workflow, all on this device (no relay). T
 - **Study pack** (page menu or the Study button's menu) proposes flashcards from the page: each star flag becomes a card with **the ink written around it** (45 s before, 15 s after) as a picture and **the recording around it** as a clip; `term :: meaning` notes and starred notes become text cards. Untick any you don't want.
 - **Make deck** keeps them next to the page; the card shows the ink and plays the clip. Rating now follows **SM-2** (1 day, 6 days, then about 2.5 times longer, adjusted by how hard you found it).
 - **Export to Anki (.apkg)** writes a package for Anki or AnkiDroid with the pictures, the clips and your progress; maths shows in Anki's MathJax. Exporting again updates the same notes instead of adding copies.
+
+### Sync & local recovery
+
+- **Pages merge paragraph by paragraph.** Every device keeps an append-only history log of each page it writes (`LeafNotes/logs/{page}.{device}.json` in the shared folder, on the WebDAV server or in Drive; no server of our own). Each change is an op `{deviceId, hlc, opType, payload}` stamped with a hybrid logical clock, and what a page shows is a pure function of the set of ops: two devices that wrote in the same page offline both keep their words, in any order of syncing, however often a log is read. A paragraph or stroke changed on both is kept twice on the page instead of as an "(other device)" page; a delete only wins over what it saw. Each device only ever writes its own log, so devices never wait for each other's logs.
+- Logs are compacted into a snapshot once every device that keeps a log of the page has acknowledged it, and compacting never changes the page (property-tested). Notes synced before 0.9 migrate on the first round without a change or a conflict; a page an older version writes is folded in.
+- **Sync Doctor.** Check and Verify & repair now also check every history log `library.json` names, that this device's log in the shared copy holds all its changes, and that each page's logs show exactly the page the shared copy holds (log divergence), and repair what they can from this device's copies. The panel lists devices that haven't synced for two months and paragraphs still kept twice.
+- **Point-in-time restore.** A page as it was at any moment its history covers, or a page from the shared copy's trash, comes back as a new page "… (restored)"; nothing is overwritten (core API, see docs/recovery.md §6–7).
+- Pages gone for good, or moved into a locked section, take their history along, here and in the shared copy.
 
 ## 0.8.0 — 2026-12-15
 

@@ -1,5 +1,6 @@
 //! One sync round: read the shared copy, merge, upload what changed, report the outcome.
 use super::health::{self, Health};
+use super::logsync::{LogMap, LogRound, LogWrites};
 use super::merge::{canon, merge, tidy};
 use super::remote::{connect, hash, Got, Put, Remote};
 use super::resume::{unfinished, Unfinished};
@@ -28,6 +29,9 @@ pub(super) struct Base {
     pub(super) page_hashes: HashMap<u64, String>,
     #[serde(default)]
     legacy_locked: bool,
+    /// The op log files the shared copy named then (see logsync.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) logs: Option<LogMap>,
     pub(super) store: Store,
 }
 
@@ -42,6 +46,10 @@ pub(super) struct RemoteManifest {
     pub(super) files: Vec<String>,
     #[serde(default)]
     pub(super) legacy_locked: bool,
+    /// Every device's op log file of every page, with its hash (0.9.0; older versions leave it out
+    /// and drop it when they write: then the logs are found by listing `logs/`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) logs: Option<LogMap>,
 }
 
 pub enum Outcome {
@@ -56,11 +64,22 @@ pub enum Outcome {
 
 /// The new agreed state, written only after the notes it describes are saved here: if the app
 /// stopped in between, a base ahead of the saved notes would make the next sync undo other devices' edits.
-pub struct PendingBase(Vec<u8>);
+/// The same goes for this device's op logs, which are written (and removed) with it.
+pub struct PendingBase {
+    base: Vec<u8>,
+    /// This device's op logs to write, and to remove.
+    logs: Box<LogWrites>,
+}
 
 impl PendingBase {
     pub fn commit(&self, home: &Path) -> Result<(), String> {
-        write_atomic(&home.join(BASE_FILE), &self.0).map_err(|e| tf!("Couldn't save the sync state: {e}", e = e))
+        for (path, bytes) in &self.logs.0 {
+            write_atomic(path, bytes).map_err(|e| tf!("Couldn't save the sync state: {e}", e = e))?;
+        }
+        for path in &self.logs.1 {
+            let _ = std::fs::remove_file(path);
+        }
+        write_atomic(&home.join(BASE_FILE), &self.base).map_err(|e| tf!("Couldn't save the sync state: {e}", e = e))
     }
 }
 
@@ -117,6 +136,7 @@ struct SharedState {
     /// The manifest named an older version of a page than the page file holds (another device was
     /// in the middle of writing, or stopped there): write the manifest again so every device agrees.
     stale: bool,
+    logs: Option<LogMap>,
 }
 
 fn damaged() -> SyncError {
@@ -136,6 +156,7 @@ impl SharedState {
             tag: Some(b.tag.clone()),
             from_v1: false,
             stale: false,
+            logs: b.logs.clone(),
         })
     }
 }
@@ -151,6 +172,7 @@ fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>
         .map(|b| b.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).filter(|p| p.kind != PageKind::Locked).map(|p| (p.id, p)).collect())
         .unwrap_or_default();
     let base_hashes = base.map(|b| &b.page_hashes);
+    let logs = manifest.logs;
     let mut store = manifest.library;
     let mut page_hashes = manifest.page_hashes;
     let mut stale = false;
@@ -183,7 +205,7 @@ fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>
             }
         }
     }
-    Ok(SharedState { store, files: manifest.files, page_hashes, legacy_locked: manifest.legacy_locked, tag: Some(tag), from_v1: false, stale })
+    Ok(SharedState { store, files: manifest.files, page_hashes, legacy_locked: manifest.legacy_locked, tag: Some(tag), from_v1: false, stale, logs })
 }
 
 /// What a sync that was stopped on purpose reports as its error. The UI checks for it with
@@ -329,6 +351,8 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
     // sent in an earlier try of this round: not sent again when another device wrote in between
     let mut sent_files: HashSet<String> = HashSet::new();
     let mut sent_pages: HashMap<u64, String> = HashMap::new();
+    // the per-page op logs (where the shared copy can keep them)
+    let mut oplogs: Option<LogRound> = remote.keeps_logs().then(|| LogRound::new(home, &super::device_id(home), &s.target(), quick));
 
     // Several tries: if another device writes in between, fetch its version and merge again.
     for attempt in 0..4 {
@@ -356,17 +380,24 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
                             tag: None, // library.json does not exist yet
                             from_v1: true,
                             stale: false,
+                            logs: None,
                         })
                     }
                 }
             }
         };
 
+        // per page, the op logs merge what they can explain; both sides of the three-way merge get that
+        let (local_v, shared_v) = match &mut oplogs {
+            Some(lr) => lr.prepare(remote, local, shared.as_ref().map(|sh| &sh.store), shared.as_ref().and_then(|sh| sh.logs.as_ref()))?,
+            None => (local.clone(), shared.as_ref().map(|sh| sh.store.clone())),
+        };
+        let empty = Store { notebooks: vec![], trash: vec![], study: HashMap::new() };
         let mut merged = match (&shared, &base, first) {
-            (None, _, _) => local.clone(),
+            (None, _, _) => local_v.clone(),
             (Some(sh), _, Some(First::UseShared)) => sh.store.clone(),
-            (Some(sh), Some(b), _) => merge(&b.store, local, &sh.store)?,
-            (Some(sh), None, Some(First::Merge)) => merge(&Store { notebooks: vec![], trash: vec![], study: HashMap::new() }, local, &sh.store)?,
+            (Some(sh), Some(b), _) => merge(&b.store, &local_v, shared_v.as_ref().unwrap_or(&sh.store))?,
+            (Some(sh), None, Some(First::Merge)) => merge(&empty, &local_v, shared_v.as_ref().unwrap_or(&sh.store))?,
             (Some(sh), None, None) => {
                 // the untouched sample notebook isn't "this device's notes": the synced ones simply replace it
                 if has_notes(local) && !untouched_sample(local) {
@@ -376,6 +407,12 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
             }
         };
         tidy(&mut merged);
+        stop_if_cancelled(cancel)?;
+        // record the merged notes in the logs and send this device's changed log files
+        let log_map: Option<LogMap> = match &mut oplogs {
+            Some(lr) => Some(lr.finish(remote, &merged)?),
+            None => shared.as_ref().and_then(|sh| sh.logs.clone()),
+        };
 
         // Compute referenced attachments so we never upload local orphan files.
         let referenced = storage::store_files(&merged);
@@ -476,6 +513,7 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
                 || sh.files != have
                 || sh.page_hashes != merged_page_hashes
                 || sh.legacy_locked != merged_legacy_locked
+                || sh.logs != log_map
                 || canon(&sh.store) != canon(&merged)
         });
 
@@ -492,8 +530,14 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
                 remote.put_page(id, bytes)?;
                 sent_pages.insert(id, h.clone());
             }
-            let manifest =
-                RemoteManifest { format: FORMAT, library, page_hashes: merged_page_hashes.clone(), files: have.clone(), legacy_locked: merged_legacy_locked };
+            let manifest = RemoteManifest {
+                format: FORMAT,
+                library,
+                page_hashes: merged_page_hashes.clone(),
+                files: have.clone(),
+                legacy_locked: merged_legacy_locked,
+                logs: log_map.clone(),
+            };
             let bytes = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
             let expect = shared.as_ref().and_then(|sh| sh.tag.as_deref());
             match remote.put_library(&bytes, expect)? {
@@ -518,6 +562,10 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
                 }
             }
         }
+        // the history of pages gone for good (or now locked) goes with them
+        for name in oplogs.as_mut().map(LogRound::take_purge).unwrap_or_default() {
+            let _ = remote.delete_log(&name);
+        }
 
         let b = serde_json::to_vec(&Base {
             target: s.target(),
@@ -525,14 +573,16 @@ fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, firs
             files: have,
             page_hashes: merged_page_hashes,
             legacy_locked: merged_legacy_locked,
+            logs: log_map,
             store: merged.clone(),
         })
         .map_err(|e| e.to_string())?;
+        let logs = Box::new(oplogs.as_mut().map(LogRound::take_pending).unwrap_or_default());
         let problem = failed.first().map(|(f, e)| tf!("{n} file(s) couldn't be synced this time (first: {f}: {e}).", n = failed.len(), f = f, e = e));
         let changed = canon(&merged) != canon(local);
-        let conflicts = conflict_copies(local, &merged);
+        let conflicts = conflict_copies(local, &merged) + oplogs.as_ref().map_or(0, LogRound::kept_both);
         let failed = failed.into_iter().map(|(f, _)| f).collect();
-        return Ok(Outcome::Synced { store: merged, up, down, base: PendingBase(b), problem, changed, conflicts, failed });
+        return Ok(Outcome::Synced { store: merged, up, down, base: PendingBase { base: b, logs }, problem, changed, conflicts, failed });
     }
     Err(SyncError::new(ErrKind::Busy, crate::tr("Another device kept syncing at the same moment — trying again shortly.")))
 }
@@ -654,8 +704,15 @@ mod shared_state_tests {
 
     #[test]
     fn unchanged_hands_back_the_saved_base() {
-        let base =
-            Base { target: "t".into(), tag: "tag-1".into(), files: vec!["a.png".into()], page_hashes: HashMap::new(), legacy_locked: false, store: sample() };
+        let base = Base {
+            target: "t".into(),
+            tag: "tag-1".into(),
+            files: vec!["a.png".into()],
+            page_hashes: HashMap::new(),
+            legacy_locked: false,
+            logs: None,
+            store: sample(),
+        };
         let s = SharedState::unchanged_since(Some(&base)).expect("a base");
         assert_eq!((s.tag.as_deref(), s.files.as_slice(), s.from_v1), (Some("tag-1"), &["a.png".to_string()][..], false));
         assert_eq!(s.store.notebooks.len(), base.store.notebooks.len());

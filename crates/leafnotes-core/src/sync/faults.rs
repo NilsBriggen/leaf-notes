@@ -64,6 +64,7 @@ struct Mem {
     roots: BTreeMap<String, Vec<u8>>,
     pages: BTreeMap<u64, Vec<u8>>,
     files: BTreeMap<String, Vec<u8>>,
+    logs: BTreeMap<String, Vec<u8>>,
 }
 
 struct MemRemote(Rc<RefCell<Mem>>);
@@ -130,6 +131,28 @@ impl Remote for MemRemote {
         std::fs::write(tmp, b).map_err(io)?;
         Ok(true)
     }
+
+    fn keeps_logs(&self) -> bool {
+        true
+    }
+
+    fn get_log(&self, name: &str) -> SResult<Option<Vec<u8>>> {
+        Ok(self.0.borrow().logs.get(name).cloned())
+    }
+
+    fn put_log(&self, name: &str, bytes: &[u8]) -> SResult<()> {
+        self.0.borrow_mut().logs.insert(name.into(), bytes.to_vec());
+        Ok(())
+    }
+
+    fn list_logs(&self) -> SResult<Option<super::remote::Listing>> {
+        Ok(Some(self.0.borrow().logs.iter().map(|(k, v)| (k.clone(), Some(v.len() as u64))).collect()))
+    }
+
+    fn delete_log(&self, name: &str) -> SResult<()> {
+        self.0.borrow_mut().logs.remove(name);
+        Ok(())
+    }
 }
 
 /// Where the shared copy lives in a scenario.
@@ -143,6 +166,7 @@ enum Target<'a> {
     Library,
     Page(u64),
     File(&'a str),
+    Log(&'a str),
 }
 
 impl Backend {
@@ -175,6 +199,7 @@ impl Backend {
             Target::Library => d.join(LIBRARY_FILE),
             Target::Page(id) => d.join("pages").join(format!("{id}.json")),
             Target::File(n) => d.join("files").join(n),
+            Target::Log(n) => d.join("logs").join(n),
         })
     }
 
@@ -186,6 +211,7 @@ impl Backend {
                     Target::Library => m.roots.get(LIBRARY_FILE).cloned(),
                     Target::Page(id) => m.pages.get(&id).cloned(),
                     Target::File(n) => m.files.get(n).cloned(),
+                    Target::Log(n) => m.logs.get(n).cloned(),
                 }
             }
             Backend::Folder(_) => std::fs::read(self.path(&t)?).ok(),
@@ -202,6 +228,7 @@ impl Backend {
                     Target::Library => m.roots.insert(LIBRARY_FILE.into(), half),
                     Target::Page(id) => m.pages.insert(id, half),
                     Target::File(n) => m.files.insert(n.into(), half),
+                    Target::Log(n) => m.logs.insert(n.into(), half),
                 };
             }
             Backend::Folder(_) => std::fs::write(self.path(&t).unwrap(), half).unwrap(),
@@ -249,11 +276,14 @@ enum Op {
     PutFile,
     RemoveFile,
     Download,
+    GetLog,
+    PutLog,
+    DeleteLog,
 }
 
 impl Op {
     fn stores(self) -> bool {
-        matches!(self, Op::PutLibrary | Op::PutPage | Op::PutFile)
+        matches!(self, Op::PutLibrary | Op::PutPage | Op::PutFile | Op::PutLog)
     }
 }
 
@@ -338,6 +368,26 @@ impl Remote for Faulty<'_> {
                 }
             },
         )
+    }
+
+    fn keeps_logs(&self) -> bool {
+        self.inner.keeps_logs()
+    }
+
+    fn get_log(&self, name: &str) -> SResult<Option<Vec<u8>>> {
+        self.step(Op::GetLog, || self.inner.get_log(name), || {})
+    }
+
+    fn put_log(&self, name: &str, bytes: &[u8]) -> SResult<()> {
+        self.step(Op::PutLog, || self.inner.put_log(name, bytes), || self.backend.tear(Target::Log(name), bytes))
+    }
+
+    fn list_logs(&self) -> SResult<Option<super::remote::Listing>> {
+        self.inner.list_logs()
+    }
+
+    fn delete_log(&self, name: &str) -> SResult<()> {
+        self.step(Op::DeleteLog, || self.inner.delete_log(name), || {})
     }
 }
 

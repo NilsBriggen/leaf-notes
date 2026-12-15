@@ -331,7 +331,8 @@ fn health_queue_and_conflict_count() {
     let Ok(Outcome::Synced { store: sa, .. }) = run(&cfg, &a, &sa, None, false) else { panic!() };
     let q = super::run::queue(&cfg, &a, &sa);
     assert_eq!((q.pages, q.files, q.kept_here), (0, 0, 1), "{q:?}");
-    // the same note changed on two devices: one conflict copy, counted, and in the health record
+    // the same paragraph changed on two devices: kept twice on the same page (0.9: the op logs merge
+    // paragraph by paragraph, no "(other device)" page), counted, and in the health record
     let mut sa = sa;
     sa.notebooks[0].sections[0].pages[0].blocks.push(block(0.0, 0.0, 100.0, Kind::Text { text: "draft".into(), heading: 0 }));
     let Ok(Outcome::Synced { store: mut sa, .. }) = run(&cfg, &a, &sa, None, false) else { panic!() };
@@ -342,8 +343,11 @@ fn health_queue_and_conflict_count() {
         }
     }
     let Ok(Outcome::Synced { conflicts: 0, .. }) = run(&cfg, &a, &sa, None, false) else { panic!("A goes first") };
-    let Ok(Outcome::Synced { conflicts: 1, .. }) = run(&cfg, &b, &sb, None, false) else { panic!("B keeps both") };
+    let Ok(Outcome::Synced { conflicts: 1, store: sb, .. }) = run(&cfg, &b, &sb, None, false) else { panic!("B keeps both") };
     assert_eq!(crate::sync::health(&b).conflicts, 1);
+    let page = text(&sb.notebooks[0].sections[0].pages[0]);
+    assert!(page.contains("here") && page.contains("there"), "{page}");
+    assert!(!titles(&sb).iter().any(|t| t.contains("(other device)")), "{:?}", titles(&sb));
     for d in [shared, a, b] {
         let _ = std::fs::remove_dir_all(d);
     }

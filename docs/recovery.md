@@ -123,7 +123,41 @@ hand is safe once no device is behind on syncing.
 Removing files by hand from `LeafNotes/files` or `LeafNotes/pages` is never needed. If you did, run
 **Verify & repair** on each device.
 
-## 6. Sync health says something else
+## 6. Sync Doctor: the history logs (0.9)
+
+Since 0.9 every device keeps a history log of each page it writes, `LeafNotes/logs/{page}.{device}.json`,
+and `library.json` names each with a hash. Two devices that changed the same page offline are merged
+paragraph by paragraph from these logs (a paragraph changed on both is kept twice on the page, not as an
+"(other device)" page). **Check** and **Verify & repair** look after them too:
+
+| Finding | Meaning | Repair |
+| --- | --- | --- |
+| the history of page N from device D is missing / can't be read | a log went missing or was cut off | put back from this device's copy of D's changes (if this device has none: run it on D) |
+| the shared copy lost changes this device made to page N | this device's log there is an older version (a folder sync tool rolled it back) | this device's log is sent again |
+| the history of page N doesn't match the page | an older Leaf Notes wrote the page, or a log is gone | the page as the shared copy holds it is recorded from this device, so every device merges from the same start |
+
+Not problems: pages whose history another device is writing right now (checked next time), paragraphs kept
+twice (the next sync settles them), and an older Leaf Notes having written `library.json` last (the next
+sync from 0.9 names the logs again). A device that hasn't synced for two months is listed: until it does,
+the other devices keep the old history uncompacted (a device's log is compacted into a snapshot only once
+every device that keeps a log of the page has acknowledged it).
+
+Pages gone for good (Recently deleted emptied, or moved into a locked section) take their history along,
+here and in the shared copy. Deleting `LeafNotes/logs` by hand loses history, never notes: where a log
+is missing devices merge with the three-way merge as before, and **Verify & repair** puts back what the
+devices still hold in their own copies.
+
+## 7. Point-in-time restore
+
+`sync::history(home, page)` lists the moments a page changed (from this device's log; exact back to its
+last compaction, `earliest_ms`); `sync::page_at` / `sync::shared_page_at` give the page as it was at any
+of them (the second reads every device's log in the shared copy as well), and `sync::restore_at` /
+`sync::insert_restored` put it back as a new page "… (restored)" next to the page, or into the section it
+was deleted from. Nothing is overwritten. A page the clean-up already moved to the shared copy's trash
+(§5) comes back the same way with `sync::shared_trash` and `sync::from_shared_trash`, until the second
+phase deletes it.
+
+## 8. Sync health says something else
 
 | Status | What to do |
 | --- | --- |
@@ -145,6 +179,10 @@ In the app's data folder (Settings ▸ Your data shows how much is stored there)
 - `sync-gc.json` — when the clean-up first saw each unused blob in the shared copy, and which blobs it moved to the trash and when.
 - `sync-health.json`, `logs/sync.log` — what the Sync health panel and the report show.
 - `sync-uploads.json` — big uploads that stopped part way and will resume.
+- `oplog/{page}.json` — this device's history log of each page (0.9); `oplog/index.json` — which logs
+  in the shared copy it has read, and its clock.
 
 Deleting `sync-base.json` is safe but makes the next round merge everything again (possibly with
 conflict copies). Deleting `sync-gc.json` only restarts the clean-up's week (and the trash's wait for the final delete).
+Deleting `oplog/` loses this device's history (restore points) but no notes: the next round reads the
+shared copy's logs again.

@@ -8,7 +8,7 @@
 //!   kept in the upload journal, so an upload that broke off asks Drive how much arrived and sends
 //!   only the rest, in this round or a later one (sessions last a week; an expired one starts over).
 use super::oauth::google_access;
-use super::remote::{agent_with, offline_hint, save_download, Area, Got, Listing, Put, Remote, TRASH_DIR};
+use super::remote::{agent_with, offline_hint, save_download, Area, Got, Listing, Put, Remote, LOGS_DIR, TRASH_DIR};
 use super::resume::{read_chunk, Chunking, Journal};
 use super::retry::{passing_status, passing_transport, retry_after, skew, with_backoff, Backoff, ErrKind, SResult, Step, SyncError};
 use super::settings::SyncSettings;
@@ -37,6 +37,8 @@ pub(super) struct DriveRemote {
     listing: RefCell<DriveFolderListing>,
     /// The ids of `trash/pages` and `trash/files` once found (or made).
     trash: RefCell<HashMap<&'static str, String>>,
+    /// The id of `logs` once found (or made: only when the first log goes up).
+    logs: RefCell<Option<String>>,
     api: String,
     upload: String,
     backoff: Backoff,
@@ -82,6 +84,7 @@ impl DriveRemote {
             files: String::new(),
             listing: RefCell::new(HashMap::new()),
             trash: RefCell::new(HashMap::new()),
+            logs: RefCell::new(None),
             api: api.into(),
             upload: upload.into(),
             backoff: Backoff::normal(quick),
@@ -250,6 +253,23 @@ impl DriveRemote {
             Area::Pages => &self.pages,
             Area::Files => &self.files,
         }
+    }
+
+    /// `Leaf Notes/logs`; `create`: make it when it isn't there.
+    fn logs_folder(&self, create: bool) -> SResult<Option<String>> {
+        if let Some(id) = self.logs.borrow().as_ref() {
+            return Ok(Some(id.clone()));
+        }
+        let id = if create {
+            self.drive_folder(LOGS_DIR, &self.folder)?
+        } else {
+            match self.drive_find_live(LOGS_DIR, &self.folder)? {
+                Some((id, _)) => id,
+                None => return Ok(None),
+            }
+        };
+        *self.logs.borrow_mut() = Some(id.clone());
+        Ok(Some(id))
     }
 
     /// The trash folder of an area (`Leaf Notes/trash/pages`); `create`: make it when it isn't there.
@@ -580,6 +600,46 @@ impl Remote for DriveRemote {
 
     fn list(&self, area: Area) -> SResult<Option<Listing>> {
         self.list_folder(self.live_folder(area)).map(Some)
+    }
+
+    fn keeps_logs(&self) -> bool {
+        true
+    }
+
+    fn get_log(&self, name: &str) -> SResult<Option<Vec<u8>>> {
+        let Some(folder) = self.logs_folder(false)? else { return Ok(None) };
+        let Some((fid, _)) = self.drive_find_cached(name, &folder)? else { return Ok(None) };
+        let mut resp = self.gd("GET", &format!("{}/files/{fid}?alt=media", self.api), None)?;
+        if resp.status().as_u16() != 200 {
+            return Err(SyncError::new(ErrKind::Other, tf!("Google Drive answered {status} when reading the notes.", status = resp.status())));
+        }
+        let b = resp
+            .body_mut()
+            .with_config()
+            .limit(1 << 28)
+            .read_to_vec()
+            .map_err(|e| SyncError::new(ErrKind::Offline, tf!("The download of the notes broke off: {e}", e = e)))?;
+        Ok(Some(b))
+    }
+
+    fn put_log(&self, name: &str, bytes: &[u8]) -> SResult<()> {
+        let Some(folder) = self.logs_folder(true)? else { return Ok(()) };
+        let existing = self.drive_find_cached(name, &folder)?;
+        self.drive_upload(existing.as_ref().map(|(fid, _)| fid.as_str()), name, &folder, bytes.to_vec()).map(|_| ())
+    }
+
+    fn list_logs(&self) -> SResult<Option<Listing>> {
+        match self.logs_folder(false)? {
+            Some(f) => self.list_folder(&f).map(Some),
+            None => Ok(Some(vec![])),
+        }
+    }
+
+    fn delete_log(&self, name: &str) -> SResult<()> {
+        match self.logs_folder(false)? {
+            Some(f) => self.drive_delete_cached(name, &f),
+            None => Ok(()),
+        }
     }
 }
 
