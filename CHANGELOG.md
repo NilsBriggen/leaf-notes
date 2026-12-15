@@ -2,7 +2,11 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
-## Unreleased
+## 0.7.0 — 2026-12-15
+
+Everything since 0.4.1, in one release (the 0.5.0 and 0.6.0 development lines are part of it): a crash-safe notes store and versioned file formats, a split core crate and a bounded job runner, hardened sync with encrypted attachments in locked sections, vector PDF export, a OneNote-style rail with smooth ink and a floating pen toolbar, shapes, a ruler and page backgrounds, touch and S Pen handling, and an SBOM with signed checksums.
+
+### Notes, storage and background work
 
 **A crash, a dead battery or an Android kill can no longer leave a save half done**
 - Saving now goes through a **write-ahead journal** (`journal.wal`). Everything one save changes (the pages that changed, the library, the files of deleted pages) is first written to the journal as one unit and flushed to the disk; only then are the note files written, and the journal is emptied. If the app is stopped anywhere in between, the next start **replays** the journal and finishes the save, or, if the unit never got completely onto the disk, drops it. Your notes are then exactly as before that save or exactly as after it, never half of each.
@@ -38,6 +42,9 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Saving, syncing and locking no longer contain calls that can abort the app (`unwrap`, `expect`, `panic!`): a failure is a typed error with the same message as before. This is enforced by the build (`clippy` denies them outside tests).
 - New tests for who may hold the sync folder and in which order, for one lock or unlock at a time, and for opening locks written by 0.4.1.
 - `tools/prune-worktrees.sh` clears the build folders of finished task worktrees, and `.worktrees/` is no longer picked up by git.
+
+### Security, crypto and releases
+
 **Locked sections: fewer traces in memory and on disk** (security review of `vault.rs`, `attach.rs`, key handling and the sync log)
 - Pictures, PDFs and recordings of a page that was deleted from a locked section with 0.4.1 or older stayed plain files: the page sits in the bin as its own sealed section that is never opened again, so nothing encrypted them. They are now encrypted the first time the section they came from is opened, and the plain copies go with the next save.
 - A section key keeps a single copy of itself in memory, scrubbed when it's dropped: keys used to be copied (and the copies left unscrubbed) whenever the list of open sections or the attachment key ring grew, or a key crossed threads. Keys are derived straight into that copy, never through a temporary.
@@ -55,35 +62,25 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Each release has `LeafNotes-<version>.cdx.json`, a CycloneDX bill of materials of every crate in it (all platforms), checked against `Cargo.lock` before it is published.
 - `SHA256SUMS` covers every file of the release and is signed with Sigstore (keyless, from the release workflow itself; `SHA256SUMS.sigstore.json`). The README says how to check a download.
 - The release no longer picks up the layout pictures CI keeps for pull requests.
-**Clean-up of the shared copy: no more delete-versus-re-upload race**
-- A device that had been away for more than a week could upload an unused-looking attachment or page and write `library.json` naming it in the instant between the clean-up's last check of `library.json` and its delete. The blob was gone while `library.json` named it, later rounds never uploaded it again (the manifest said it was there) and other devices skipped it as missing.
-- The clean-up now deletes in two phases: due blobs are moved to `LeafNotes/trash/` (same relative path; copy then delete where a server has no move). Right after the moves it reads `library.json` again and puts back at once whatever it names. A later clean-up deletes a trashed blob for good only if it is still unused then; if it is used again it goes back.
-- Check, Verify & repair and every download move a named blob that is missing from its place but sits in the trash back, instead of reporting it missing. The trash is never counted as live or unused (not in the "unknown names are left alone" rule, not in the half-of-everything check). A place that can't keep a trash folder is not cleaned up.
-- `docs/recovery.md` §5 describes the trash phase.
 
-## 0.7.0 — 2026-12-15
+### Sync, shared copy and PDF export
 
-Vector PDF export, a clean-up for the shared copy, and Verify & repair with a recovery runbook.
+**Pictures, PDFs and recordings in locked sections are encrypted**
+- A locked section's attachments are now encrypted on disk with the same password as its pages, one level down the same key hierarchy: password → Argon2id section key → HKDF-SHA256 file key. Locking a section encrypts the attachments it already has; anything added while it is open (pasted or imported pictures, PDFs and their printed pages, finished recordings, turned pictures) is encrypted at the next save. Sections locked with an older version get their attachments encrypted the first time they are opened.
+- The format (`LNENC` v1) is AES-256-GCM in 64 KiB chunks, each bound to its place in the file, so multi-hour recordings still stream from disk with seeking, and a changed, swapped or cut-off chunk is refused. Encrypted files carry the key's id in their name (`123_e…png`), so a PDF and its printed pages keep their shared stem.
+- Encrypted attachments sync as they are: the shared folder, WebDAV server or Google Drive never sees their contents. Plain copies left from before the lock are removed once the notes naming the encrypted copies are saved, on every device.
+- While the section is open, pictures show, recordings play and transcribe, PDFs print and export as before. "Open file" hands other apps a decrypted copy in a temporary folder that is emptied when the last locked section closes and at start (on Android, where other apps only get files through a copy in Downloads, Open stays greyed out for them). Taking the lock off a section turns its attachments back into plain files.
 
-**Vector PDF export**
-- "Export as PDF" / "Export whole page as PDF" no longer take a screenshot of the page. Ink is written as real PDF paths: each stroke is split into runs of nearly the same width (pressure, calligraphy angle) and each run is one smooth curve through the pen's samples (Catmull-Rom, written as cubic Béziers), with round caps and joins. Highlighters blend with Multiply, so text underneath stays sharp. Typed notes are real, selectable and searchable PDF text; pictures are embedded once. The page is cut onto A4 pages at rows where as little as possible crosses the cut; whatever does cross is drawn on both pages, each clipped to its part.
-- Imported PDFs keep their text layer: each printed page goes into the export as a Form XObject built from its own content streams and resources (fonts, images, vector drawings), placed with its rotation, instead of its PNG preview. The source PDF's own page tree is dropped from the result.
-- "Export printout with notes" (the original PDF, page for page) now draws ink with the same smooth paths instead of one straight `m … l S` per pen sample.
-- "Export as picture (PDF)…" keeps the old screenshot export for notes that can't be written with the built-in PDF font (Greek, rendered maths); the export says when that is the case.
+**A safe lock for shared-folder sync (Dropbox, Syncthing, SMB)**
+- The `.sync.lock` file, judged stale by its modification time (which on a synced folder comes from another machine's clock), is replaced by a lease: `.sync.lease` with a device id, a random token, a heartbeat counter and a time-to-live. Taking it is an atomic rename followed by a read-back; the holder renews it every 10 s; a waiting device only takes over a lease it has itself watched stay unchanged for the whole 30 s, measured on its own monotonic clock. Clock differences between devices can no longer let two syncs write at once or block syncing for good. The lease is checked again right before `library.json` is written, which stays a compare-and-swap.
+- Update every device that syncs through the same folder: older versions don't know the lease.
 
-**Clean-up of the shared copy** (orphan GC)
-- Sync already removes an attachment in the round that stops using it. The clean-up catches what that can't: pages and files written by a round that broke off before `library.json` named them, deletes that failed, leftovers of older versions. It lists `pages/` and `files/` (shared folder, WebDAV `PROPFIND`, Drive listing) and removes what nothing refers to: not `library.json`, not this device's notes, not this device's last synced state.
-- Safety: a blob is removed only after it was seen unused in two clean-ups at least a week apart (first sightings are kept in `sync-gc.json` on this device; a clock that went back restarts the week), only if `library.json` is still the same version right before the removal, never when the shared copy has a missing or unreadable page, a damaged or newer `library.json`, or an old-style locked section, and never when it would remove more than half of everything. Names this app never writes (`.part` files, anything else) are left alone. A device that uploaded something and stays offline longer than the week is still safe: its next round uploads whatever the shared copy lacks.
-- It runs by itself at most once a day after a successful round (not when closing the app), and from Settings ▸ Sync ▸ Sync health ▸ Clean up.
+**Sync diagnostics**
+- `Settings ▸ Sync ▸ Sync diagnostics` keeps a small log of what each sync round did (provider, files up and down, retries, conflict copies, lease waits and take-overs, errors, timings) and exports it as a report to send along with a question. It rotates at 128 KB (three files at most), and every line is redacted twice: passwords, sign-ins, user names, e-mail addresses, server and folder paths, tokens and anything in quotes are replaced; note titles and text are never written to it.
 
-**Verify & repair** (Settings ▸ Sync ▸ Sync health)
-- "Check" reads `library.json`, every page it names, and the listing of attachments (sizes against this device's copies); it changes nothing. "Verify & repair" also downloads every attachment and compares it byte for byte, then puts back what is missing or damaged from this device: a page in exactly the version `library.json` names (from the notes here or this device's last synced state), otherwise this device's version of it, which unblocks sync without rewriting `library.json` (a device that has the newer version keeps it); attachments from the files folder. What this device doesn't have is reported, to be repaired from a device that has it.
-- A damaged `library.json` (the one thing that stops every device) can be rebuilt from this device's notes after a confirmation; on a shared folder the damaged one is kept as `notes.prev.json`.
-- New runbook: [`docs/recovery.md`](docs/recovery.md) — what each finding means, which device to repair from, and what to do by hand when the app can't.
-
-## 0.6.0 — 2026-12-14
-
-Sync that copes with bad networks, full servers and interrupted rounds, a Sync health panel, and a fix that makes WebDAV sync connect again.
+**Tests**
+- Property tests (`proptest`) of the merge and the sync round: random edits and syncs on two and three devices converge, merging is idempotent, which side is "this device" changes nothing about what survives, and no word anyone wrote is lost — through the merge alone and through real rounds over a shared folder.
+- The code base is formatted with `rustfmt` (`rustfmt.toml`: 160 columns), so `cargo fmt --check` can run in CI.
 
 **WebDAV sync connects again**
 - The network library (`ureq` 3.5) refuses request methods outside HTTP's own list unless told otherwise, and WebDAV needs `MKCOL`, `PROPFIND` and `MOVE`: connecting to a WebDAV server (Nextcloud, ownCloud, a NAS…) failed before anything was sent with "MKCOL not valid for HTTP version HTTP/1.1". The sync connection now allows them. Found by the new WebDAV tests, which run the real client against a small WebDAV server.
@@ -116,26 +113,29 @@ Sync that copes with bad networks, full servers and interrupted rounds, a Sync h
 - WebDAV and Drive are tested against small local servers: retries, `Retry-After`, chunked uploads that resume after an outage, a chunk cut off half way, expired sessions, full and refused accounts, a server whose clock is 30 years off.
 - A `library.json` cut off by a provider without atomic writes is still refused by every device and never overwritten (as before): your notes stay safe, but such a shared copy needs a person to put it right.
 
-## 0.5.0 — 2026-12-14
+**Clean-up of the shared copy: no more delete-versus-re-upload race**
+- A device that had been away for more than a week could upload an unused-looking attachment or page and write `library.json` naming it in the instant between the clean-up's last check of `library.json` and its delete. The blob was gone while `library.json` named it, later rounds never uploaded it again (the manifest said it was there) and other devices skipped it as missing.
+- The clean-up now deletes in two phases: due blobs are moved to `LeafNotes/trash/` (same relative path; copy then delete where a server has no move). Right after the moves it reads `library.json` again and puts back at once whatever it names. A later clean-up deletes a trashed blob for good only if it is still unused then; if it is used again it goes back.
+- Check, Verify & repair and every download move a named blob that is missing from its place but sits in the trash back, instead of reporting it missing. The trash is never counted as live or unused (not in the "unknown names are left alone" rule, not in the half-of-everything check). A place that can't keep a trash folder is not cleaned up.
+- `docs/recovery.md` §5 describes the trash phase.
 
-Sync safety and encrypted attachments, plus the touch, sharing and writing-mode work below.
+**Vector PDF export**
+- "Export as PDF" / "Export whole page as PDF" no longer take a screenshot of the page. Ink is written as real PDF paths: each stroke is split into runs of nearly the same width (pressure, calligraphy angle) and each run is one smooth curve through the pen's samples (Catmull-Rom, written as cubic Béziers), with round caps and joins. Highlighters blend with Multiply, so text underneath stays sharp. Typed notes are real, selectable and searchable PDF text; pictures are embedded once. The page is cut onto A4 pages at rows where as little as possible crosses the cut; whatever does cross is drawn on both pages, each clipped to its part.
+- Imported PDFs keep their text layer: each printed page goes into the export as a Form XObject built from its own content streams and resources (fonts, images, vector drawings), placed with its rotation, instead of its PNG preview. The source PDF's own page tree is dropped from the result.
+- "Export printout with notes" (the original PDF, page for page) now draws ink with the same smooth paths instead of one straight `m … l S` per pen sample.
+- "Export as picture (PDF)…" keeps the old screenshot export for notes that can't be written with the built-in PDF font (Greek, rendered maths); the export says when that is the case.
 
-**Pictures, PDFs and recordings in locked sections are encrypted**
-- A locked section's attachments are now encrypted on disk with the same password as its pages, one level down the same key hierarchy: password → Argon2id section key → HKDF-SHA256 file key. Locking a section encrypts the attachments it already has; anything added while it is open (pasted or imported pictures, PDFs and their printed pages, finished recordings, turned pictures) is encrypted at the next save. Sections locked with an older version get their attachments encrypted the first time they are opened.
-- The format (`LNENC` v1) is AES-256-GCM in 64 KiB chunks, each bound to its place in the file, so multi-hour recordings still stream from disk with seeking, and a changed, swapped or cut-off chunk is refused. Encrypted files carry the key's id in their name (`123_e…png`), so a PDF and its printed pages keep their shared stem.
-- Encrypted attachments sync as they are: the shared folder, WebDAV server or Google Drive never sees their contents. Plain copies left from before the lock are removed once the notes naming the encrypted copies are saved, on every device.
-- While the section is open, pictures show, recordings play and transcribe, PDFs print and export as before. "Open file" hands other apps a decrypted copy in a temporary folder that is emptied when the last locked section closes and at start (on Android, where other apps only get files through a copy in Downloads, Open stays greyed out for them). Taking the lock off a section turns its attachments back into plain files.
+**Clean-up of the shared copy** (orphan GC)
+- Sync already removes an attachment in the round that stops using it. The clean-up catches what that can't: pages and files written by a round that broke off before `library.json` named them, deletes that failed, leftovers of older versions. It lists `pages/` and `files/` (shared folder, WebDAV `PROPFIND`, Drive listing) and removes what nothing refers to: not `library.json`, not this device's notes, not this device's last synced state.
+- Safety: a blob is removed only after it was seen unused in two clean-ups at least a week apart (first sightings are kept in `sync-gc.json` on this device; a clock that went back restarts the week), only if `library.json` is still the same version right before the removal, never when the shared copy has a missing or unreadable page, a damaged or newer `library.json`, or an old-style locked section, and never when it would remove more than half of everything. Names this app never writes (`.part` files, anything else) are left alone. A device that uploaded something and stays offline longer than the week is still safe: its next round uploads whatever the shared copy lacks.
+- It runs by itself at most once a day after a successful round (not when closing the app), and from Settings ▸ Sync ▸ Sync health ▸ Clean up.
 
-**A safe lock for shared-folder sync (Dropbox, Syncthing, SMB)**
-- The `.sync.lock` file, judged stale by its modification time (which on a synced folder comes from another machine's clock), is replaced by a lease: `.sync.lease` with a device id, a random token, a heartbeat counter and a time-to-live. Taking it is an atomic rename followed by a read-back; the holder renews it every 10 s; a waiting device only takes over a lease it has itself watched stay unchanged for the whole 30 s, measured on its own monotonic clock. Clock differences between devices can no longer let two syncs write at once or block syncing for good. The lease is checked again right before `library.json` is written, which stays a compare-and-swap.
-- Update every device that syncs through the same folder: older versions don't know the lease.
+**Verify & repair** (Settings ▸ Sync ▸ Sync health)
+- "Check" reads `library.json`, every page it names, and the listing of attachments (sizes against this device's copies); it changes nothing. "Verify & repair" also downloads every attachment and compares it byte for byte, then puts back what is missing or damaged from this device: a page in exactly the version `library.json` names (from the notes here or this device's last synced state), otherwise this device's version of it, which unblocks sync without rewriting `library.json` (a device that has the newer version keeps it); attachments from the files folder. What this device doesn't have is reported, to be repaired from a device that has it.
+- A damaged `library.json` (the one thing that stops every device) can be rebuilt from this device's notes after a confirmation; on a shared folder the damaged one is kept as `notes.prev.json`.
+- New runbook: [`docs/recovery.md`](docs/recovery.md) — what each finding means, which device to repair from, and what to do by hand when the app can't.
 
-**Sync diagnostics**
-- `Settings ▸ Sync ▸ Sync diagnostics` keeps a small log of what each sync round did (provider, files up and down, retries, conflict copies, lease waits and take-overs, errors, timings) and exports it as a report to send along with a question. It rotates at 128 KB (three files at most), and every line is redacted twice: passwords, sign-ins, user names, e-mail addresses, server and folder paths, tokens and anything in quotes are replaced; note titles and text are never written to it.
-
-**Tests**
-- Property tests (`proptest`) of the merge and the sync round: random edits and syncs on two and three devices converge, merging is idempotent, which side is "this device" changes nothing about what survives, and no word anyone wrote is lost — through the merge alone and through real rounds over a shared folder.
-- The code base is formatted with `rustfmt` (`rustfmt.toml`: 160 columns), so `cargo fmt --check` can run in CI.
+### Touch, sharing and writing mode
 
 **Share into Leaf Notes: you choose where it goes**
 - Sharing a link, text, a picture or a file from another app (Chrome, Gallery, Files, …) now opens an **Add to a page** sheet instead of dropping it onto the open page: pick the notebook, then the section, then a page or **New page here**, and tap Add. It starts where your last share went (the first time: the page you have open); Cancel, ✕, Back and Esc add nothing and delete the copy that was made for it.
@@ -192,7 +192,57 @@ Sync safety and encrypted attachments, plus the touch, sharing and writing-mode 
 - The app now draws edge to edge and gets the status bar, navigation bar, display cutout and keyboard sizes pushed by Android the moment they change, instead of asking every 0.3–1 s. The page re-fits in the same frame the keyboard opens; a keyboard that floats takes no room, and a short or split keyboard is recognised too (there is no 150 dp rule any more).
 - The keyboard is shown when a text field gets focus and hidden shortly after the last one loses it. Tapping from one field to the next, or into the field you are already typing in, no longer makes it flicker; tapping the field again after pressing Back brings it back.
 - Settings fields keep their focus when the layout around them changes.
-**Android**
+
+### Drawing, ink and navigation
+
+**Navigation**
+- Notebook → section tabs → page list: the left rail keeps the notebook, jump, tasks, favourites and recent pages; the sections are tabs above the pages (a vertical list inside the phone drawer). The rail folds down to a 64 px strip of icons and remembers it; windows under 1000 px fold it by themselves.
+- Floating frosted-glass look for the toolbar, rail and pages column: translucent sheets with a 1 px bright rim over a soft accent wash (high contrast keeps solid sheets).
+
+**Ink**
+- Strokes are centripetal Catmull-Rom curves drawn as one tapered ribbon with round ends, while you write. Nothing is re-smoothed at pen-up, so the stroke never jumps when the stylus lifts. Pressure is evened out; pencil grain is smooth instead of beaded. PDF export uses the same curve and widths.
+
+**S Pen**
+- Palm rejection: while the pen is on or just left the screen, finger touches never reach the page; fingers already down when the pen lands are cancelled. A finger pans and zooms, the stylus draws.
+- The barrel button is a temporary eraser in your eraser mode, the eraser end removes whole strokes; the tool comes back when the pen lifts.
+
+**Icons: Phosphor vector set**
+- Every symbol in the interface is a Phosphor vector icon (assets/leaf-icons.ttf, built by tools/build-icons.py), tinted and scaled with the text. A test keeps Unicode symbols and emoji out of the interface text.
+
+**Pen toolbar**
+- A glass pill on the page edge (bottom by default; left, top or right from its options) with three quick pens, the highlighter, eraser, lasso and a flyout for colour, size and pressure feel. While you write it slides away; a tap on the thin bar at the edge brings it back. Turn auto-hide or the toolbar off in Settings › Pen & input. On a phone held upright it stands on the right edge instead of a row that would not fit.
+
+**Dark pages**
+- Black and dark-grey ink is painted light on a dark page (white and light-grey ink dark on a light one), and dark colours keep their hue but are lifted until they can be read. Only the painting changes: the stored colour of every stroke stays as it was drawn, so the same note reads right in both themes. Ink on a picture keeps its own colour.
+
+**Lasso**
+- Selection is by the path inside the loop, not by point count, so a long line drawn with two points no longer jumps into a small loop. Moving a selection now marks the page as changed so it is saved.
+
+**Pen feel**
+- Soft, Medium and Firm pressure curves (the slider in the ribbon still sets any value in between). A tilted highlighter lays a broader band, on pens that report their tilt.
+
+**Translations**
+- A test checks the German and French table for blanks, duplicates, copies of the English and lost placeholders.
+
+**Ink to shape**
+- Hold the pen still at the end of a stroke and it snaps to a crisp line, arrow, box, circle, ellipse or triangle (also pentagon and hexagon). Arrows are new: a straight shaft with a head drawn at its tip. The hold time is still in Settings › Pen & input. The recognition lives in `canvas/shapes.rs` and is covered by unit tests.
+
+**Ruler**
+- A glass ruler on the page, from the toolbar or the Draw tab. Move it with a finger or the mouse, turn it with the knob at its end (it clicks into place at every 15 degrees), put it away with the cross. A pen that starts against either long edge draws a dead-straight line along it. Centimetres on the top edge, inches on the bottom edge, the angle in the middle.
+
+**Page backgrounds**
+- A frosted-glass sheet from the pen toolbar shows a sample of each background: blank, ruled, square grid, dot grid, Cornell notes and music staff. One tap puts it on the page; Undo takes it off. The rules and dots are blended from the page surface, so they follow light, dark and high contrast. Pages saved before this keep their paper (the names in the saved file are unchanged).
+
+**Low-latency S Pen**
+- Predicted ink: the line is drawn a few milliseconds ahead of the pen, along where it is heading, and the newest points are drawn in the same frame they arrive. Only the display is ahead; the saved stroke is exactly what the pen reported. Off switch in Settings › Pen & input.
+- Hover ring: a pen held above the page shows a ring the size of its line (and the light-touch width inside it for pens that vary with pressure). On Android the vendored winit now forwards the stylus hover events.
+- Two-finger tap undoes and three-finger tap redoes (as before), now through a tested tracker; four or more fingers are a hand resting and do nothing.
+
+**Icons: ruler and page background**
+- Two new Phosphor icons (ruler, page background); no Unicode symbols anywhere in the new interface. The icon test still scans every source file.
+
+### Android
+
 - Fixed an ANR ("Leaf Notes isn't responding", then killed) whenever Android recreated the activity: a wallpaper or Material You change, a theme/font overlay, other `CONFIG_ASSETS_PATHS` changes. The event loop never ended on `onDestroy`, so Android waited for it forever. Now the app saves, shuts down and starts again in the same process, and notes are also written as soon as the app goes to the background.
 - The nightly smoke test switches a font overlay on and off mid-run and fails if the app doesn't survive both relaunches.
 

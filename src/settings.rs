@@ -41,7 +41,7 @@ impl NotesApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Settings")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                        if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                             open = false;
                         }
                     });
@@ -57,8 +57,8 @@ impl NotesApp {
                     ui.vertical(|ui| {
                         ui.set_width(side_w);
                         ui.set_max_width(side_w);
-                        if tight && ui.add_sized([if narrow { side_w - 2.0 } else { side_w - 4.0 }, chrome::sheet::PHONE_ACTION], crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
-                        for (i, (icon, name)) in [("🎨", "Appearance"), ("✏", "Pen & input"), ("¶", "Notes & pages"), ("✦", "AI"), ("💾", "Your data"), ("🔄", "Sync")].iter().enumerate() {
+                        if tight && ui.add_sized([if narrow { side_w - 2.0 } else { side_w - 4.0 }, chrome::sheet::PHONE_ACTION], crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() { open = false; }
+                        for (i, (icon, name)) in [(icons::COLOUR, "Appearance"), (icons::PENCIL, "Pen & input"), (icons::PARAGRAPH, "Notes & pages"), (icons::SPARKLE, "AI"), (icons::SAVE, "Your data"), (icons::SYNC, "Sync")].iter().enumerate() {
                             let sel = *settings_tab == i as u8;
                             let (rect, r) = ui.allocate_exact_size(Vec2::new(if narrow { side_w - 2.0 } else { side_w - 4.0 }, if fit.phone { chrome::sheet::PHONE_ACTION } else if narrow { crate::touch::tap(40.0) } else { crate::touch::tap(34.0) }), Sense::click());
                             if sel || r.hovered() {
@@ -112,7 +112,7 @@ impl NotesApp {
                                 }
                                 let mut col = c3(p.accent);
                                 ui.add_space(2.0);
-                                ui.label(RichText::new("🎨").size(13.0));
+                                ui.label(RichText::new(icons::COLOUR).size(13.0));
                                 if ui.color_edit_button_srgba(&mut col).tip("Any colour").changed() { p.accent = [col.r(), col.g(), col.b()]; }
                                 ui.label(RichText::new(tr("Any colour")).size(12.0).weak());
                             });
@@ -135,7 +135,7 @@ impl NotesApp {
                                 row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
                             }
                             row(ui, "Compact layout on touch screens", "One slim title row and no status bar, so the page gets the room. Off: the full layout with the tab row and the status bar.", |ui| { toggle(ui, &mut p.compact_chrome); });
-                            row_below(ui, "Writing mode by itself", "Hides every bar after you have been writing for a while, so the page fills the screen. The handle at the top of the page (or Esc) brings them back. The ⛶ button starts it any time.", |ui| {
+                            row_below(ui, "Writing mode by itself", "Hides every bar after you have been writing for a while, so the page fills the screen. The handle at the top of the page (or Esc) brings them back. The focus button starts it any time.", |ui| {
                                 for (secs, name) in [(0u32, "Never"), (30, "After 30 seconds"), (60, "After 1 minute"), (120, "After 2 minutes"), (300, "After 5 minutes")] {
                                     ui.selectable_value(&mut p.writing_auto_secs, secs, tr(name));
                                 }
@@ -151,6 +151,9 @@ impl NotesApp {
                             #[cfg(target_os = "android")]
                             row(ui, "Palm rejection time", "How long after the pen was last near the screen touches by your hand are ignored. Longer = safer for a resting palm; 0 = only while the pen touches.", |ui| { ui.add(egui::Slider::new(&mut p.palm_grace_ms, 0..=1500).step_by(50.0).suffix(" ms")); });
                             row(ui, "Pressure-sensitive lines", "Press harder for thicker ink (fountain pen, pencil). Off: even lines.", |ui| { toggle(ui, &mut p.pressure); });
+                            row(ui, "Predicted ink", "Draws the line a few milliseconds ahead of the pen so writing feels instant. Only the display is ahead: the saved ink is exactly what you wrote.", |ui| { toggle(ui, &mut p.predict_ink); });
+                            row(ui, "Floating pen toolbar", "A glass pill over the page with three quick pens, the highlighter, eraser and lasso.", |ui| { toggle(ui, &mut p.ink_dock); });
+                            row(ui, "Auto-hide the pen toolbar", "It slides away while the pen writes; tap the thin bar at the page edge to bring it back.", |ui| { toggle(ui, &mut p.ink_autohide); });
                             row(ui, "Smoothing", "Irons out shaky lines; higher values trail the pen slightly.", |ui| { ui.add(egui::Slider::new(&mut p.stabilizer, 0.0..=1.0).show_value(false)); });
                             row_below(ui, "Hold still to snap shapes", "Draw a line, box or circle and keep the pen still at the end: it turns into a perfect one.", |ui| {
                                 toggle(ui, &mut p.snap_shapes);
@@ -171,7 +174,7 @@ impl NotesApp {
                                 for (v, l) in [(1.3, "Compact"), (1.55, "Comfortable"), (1.8, "Airy")] { ui.selectable_value(&mut p.line, v, tr(l)); }
                             });
                             row(ui, "New note width", "How wide a new text note starts.", |ui| { ui.add(egui::Slider::new(&mut p.note_width, 280.0..=900.0).step_by(10.0).suffix(" px")); });
-                            row_below(ui, "Paper for new pages", "Change any page's paper in View ▸ Paper.", |ui| {
+                            row_below(ui, "Paper for new pages", "Change any page's paper in View › Paper.", |ui| {
                                 for (v, _, l) in PAPERS { ui.selectable_value(&mut p.new_paper, v, tr(l)); }
                             });
                             row(ui, "Click empty paper to type", "Off: add notes from the Insert tab only.", |ui| {
@@ -253,8 +256,8 @@ impl NotesApp {
                                 if ui.button(tr("Test connection")).clicked() { test = true; }
                                 if self.st.jobs.ai_jobs.iter().any(|j| matches!(j.kind, AiJobKind::Test)) { ui.spinner(); }
                                 match &self.st.jobs.test_result {
-                                    Some(Ok(_)) => { ui.label(RichText::new(tr("✓ Connected")).color(accent(ui))); }
-                                    Some(Err(e)) => { ui.label(RichText::new(format!("⚠ {e}")).color(danger_color(ui))); }
+                                    Some(Ok(_)) => { ui.label(RichText::new(ti(icons::CHECK, "Connected")).color(accent(ui))); }
+                                    Some(Err(e)) => { ui.label(RichText::new(icons::warned(e)).color(danger_color(ui))); }
                                     None => {}
                                 }
                             });
@@ -279,7 +282,7 @@ impl NotesApp {
                                     if ui.button(tr("Choose…")).clicked() { if let Some(d) = rfd::FileDialog::new().pick_folder() { s.folder = d.display().to_string(); } }
                                 }),
                                 sync::Via::WebDav => {
-                                    ui.label(RichText::new(tr("Works with Nextcloud, ownCloud, Koofr, Box and most NAS boxes. Nextcloud: https://your-cloud/remote.php/dav/files/USERNAME/ with an app password (Settings ▸ Security).")).size(12.0).weak());
+                                    ui.label(RichText::new(tr("Works with Nextcloud, ownCloud, Koofr, Box and most NAS boxes. Nextcloud: https://your-cloud/remote.php/dav/files/USERNAME/ with an app password (Settings › Security).")).size(12.0).weak());
                                     if ui.available_width() < 360.0 {
                                         ui.label(RichText::new(tr("Server address")).size(12.5).weak());
                                         fields::secret_field(ui, &mut s.url, &fields::Field::new("dav-url", fields::Kind::Url, f32::INFINITY, touch).hint(tr("https://")));
@@ -363,8 +366,8 @@ impl NotesApp {
                                     let b = if first { crate::touch::button(RichText::new(tr("Connect")).color(Color32::WHITE)).fill(accent_base()) } else { crate::touch::button(tr("Sync now")) };
                                     if ui.add_enabled(self.st.sync_st.rx.is_none(), b).clicked() { self.st.sync_st.now = true; }
                                     if self.st.sync_st.rx.is_some() { ui.spinner(); ui.label(tr("Syncing…")); }
-                                    else if !self.st.sync_st.err.is_empty() { ui.label(RichText::new(format!("⚠ {}", self.st.sync_st.err)).color(danger_color(ui))); }
-                                    else if self.st.sync_st.ok > 0 { ui.label(RichText::new(tf!("✓ Synced {x}", x = ago(self.st.sync_st.ok))).color(accent(ui))); }
+                                    else if !self.st.sync_st.err.is_empty() { ui.label(RichText::new(crate::icons::warned(&self.st.sync_st.err)).color(danger_color(ui))); }
+                                    else if self.st.sync_st.ok > 0 { ui.label(RichText::new(tfi!(icons::CHECK, "Synced {x}", x = ago(self.st.sync_st.ok))).color(accent(ui))); }
                                 });
                                 ui.label(RichText::new(tf!("Sign-ins and passwords are kept in {place}. Pictures, PDFs and recordings sync too.", place = crate::keys::place())).size(11.5).weak());
                                 let s = &mut self.st.sync_st.settings;
@@ -406,7 +409,7 @@ impl NotesApp {
                                 self.st.dirty = true;
                             }
                             if self.st.sync_st.settings.via == sync::Via::Google && !self.st.sync_st.settings.on() && !self.st.sync_st.err.is_empty() {
-                                ui.label(RichText::new(format!("⚠ {}", self.st.sync_st.err)).color(danger_color(ui)));
+                                ui.label(RichText::new(crate::icons::warned(&self.st.sync_st.err)).color(danger_color(ui)));
                             }
                         }
                         _ => {
@@ -518,7 +521,7 @@ impl NotesApp {
             }
             self.st.say(match r {
                 Ok(_) => tf!("Backup saved to {path}", path = crate::where_saved(&path)),
-                Err(e) => tf!("⚠ Backup failed: {e}", e = e),
+                Err(e) => tfi!(icons::WARNING, "Backup failed: {e}", e = e),
             });
         }
         if !import.is_empty() {
@@ -590,7 +593,7 @@ impl NotesApp {
                     {
                         Ok(()) => self.st.say(tf!("This device's notes were saved to {path}", path = path.display())),
                         Err(e) => {
-                            self.st.say(tf!("⚠ Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e));
+                            self.st.warn(tf!("Couldn't back up this device's notes ({e}), so nothing was replaced.", e = e));
                             return false;
                         }
                     }

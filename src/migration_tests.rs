@@ -3,7 +3,7 @@
 //!
 //! The folders in `src/fixtures/<version>/` were written by those releases' own code
 //! (`tools/fixtures/freeze.sh`, see `tools/fixtures/gen_fixture.rs`) and are never regenerated.
-//! Each holds `data/` (the notes folder as that release left it), `backup.json` (its Settings ▸ Save
+//! Each holds `data/` (the notes folder as that release left it), `backup.json` (its Settings › Save
 //! a backup) and `expected.json` (everything opened, as that release saw it: the ground truth).
 //!
 //! What each one covers: an Argon2id-locked section with pictures, PDFs and recordings, a page

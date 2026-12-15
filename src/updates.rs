@@ -1,5 +1,5 @@
 //! "A new version is out": once per start, the list of releases is read from GitHub (only the
-//! app's version is sent, as the User-Agent). Can be switched off in Settings ▸ Your data.
+//! app's version is sent, as the User-Agent). Can be switched off in Settings › Your data.
 use std::cmp::Ordering;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;

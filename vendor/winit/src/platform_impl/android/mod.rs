@@ -454,6 +454,30 @@ impl<T: 'static> EventLoop<T> {
                 let window_id = window::WindowId(WindowId);
                 let device_id = event::DeviceId(DeviceId(motion_event.device_id()));
 
+                // Leaf Notes: a stylus held above the glass moves the cursor, so the app can show where it will land
+                // (the S Pen's hover). Mice and fingers do not hover on a tablet.
+                if matches!(
+                    motion_event.action(),
+                    MotionAction::HoverEnter | MotionAction::HoverMove | MotionAction::HoverExit
+                ) {
+                    let pointer = motion_event.pointer_at_index(0);
+                    if matches!(
+                        pointer.tool_type(),
+                        android_activity::input::ToolType::Stylus
+                            | android_activity::input::ToolType::Eraser
+                    ) {
+                        let event = if motion_event.action() == MotionAction::HoverExit {
+                            event::WindowEvent::CursorLeft { device_id }
+                        } else {
+                            event::WindowEvent::CursorMoved {
+                                device_id,
+                                position: PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ },
+                            }
+                        };
+                        callback(event::Event::WindowEvent { window_id, event }, self.window_target());
+                    }
+                }
+
                 let (grace, armed) = palm::config();
                 let now = Instant::now();
                 // Leaf Notes: palm rejection decides, per pointer, whether it is the pen (sent on below, as
@@ -524,6 +548,8 @@ impl<T: 'static> EventLoop<T> {
                         let location =
                             PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
                         let id = pointer.pointer_id() as u64;
+                        // Leaf Notes: remember how far this stylus is tipped, for the app to ask for.
+                        crate::platform::android::set_stylus_tilt(Some(pointer.axis_value(android_activity::input::Axis::Tilt)));
                         trace!(
                             "Input event {device_id:?}, {phase:?}, loc={location:?}, \
                              pointer={pointer:?}"

@@ -248,6 +248,10 @@ pub(crate) struct CanvasState {
     pub moving: bool,
     pub force: Option<f32>,
     pub frame_force: Option<f32>,
+    /// How flat the pen is held (0 upright, 1 lying down), when the device says; none for mouse and fingers.
+    pub tilt: Option<f32>,
+    /// The floating ink toolbar: out or away, flyout open.
+    pub dock: crate::chrome::ink_dock::DockState,
     pub editing: Option<u64>,
     /// Touch layout, and some text field had keyboard focus when this frame began (before a tap in the frame could let
     /// go of it). A tap on empty paper in such a frame only ends the typing and hides the keyboard; it does not start
@@ -261,12 +265,8 @@ pub(crate) struct CanvasState {
     pub typed: bool,
     /// Where a press on a selection's buttons began (touch forgets it by the time the finger lifts).
     pub sel_press: Option<Pos2>,
-    /// Fingers on the screen now (where each started), and the current touch gesture:
-    /// (began, most fingers, any moved, when the first finger lifted).
-    pub fingers: HashMap<u64, Pos2>,
     /// Kind of every contact on the screen, and the shield that keeps fingers out of a pen stroke.
     pub pointers: crate::pointers::Pointers,
-    pub gesture: (f64, usize, bool, f64),
     /// Where each finger of the current gesture landed, when the last one did, and whether
     /// every landing so far was a plain tap candidate (on the page, nothing open, pen away).
     pub gesture_pts: Vec<Pos2>,
@@ -276,11 +276,16 @@ pub(crate) struct CanvasState {
     pub rect: Option<egui::Rect>,
     /// When a finger tap last undid (or redid, true) something, for the toast's button.
     pub tap_undone: Option<(f64, bool)>,
+    /// Fingers on the screen, watched for a two-finger tap (undo) or a three-finger tap (redo).
+    pub taps: crate::canvas::gestures::TapTracker,
+    /// The ruler laid on the page.
+    pub ruler: crate::canvas::ruler::Ruler,
+    /// Where the pen has been lately, to draw the line a little ahead of it.
+    pub trace: crate::canvas::predict::Trace,
     /// Each page's zoom.
     pub scales: HashMap<u64, f32>,
-    /// Tool to restore after erasing with stylus eraser end or side button.
-    pub tool_before_erase: Option<Tool>,
-    pub restore_tool: bool,
+    /// Palm rejection, and the pen turning into an eraser (eraser end or side button).
+    pub stylus: crate::stylus::Stylus,
     pub last_text: Option<u64>,
     pub fmt: Option<Fmt>,
     pub input: Input,
@@ -342,23 +347,25 @@ impl Default for CanvasState {
             moving: false,
             force: None,
             frame_force: None,
+            tilt: None,
+            dock: Default::default(),
             editing: None,
             typing_at_start: false,
             canvas_avail: Vec2::ZERO,
             typing_kb: false,
             typed: false,
             sel_press: None,
-            fingers: HashMap::new(),
             pointers: Default::default(),
-            gesture: (0.0, 0, false, 0.0),
             gesture_pts: vec![],
             gesture_last_down: 0.0,
             gesture_ok: false,
             rect: None,
             tap_undone: None,
+            taps: Default::default(),
+            ruler: Default::default(),
+            trace: Default::default(),
             scales: HashMap::new(),
-            tool_before_erase: None,
-            restore_tool: false,
+            stylus: crate::stylus::Stylus::default(),
             last_text: None,
             fmt: None,
             input: Input::Mouse,
@@ -935,6 +942,12 @@ impl St {
         self.status = tr(&m).to_string();
         self.status_age = 0.0;
         self.canvas.status_is_sel = false;
+    }
+
+    /// Say something that went wrong: the status line shows it with a warning mark, in the warning colour.
+    pub(crate) fn warn(&mut self, msg: impl Into<String>) {
+        let m = msg.into();
+        self.say(crate::icons::warned(tr(&m)));
     }
 
     pub(crate) fn clear_selection(&mut self) {

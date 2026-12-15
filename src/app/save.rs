@@ -174,8 +174,8 @@ impl NotesApp {
                             }
                         }
                         if conflicts > 0 {
-                            self.st.say(tf!(
-                                "⚠ {n} page(s) were changed on two devices at once. Both versions are kept (the other device's is marked “(other device)”): open Sync conflicts in the sidebar to compare them and keep one.",
+                            self.st.warn(tf!(
+                                "{n} page(s) were changed on two devices at once. Both versions are kept (the other device's is marked “(other device)”): open Sync conflicts in the sidebar to compare them and keep one.",
                                 n = conflicts
                             ));
                         }
@@ -196,7 +196,7 @@ impl NotesApp {
                             }
                         }
                         if let Some(p) = problem {
-                            self.st.say(format!("⚠ {p}"));
+                            self.st.warn(p.to_string());
                         }
                     }
                     Err(e) => {

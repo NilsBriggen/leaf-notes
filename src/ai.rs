@@ -197,8 +197,8 @@ fn status_error(status: u16, model: &str, body_text: &str) -> AiError {
         .and_then(|v| v.pointer("/error/message").or_else(|| v.pointer("/message")).and_then(Value::as_str).map(String::from))
         .unwrap_or_default();
     let hint = match status {
-        401 | 403 => crate::tr("The AI service refused the key. Check it in Settings ▸ AI.").to_string(),
-        404 => crate::tf!("The AI service doesn't know the model “{model}”, or the address is wrong. Check Settings ▸ AI.", model = model),
+        401 | 403 => crate::tr("The AI service refused the key. Check it in Settings › AI.").to_string(),
+        404 => crate::tf!("The AI service doesn't know the model “{model}”, or the address is wrong. Check Settings › AI.", model = model),
         429 => crate::tr("The AI service says there were too many requests, or the account has no credit left. Try again later.").to_string(),
         _ => crate::tf!("The AI service answered with an error ({status}).", status = status),
     };
@@ -561,7 +561,7 @@ fn get_models_json(s: &AiSettings, url: &str, query: &[(&str, &str)], deadline: 
         let mut err = status_error(status, &s.model, &raw);
         if status == 404 {
             // status_error talks about "the model"; for a list the address is what's wrong
-            err.message = crate::tf!("The AI service has no model list at {url}. Check the address in Settings ▸ AI.", url = url);
+            err.message = crate::tf!("The AI service has no model list at {url}. Check the address in Settings › AI.", url = url);
         }
         return Err(err);
     }

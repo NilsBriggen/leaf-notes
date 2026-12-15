@@ -19,6 +19,7 @@ pub mod diag;
 pub mod error;
 pub mod i18n;
 mod i18n_table;
+pub mod icons;
 pub mod jobs;
 pub mod lines;
 pub mod lru;

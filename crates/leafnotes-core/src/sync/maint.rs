@@ -29,7 +29,7 @@
 //! named blob back from the trash when it is missing from its place. The trash is not part of the
 //! shared copy for the listing, the "unknown names" rule or the half-of-everything check.
 //!
-//! It runs by itself at most once a day after a successful round, and from Settings ▸ Sync.
+//! It runs by itself at most once a day after a successful round, and from Settings › Sync.
 //!
 //! **Verify & repair.** Checks that `library.json` reads, that every page it names is there and
 //! reads, and that every attachment it lists is there with the size this device's copy has
@@ -180,7 +180,7 @@ fn put_back(remote: &dyn Remote, moved: &[(String, Area)], ledger: &mut Ledger, 
     }
 }
 
-/// Clean up the shared copy in the settings now (Settings ▸ Sync). `local`: the notes as synced.
+/// Clean up the shared copy in the settings now (Settings › Sync). `local`: the notes as synced.
 pub fn clean_up(s: &SyncSettings, home: &Path, local: &Store) -> Result<GcReport, SyncError> {
     let _log = crate::diag::begin(home, s);
     let remote = connect(s, home, &super::device_id(home), false)?;

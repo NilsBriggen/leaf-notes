@@ -29,7 +29,7 @@ impl NotesApp {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr("Page history")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                            if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                                 close = true;
                             }
                         });
@@ -92,7 +92,7 @@ impl NotesApp {
                         });
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {
-                            if ui.button(tr("↺  Restore this version")).clicked() {
+                            if ui.button(ti(icons::RESTORE, "Restore this version")).clicked() {
                                 *restore = Some(sel);
                             }
                             if ui.button(tr("Restore as a new page")).clicked() {
@@ -203,7 +203,7 @@ impl NotesApp {
                 let backup = parsed.take()?;
                 let keep = data_dir().join(format!("before-restore-{}.json", now_secs()));
                 match self.replace_with_backup(backup, &keep) {
-                    Err(e) => self.st.say(tf!("⚠ Couldn't save the current notes first ({e}), so nothing was replaced.", e = e)),
+                    Err(e) => self.st.warn(tf!("Couldn't save the current notes first ({e}), so nothing was replaced.", e = e)),
                     Ok(()) => self.st.say(tf!("Restored the backup. The notes from before are in {path}", path = keep.display())),
                 }
                 None
@@ -213,7 +213,7 @@ impl NotesApp {
         }
     }
 
-    /// Settings ▸ Save a backup: every notebook as one JSON file. Opened locked sections are sealed again
+    /// Settings › Save a backup: every notebook as one JSON file. Opened locked sections are sealed again
     /// first, so a backup never holds them in plain text. Attachments are not in it (they stay in `files/`).
     pub(crate) fn write_backup(&mut self, path: &std::path::Path) -> Result<(), String> {
         let notes = self.sealed().unwrap_or_else(|| self.store.clone());
@@ -249,7 +249,7 @@ impl NotesApp {
         let backup = match parsed {
             Ok(s) => s,
             Err(e) => {
-                self.st.say(tf!("⚠ That file isn't a Leaf Notes backup ({e}).", e = e));
+                self.st.warn(tf!("That file isn't a Leaf Notes backup ({e}).", e = e));
                 return;
             }
         };
@@ -344,7 +344,7 @@ impl NotesApp {
         egui::Frame::new().fill(bg).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(tr("⚠ This page was changed on two devices at the same time, so both versions were kept.")).color(fg));
+                ui.label(RichText::new(ti(icons::WARNING, "This page was changed on two devices at the same time, so both versions were kept.")).color(fg));
                 go = ui.button(tr("Compare side by side")).clicked();
             });
         });
@@ -371,7 +371,7 @@ impl NotesApp {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr("Two versions of this page")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                            if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                                 close = true;
                             }
                         });

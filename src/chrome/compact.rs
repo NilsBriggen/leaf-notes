@@ -46,7 +46,7 @@ impl NotesApp {
                     ui.spacing_mut().item_spacing.x = crate::touch::gap(2.0);
                     ui.spacing_mut().button_padding.x = 8.0;
                     let v = ui.visuals().clone();
-                    if icon_btn(ui, "☰", 18.0, v.weak_text_color()).tip("Show or hide notebooks").clicked() {
+                    if icon_btn(ui, icons::MENU, 18.0, v.weak_text_color()).tip("Show or hide notebooks").clicked() {
                         self.st.p.show_nav ^= true;
                         if self.st.p.show_nav && full < 760.0 {
                             self.st.p.show_ai = false;
@@ -85,20 +85,20 @@ impl NotesApp {
     fn tablet_row(&mut self, ui: &mut egui::Ui, full: f32) {
         let v = ui.visuals().clone();
         let acc = accent(ui);
-        if icon_btn(ui, "⚙", 17.0, v.weak_text_color()).tip("Settings").clicked() {
+        if icon_btn(ui, icons::SETTINGS, 17.0, v.weak_text_color()).tip("Settings").clicked() {
             self.st.modals.toggle_settings(0);
         }
         if icon_btn(ui, "?", 17.0, v.weak_text_color()).tip("Help").clicked() {
             self.st.modals.toggle(ActiveModal::Help);
         }
-        if icon_btn(ui, "⛶", 17.0, v.weak_text_color())
+        if icon_btn(ui, icons::FOCUS, 17.0, v.weak_text_color())
             .tip("Writing mode: hide every bar and write on the full screen (Esc or the handle at the top brings them back)")
             .clicked()
         {
             self.set_writing_mode(true);
         }
         let ai_on = self.st.p.show_ai;
-        let b = crate::touch::button(RichText::new(tr("✦")).size(16.0).color(if ai_on { Color32::WHITE } else { acc }))
+        let b = crate::touch::button(RichText::new(icons::SPARKLE).size(16.0).color(if ai_on { Color32::WHITE } else { acc }))
             .fill(if ai_on { accent_base() } else { v.extreme_bg_color })
             .stroke(EStroke::new(1.0, if ai_on { accent_base() } else { v.widgets.noninteractive.bg_stroke.color }))
             .corner_radius(22)
@@ -107,19 +107,19 @@ impl NotesApp {
             self.toggle_assistant(full);
         }
         let search_col = if self.st.nav.search_open { acc } else { v.weak_text_color() };
-        if icon_btn(ui, "🔍", 16.0, search_col).tip("Search all notes (Ctrl+F)").clicked() {
+        if icon_btn(ui, icons::SEARCH, 16.0, search_col).tip("Search all notes (Ctrl+F)").clicked() {
             self.open_search_panel(full);
         }
         let (redo, undo) = (!self.st.redo.is_empty(), !self.st.undo.is_empty());
         if ui
-            .add_enabled(redo, crate::touch::button(RichText::new("↷").size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
+            .add_enabled(redo, crate::touch::button(RichText::new(icons::REDO).size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
             .tip("Redo (Ctrl+Y)")
             .clicked()
         {
             self.undo(true);
         }
         if ui
-            .add_enabled(undo, crate::touch::button(RichText::new("↶").size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
+            .add_enabled(undo, crate::touch::button(RichText::new(icons::UNDO).size(20.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
             .tip("Undo (Ctrl+Z)")
             .clicked()
         {
@@ -131,7 +131,7 @@ impl NotesApp {
             } else {
                 format!("{notes}\n\n{}", tr("Click to download it. Right-click: not this version."))
             };
-            if icon_btn(ui, "⬆", 16.0, acc).tip(tip).clicked() {
+            if icon_btn(ui, icons::UPDATE, 16.0, acc).tip(tip).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
         }
@@ -174,7 +174,8 @@ impl NotesApp {
             if ui
                 .add(
                     crate::touch::button(
-                        RichText::new(format!("{}  {:02}:{:02}  ■", if pulse { "●" } else { "○" }, secs / 60, secs % 60)).color(Color32::WHITE),
+                        RichText::new(format!("{}  {:02}:{:02}  {}", if pulse { icons::RECORD } else { icons::CIRCLE }, secs / 60, secs % 60, icons::STOP))
+                            .color(Color32::WHITE),
                     )
                     .fill(red)
                     .corner_radius(22)
@@ -186,7 +187,7 @@ impl NotesApp {
                 self.st.audio.rec_toggle = true;
             }
             if ui
-                .add(crate::touch::button(RichText::new("⚑").size(17.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
+                .add(crate::touch::button(RichText::new(icons::FLAG).size(17.0)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET)))
                 .tip("Mark this moment (a note linked to it)")
                 .clicked()
             {
@@ -195,13 +196,13 @@ impl NotesApp {
         } else {
             let dark = ui.visuals().dark_mode;
             let b = if text {
-                crate::touch::button(RichText::new(tr("● Rec")).size(13.0).color(red))
+                crate::touch::button(RichText::new(ti(icons::RECORD, "Rec")).size(13.0).color(red))
                     .fill(Color32::from_rgba_unmultiplied(220, 50, 47, if dark { 36 } else { 20 }))
                     .stroke(EStroke::new(1.0, Color32::from_rgba_unmultiplied(220, 50, 47, 85)))
                     .corner_radius(22)
                     .min_tap(Vec2::new(0.0, TARGET))
             } else {
-                crate::touch::button(RichText::new("🎙").size(19.0).color(red)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET))
+                crate::touch::button(RichText::new(icons::RECORD).size(19.0).color(red)).frame_when_inactive(false).min_tap(Vec2::splat(TARGET))
             };
             if ui.add(b).tip(tip).clicked() {
                 self.st.audio.rec_toggle = true;
@@ -215,24 +216,24 @@ impl NotesApp {
         let sync_err = sync_on && !self.st.sync_st.err.is_empty();
         let syncing = sync_on && self.st.sync_st.rx.is_some();
         let (save, saved) = if !self.st.persist {
-            (tr("⚠ Not saved"), false)
+            (ti(icons::WARNING, "Not saved"), false)
         } else if self.st.dirty {
-            (tr("Saving…"), false)
+            (tr("Saving…").to_string(), false)
         } else {
-            (tr("✓ Saved"), true)
+            (ti(icons::CHECK, "Saved"), true)
         };
         let sync = if !sync_on {
             None
         } else if syncing {
-            Some(tr("🔄 Syncing…").to_string())
+            Some(ti(icons::SYNC, "Syncing…"))
         } else if sync_err {
-            Some(tr("⚠ Not synced").to_string())
+            Some(ti(icons::WARNING, "Not synced"))
         } else if self.st.sync_st.pending && self.st.sync_st.ok > 0 {
-            Some(tr("🔄 Changes waiting").to_string())
+            Some(ti(icons::SYNC, "Changes waiting"))
         } else if self.st.sync_st.ok > 0 {
-            Some(tf!("🔄 Synced {x}", x = ago(self.st.sync_st.ok)))
+            Some(tfi!(icons::SYNC, "Synced {x}", x = ago(self.st.sync_st.ok)))
         } else {
-            Some(tr("🔄 Sync").to_string())
+            Some(ti(icons::SYNC, "Sync"))
         };
         let col = if !self.st.persist || sync_err {
             danger_color(ui)
@@ -273,10 +274,14 @@ impl NotesApp {
         let acc = accent(ui);
         let chip = ui
             .add(
-                crate::touch::button(RichText::new(format!("{} ▾", names[at])).size(14.0).color(if open { acc } else { ui.visuals().text_color() }))
-                    .fill(if open { ui.visuals().selection.bg_fill } else { Color32::TRANSPARENT })
-                    .corner_radius(22)
-                    .min_tap(Vec2::new(0.0, TARGET)),
+                crate::touch::button(RichText::new(format!("{}  {}", names[at], icons::CARET_DOWN)).size(14.0).color(if open {
+                    acc
+                } else {
+                    ui.visuals().text_color()
+                }))
+                .fill(if open { ui.visuals().selection.bg_fill } else { Color32::TRANSPARENT })
+                .corner_radius(22)
+                .min_tap(Vec2::new(0.0, TARGET)),
             )
             .tip("The toolbar: pick a tab, or fold it away");
         egui::Popup::menu(&chip).show(|ui| {
@@ -294,7 +299,7 @@ impl NotesApp {
                 }
             }
             ui.separator();
-            if ui.button(tr(if open { "⌃  Hide the toolbar" } else { "⌄  Show the toolbar" })).clicked() {
+            if ui.button(ti(if open { icons::CARET_UP } else { icons::CARET_DOWN }, if open { "Hide the toolbar" } else { "Show the toolbar" })).clicked() {
                 self.st.p.ribbon_open = !open;
                 self.st.dirty = true;
                 ui.close();
@@ -310,7 +315,7 @@ impl NotesApp {
         };
         let font = rich::serif(19.0);
         if page.kind == PageKind::Locked {
-            ui.add(egui::Label::new(RichText::new(format!("🔒  {}", page.title)).font(font)).truncate());
+            ui.add(egui::Label::new(RichText::new(format!("{}  {}", icons::LOCK, page.title)).font(font)).truncate());
             return;
         }
         let w = ui.available_width().max(60.0);
@@ -352,26 +357,26 @@ impl NotesApp {
 
     /// ⋯ on a phone: everything the desktop title bar and page header carry that has no room on a small screen.
     fn overflow_menu(&mut self, ui: &mut egui::Ui, full: f32) {
-        let more = icon_btn(ui, "⋯", 22.0, ui.visuals().text_color()).tip("More: search, assistant, undo, page actions, settings");
+        let more = icon_btn(ui, icons::MORE, 22.0, ui.visuals().text_color()).tip("More: search, assistant, undo, page actions, settings");
         egui::Popup::menu(&more).show(|ui| {
             ui.spacing_mut().interact_size.y = TARGET;
             ui.set_min_width(250.0);
             let max_h = (ui.ctx().content_rect().height() * 0.75).max(200.0);
             ui.set_max_height(max_h);
             egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                if ui.button(tr("🔍  Search all notes")).clicked() {
+                if ui.button(ti(icons::SEARCH, "Search all notes")).clicked() {
                     self.open_search_panel(full);
                     ui.close();
                 }
-                if ui.selectable_label(self.st.p.show_ai, tr("✦  Assistant")).clicked() {
+                if ui.selectable_label(self.st.p.show_ai, ti(icons::SPARKLE, "Assistant")).clicked() {
                     self.toggle_assistant(full);
                     ui.close();
                 }
-                if ui.add_enabled(!self.st.undo.is_empty(), crate::touch::button(tr("↶  Undo"))).clicked() {
+                if ui.add_enabled(!self.st.undo.is_empty(), crate::touch::button(ti(icons::UNDO, "Undo"))).clicked() {
                     self.undo(false);
                     ui.close();
                 }
-                if ui.add_enabled(!self.st.redo.is_empty(), crate::touch::button(tr("↷  Redo"))).clicked() {
+                if ui.add_enabled(!self.st.redo.is_empty(), crate::touch::button(ti(icons::REDO, "Redo"))).clicked() {
                     self.undo(true);
                     ui.close();
                 }
@@ -379,39 +384,42 @@ impl NotesApp {
                 let (nb, sec, pg) = (self.nb, self.sec, self.pg);
                 let page = &self.store.notebooks[nb].sections[sec].pages[pg];
                 let fav = self.st.p.favorites.contains(&page.id);
-                if ui.button(tr(if fav { "★  Remove from favourites" } else { "☆  Add to favourites" })).clicked() {
+                if ui.button(if fav { ti(icons::STAR_FILL, "Remove from favourites") } else { ti(icons::STAR, "Add to favourites") }).clicked() {
                     self.st.nav.page_action = Some(PageAction::ToggleFav);
                     ui.close();
                 }
                 let heads = outline(page);
                 if heads.len() >= 2 {
-                    ui.menu_button(tr("☰  On this page"), |ui| outline_items(ui, page.id, &heads, &mut self.st));
+                    ui.menu_button(ti(icons::MENU, "On this page"), |ui| outline_items(ui, page.id, &heads, &mut self.st));
                 }
                 let links = self.st.cache.backlinks.clone();
                 let mut picked = None;
-                ui.menu_button(tr("⋯  Page actions"), |ui| picked = page_menu(ui, page, &mut self.st, &links));
+                ui.menu_button(ti(icons::MORE, "Page actions"), |ui| picked = page_menu(ui, page, &mut self.st, &links));
                 if picked.is_some() {
                     self.st.nav.page_action = picked;
                     ui.close();
                 }
                 ui.separator();
-                if ui.button(tr("⛶  Writing mode")).tip("Hide every bar and write on the full screen (Esc or the handle at the top brings them back)").clicked()
+                if ui
+                    .button(ti(icons::FOCUS, "Writing mode"))
+                    .tip("Hide every bar and write on the full screen (Esc or the handle at the top brings them back)")
+                    .clicked()
                 {
                     self.set_writing_mode(true);
                     ui.close();
                 }
                 if self.st.focus.is_some() {
-                    if ui.button(tr("⏱  Stop the timer")).clicked() {
+                    if ui.button(ti(icons::TIMER, "Stop the timer")).clicked() {
                         self.st.focus = None;
                         ui.close();
                     }
-                } else if ui.button(tr("⏱  Focus timer: 25 min")).clicked() {
+                } else if ui.button(ti(icons::TIMER, "Focus timer: 25 min")).clicked() {
                     self.st.focus = Some((now_f() + 25.0 * 60.0, false));
                     self.st.say("Focus time: 25 minutes. You've got this.");
                     ui.close();
                 }
                 if let Some((v, url, _)) = self.st.jobs.update.clone() {
-                    if ui.button(RichText::new(tf!("⬆ Leaf Notes {v} is available", v = v.trim_start_matches('v'))).color(accent(ui))).clicked() {
+                    if ui.button(RichText::new(tfi!(icons::UPDATE, "Leaf Notes {v} is available", v = v.trim_start_matches('v'))).color(accent(ui))).clicked() {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                         ui.close();
                     }
@@ -420,7 +428,7 @@ impl NotesApp {
                     self.st.modals.toggle(ActiveModal::Help);
                     ui.close();
                 }
-                if ui.button(tr("⚙  Settings")).clicked() {
+                if ui.button(ti(icons::SETTINGS, "Settings")).clicked() {
                     self.st.modals.toggle_settings(0);
                     ui.close();
                 }
@@ -430,7 +438,7 @@ impl NotesApp {
 
     /// Whether the status message shows as a toast: always, except that writing mode lets only warnings through.
     pub(crate) fn status_toast(&self) -> bool {
-        !self.st.status.is_empty() && self.st.status_age < 10.0 && (!self.st.p.writing_mode || self.st.status.starts_with('⚠'))
+        !self.st.status.is_empty() && self.st.status_age < 10.0 && (!self.st.p.writing_mode || icons::is_warned(&self.st.status))
     }
 
     /// Messages and running jobs as a pill floating over the bottom of the page (there is no status bar to put them in).
@@ -466,7 +474,7 @@ impl NotesApp {
                         ui.horizontal(|ui| {
                             ui.set_min_height(TARGET);
                             if msg {
-                                let col = if self.st.status.starts_with('⚠') { danger_color(ui) } else { accent(ui) };
+                                let col = if icons::is_warned(&self.st.status) { danger_color(ui) } else { accent(ui) };
                                 ui.add(egui::Label::new(RichText::new(&self.st.status).size(13.0).color(col)).wrap());
                                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
                             }

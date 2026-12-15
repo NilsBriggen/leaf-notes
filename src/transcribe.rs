@@ -67,7 +67,7 @@ impl NotesApp {
         let segs = match r {
             Ok(s) => s,
             Err(e) => {
-                self.st.say(tf!("⚠ No transcript: {e}", e = e));
+                self.st.warn(tf!("No transcript: {e}", e = e));
                 return;
             }
         };

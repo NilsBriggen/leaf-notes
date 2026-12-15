@@ -172,7 +172,7 @@ impl NotesApp {
                             l
                         }
                         Err(_) => {
-                            self.st.say("⚠ A locked section couldn't be encrypted, so its latest changes aren't saved yet.");
+                            self.st.warn("A locked section couldn't be encrypted, so its latest changes aren't saved yet.");
                             self.st.dirty = true;
                             lock.clone()
                         }
@@ -430,11 +430,11 @@ impl NotesApp {
                         self.st.say("Section locked. Its pages are encrypted.");
                     }
                     Err(e) => {
-                        self.st.say(format!("⚠ {e}"));
+                        self.st.warn(e.to_string());
                     }
                 },
                 Ok(Err(e)) => {
-                    self.st.say(format!("⚠ {e}"));
+                    self.st.warn(e.to_string());
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.st.locks.pending = Some(PendingLockOp::Lock { section, rx });
@@ -597,7 +597,7 @@ impl NotesApp {
                             ui.spinner();
                             ui.label(tr("Encrypting…"));
                         } else {
-                            if ui.add(crate::touch::button(RichText::new(tr("🔒  Lock")).color(Color32::WHITE)).fill(accent_base())).clicked() {
+                            if ui.add(crate::touch::button(RichText::new(ti(icons::LOCK, "Lock")).color(Color32::WHITE)).fill(accent_base())).clicked() {
                                 go = true;
                             }
                             if ui.button(tr("Cancel")).clicked() {

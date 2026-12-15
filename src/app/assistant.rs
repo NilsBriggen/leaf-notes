@@ -37,7 +37,7 @@ impl NotesApp {
         let since = self.st.jobs.ai_log.iter().rposition(|(_, t)| t.starts_with("———")).map_or(0, |i| i + 1);
         // Build structured multi-turn message history instead of flattening into a single user prompt.
         let mut turns: Vec<(bool, String)> =
-            self.st.jobs.ai_log[since..].iter().filter(|(_, t)| !t.is_empty() && !t.starts_with('⚠')).rev().take(8).cloned().collect();
+            self.st.jobs.ai_log[since..].iter().filter(|(_, t)| !t.is_empty() && !crate::icons::is_warned(t)).rev().take(8).cloned().collect();
         turns.reverse();
         let current_user = format!("--- Current note page ---\n{page}\n\n--- Request ---\n{prompt}");
         turns.push((false, current_user));
@@ -210,7 +210,7 @@ impl NotesApp {
                         .filter(|(q, a)| !q.is_empty() && !a.is_empty())
                         .collect();
                     if cards.is_empty() {
-                        self.st.say("⚠ The AI didn't return any flashcards — try again.");
+                        self.st.warn("The AI didn't return any flashcards — try again.");
                         continue;
                     }
                     let n = cards.len();
@@ -221,17 +221,17 @@ impl NotesApp {
                     if let Some(idx) = chat_idx {
                         if let Some((_, text)) = self.st.jobs.ai_log.get_mut(idx) {
                             if text.is_empty() {
-                                *text = format!("⚠ {e}");
+                                *text = crate::icons::warned(&e);
                             } else {
-                                text.push_str(&format!("\n\n⚠ {e}"));
+                                text.push_str(&format!("\n\n{}", crate::icons::warned(&e)));
                             }
                         }
                     } else {
-                        self.st.jobs.ai_log.push((true, format!("⚠ {e}")));
+                        self.st.jobs.ai_log.push((true, crate::icons::warned(&e)));
                     }
                     self.st.say(e);
                 }
-                (_, Err(e)) => self.st.say(format!("⚠ {e}")),
+                (_, Err(e)) => self.st.warn(e.to_string()),
                 (AiJobKind::Chat, Ok(t)) => {
                     if let Some(idx) = chat_idx {
                         if let Some((_, text)) = self.st.jobs.ai_log.get_mut(idx) {
@@ -246,7 +246,7 @@ impl NotesApp {
                 (AiJobKind::Ink { math, page, strokes, at, width }, Ok(t)) => {
                     let t = ai::clean(&t);
                     if t.trim().is_empty() {
-                        self.st.say("⚠ Nothing could be read there, so the handwriting stays as it is.");
+                        self.st.warn("Nothing could be read there, so the handwriting stays as it is.");
                         continue;
                     }
                     self.st.modals.push(ActiveModal::InkReview(InkReview { math, page, strokes, at, width, text: t }));
@@ -300,11 +300,11 @@ impl NotesApp {
         for (kind, r) in done {
             match (kind, r) {
                 (BgJobKind::Note, Ok(m)) => self.st.say(m),
-                (_, Err(e)) => self.st.say(format!("⚠ {e}")),
+                (_, Err(e)) => self.st.warn(e.to_string()),
                 (BgJobKind::OfflineInk { math, page, strokes, at, width }, Ok(t)) => {
                     let t = ai::clean(&t);
                     if t.trim().is_empty() {
-                        self.st.say("⚠ Nothing could be read there, so the handwriting stays as it is.");
+                        self.st.warn("Nothing could be read there, so the handwriting stays as it is.");
                         continue;
                     }
                     self.st.modals.push(ActiveModal::InkReview(InkReview { math, page, strokes, at, width, text: t }));

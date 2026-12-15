@@ -9,6 +9,7 @@ mod droid;
 mod export;
 mod fields;
 pub mod hw;
+mod icons;
 pub mod index;
 mod locks;
 pub mod math;
@@ -16,6 +17,7 @@ mod pointers;
 pub mod rich;
 mod settings;
 mod share;
+pub(crate) mod stylus;
 mod sync_health;
 mod transcribe;
 mod updates;
@@ -56,8 +58,9 @@ mod softkb;
 pub(crate) mod state;
 
 // The headless core lives in `leafnotes-core`; these re-exports keep every `crate::model::…` path working.
+pub(crate) use icons::ti;
 pub(crate) use leafnotes_core::i18n::tr;
-pub use leafnotes_core::{attach, diag, i18n, jobs, lru, model, storage, sync, tf, tiles, vault};
+pub use leafnotes_core::{attach, diag, i18n, jobs, lru, model, storage, sync, tf, tfi, tiles, vault};
 mod bg;
 mod touch;
 pub(crate) use bg::{bg, bg_handle, bg_with};
@@ -249,6 +252,8 @@ pub(crate) struct Prefs {
     pub draw_mouse: bool,
     pub draw_finger: bool,
     pub pressure: bool,
+    /// Draw the line a few milliseconds ahead of the pen (the display only).
+    pub predict_ink: bool,
     pub straighten_hl: bool,
     pub scratch_out: bool,
     /// "Click empty paper to type": the person's own choice, or `None` if they never touched it (then the device decides, see
@@ -281,6 +286,14 @@ pub(crate) struct Prefs {
     pub writing_auto_secs: u32,
     /// Where the last share from another app went (the share dialog starts there).
     pub share_dest: Option<share::Dest>,
+    /// The left rail is folded down to icons.
+    pub rail_collapsed: bool,
+    /// The floating ink toolbar is on.
+    pub ink_dock: bool,
+    /// Which page edge it sits on.
+    pub ink_dock_edge: chrome::ink_dock::Edge,
+    /// It slides away while the pen writes.
+    pub ink_autohide: bool,
 }
 
 impl Prefs {
@@ -341,6 +354,7 @@ impl Default for Prefs {
             draw_mouse: false,
             draw_finger: false,
             pressure: true,
+            predict_ink: true,
             straighten_hl: true,
             scratch_out: true,
             click_to_type_choice: None,
@@ -362,6 +376,10 @@ impl Default for Prefs {
             writing_mode: false,
             writing_auto_secs: 0,
             share_dest: None,
+            rail_collapsed: false,
+            ink_dock: true,
+            ink_dock_edge: chrome::ink_dock::Edge::default(),
+            ink_autohide: true,
         }
     }
 }
@@ -503,6 +521,7 @@ fn setup_fonts(ctx: &egui::Context) {
         rich::HAS_SERIF.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     defs.families.insert(egui::FontFamily::Proportional, prop);
+    icons::install(&mut defs);
     ctx.set_fonts(defs);
 }
 
@@ -667,8 +686,9 @@ impl NotesApp {
                 }
                 Ok((storage::Loaded::Store(s, damaged), _)) => (
                     s,
-                    Some(tf!(
-                        "⚠ {n} page(s) couldn't be read and are shown empty: {list}. Older versions are in ⋯ ▸ Page history.",
+                    Some(tfi!(
+                        icons::WARNING,
+                        "{n} page(s) couldn't be read and are shown empty: {list}. Older versions are in page menu › Page history.",
                         n = damaged.len(),
                         list = damaged.join(", ")
                     )),
@@ -676,7 +696,11 @@ impl NotesApp {
                 ),
                 Err(e) => (
                     sample(),
-                    Some(tf!("⚠ Your notes couldn't be read ({e}). Nothing will be saved until this is fixed, so your files stay untouched.", e = e)),
+                    Some(tfi!(
+                        icons::WARNING,
+                        "Your notes couldn't be read ({e}). Nothing will be saved until this is fixed, so your files stay untouched.",
+                        e = e
+                    )),
                     false,
                 ),
             }
@@ -691,7 +715,7 @@ impl NotesApp {
             attach::clear_opened();
         }
         let (load_msg, store_ok) = if instance.is_err() {
-            (Some(tr("⚠ Leaf Notes is already open in another window. This window shows your notes but doesn't save them.").to_string()), false)
+            (Some(ti(icons::WARNING, "Leaf Notes is already open in another window. This window shows your notes but doesn't save them.").to_string()), false)
         } else {
             (load_msg, store_ok)
         };

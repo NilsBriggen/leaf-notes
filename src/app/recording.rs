@@ -44,13 +44,13 @@ impl NotesApp {
                 Ok(secs) => {
                     let _ = std::fs::remove_file(rec_marker(id));
                     if self.attach_recording(pid, Recording { id, file, start, secs }) {
-                        self.st.say("Recording saved — press ▶ under the title, or tap a note to hear that moment.");
+                        self.st.say("Recording saved — press Play under the title, or tap a note to hear that moment.");
                     } else {
                         self.st.say("The page you recorded on was deleted, so the recording was kept on this page.");
                     }
                 }
                 Err(e) => {
-                    self.st.say(format!("⚠ {e}"));
+                    self.st.warn(e.to_string());
                     self.recover_recordings();
                 }
             }
@@ -68,7 +68,7 @@ impl NotesApp {
                 }
                 Err(e) => self
                     .st
-                    .say(tf!("⚠ Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps ▸ Leaf Notes ▸ Permissions.", e = e)),
+                    .warn(tf!("Couldn't ask Android for the microphone ({e}). Allow it in the system settings under Apps › Leaf Notes › Permissions.", e = e)),
             }
             return;
         }
@@ -84,7 +84,7 @@ impl NotesApp {
                 droid::recording(true);
                 self.st.say("Recording — everything you write now is linked to this moment.");
             }
-            Err(e) => self.st.say(format!("⚠ {e}")),
+            Err(e) => self.st.warn(e.to_string()),
         }
     }
 

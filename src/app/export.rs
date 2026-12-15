@@ -11,7 +11,7 @@ impl NotesApp {
                 shared(&path);
                 self.st.say(tf!("Sync report saved to {path}", path = where_saved(&path)));
             }
-            Err(e) => self.st.say(tf!("⚠ Couldn't save the sync report: {e}", e = e)),
+            Err(e) => self.st.warn(tf!("Couldn't save the sync report: {e}", e = e)),
         }
     }
 
@@ -41,7 +41,7 @@ impl NotesApp {
             let r = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&name), md));
             match r {
                 Ok(_) => droid::share(&dir.join(&name)),
-                Err(e) => self.st.say(tf!("⚠ Export failed: {e}", e = e)),
+                Err(e) => self.st.warn(tf!("Export failed: {e}", e = e)),
             }
         }
     }

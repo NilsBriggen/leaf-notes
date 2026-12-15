@@ -255,11 +255,14 @@ impl NotesApp {
                     ui.label(RichText::new(tr("Study")).font(rich::serif(24.0)).color(ui.visuals().strong_text_color()));
                     ui.add(egui::Label::new(RichText::new(format!("·  {}", sd.title)).size(14.0).weak()).truncate());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).clicked() {
+                        if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).clicked() {
                             close = true;
                         }
                         if sd.undo.is_some()
-                            && ui.add(crate::touch::button(tr("↶ Undo")).frame_when_inactive(false)).tip("Take the last rating back (Backspace)").clicked()
+                            && ui
+                                .add(crate::touch::button(ti(icons::UNDO, "Undo")).frame_when_inactive(false))
+                                .tip("Take the last rating back (Backspace)")
+                                .clicked()
                         {
                             back = true;
                         }
@@ -275,7 +278,7 @@ impl NotesApp {
                     None => {
                         ui.vertical_centered(|ui| {
                             ui.add_space(20.0);
-                            ui.label(RichText::new(tr("All done 🎉")).font(rich::serif(26.0)));
+                            ui.label(RichText::new(ti(icons::CONFETTI, "All done")).font(rich::serif(26.0)));
                             ui.label(
                                 RichText::new(tf!(
                                     "{total} cards · {x} again · {x2} good · {x3} easy",
@@ -717,7 +720,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Recently deleted")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                    if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                         close = true;
                     }
                 });
@@ -811,7 +814,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Keyboard shortcuts")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(crate::touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
+                    if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                         close = true;
                     }
                 });
@@ -845,7 +848,7 @@ impl NotesApp {
                         ("Ctrl + / Ctrl −", "Make everything larger or smaller"),
                         ("Ctrl+K", "Jump to a page"),
                         ("Two fingers", "Scroll or pinch to zoom (touch screens)"),
-                        ("Tap with 2 / 3 fingers", "Undo / redo (touch screens; Settings ▸ Pen & input)"),
+                        ("Tap with 2 / 3 fingers", "Undo / redo (touch screens; Settings › Pen & input)"),
                         ("Click empty paper", "Start a new note there"),
                         ("- , 1. , [ ] , #", "Start a list, checkbox or heading while typing"),
                         ("/", "Insert menu while typing"),

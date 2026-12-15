@@ -11,7 +11,7 @@ impl NotesApp {
             self.compact_title_bar(ui);
             return;
         }
-        let desk = ui.visuals().panel_fill;
+        let desk = Color32::TRANSPARENT;
         let my = if self.st.nav.touch_ui { 5 } else { 10 };
         egui::Panel::top("title")
             .show_separator_line(false)
@@ -27,8 +27,11 @@ impl NotesApp {
                 let need = |compact: bool, search_icon: bool| {
                     let brand =
                         if tight { 0.0 } else { 34.0 } + 30.0 + if compact { 0.0 } else { tw(tr("Leaf Notes"), 19.0) } + 3.0 * ui.spacing().item_spacing.x;
-                    let rec = tw("●  00:00  ■", 14.0).max(if compact { 0.0 } else { tw(tr("●  Record"), 14.0) }) + pad + flag_w;
-                    let ai = if compact { tw("✦", 14.0) } else { tw(tr("✦  Assistant"), 14.0) } + pad;
+                    let rec =
+                        tw(&format!("{}  00:00  {}", icons::RECORD, icons::STOP), 14.0).max(if compact { 0.0 } else { tw(&ti(icons::RECORD, "Record"), 14.0) })
+                            + pad
+                            + flag_w;
+                    let ai = if compact { tw(icons::SPARKLE, 14.0) } else { tw(&ti(icons::SPARKLE, "Assistant"), 14.0) } + pad;
                     brand + 18.0 + tabs_w + rec + ai + 4.0 * 34.0 + if search_icon { 34.0 } else { 150.0 } + 6.0 * 6.0 + 12.0
                 };
                 let search_icon = full < 480.0 || (need(true, false) > full && need(true, true) <= full);
@@ -36,12 +39,12 @@ impl NotesApp {
                 let two_rows = need(true, search_icon) > full;
                 let compact = if two_rows { full < 845.0 } else { need(false, search_icon) > full };
                 let rec_w = tw(
-                    if recording {
-                        "●  00:00  ■"
+                    &if recording {
+                        format!("{}  00:00  {}", icons::RECORD, icons::STOP)
                     } else if compact {
-                        tr("● Rec")
+                        ti(icons::RECORD, "Rec")
                     } else {
-                        tr("●  Record")
+                        ti(icons::RECORD, "Record")
                     },
                     14.0,
                 ) + pad
@@ -57,7 +60,7 @@ impl NotesApp {
                     let v = ui.visuals().clone();
                     let acc = accent(ui);
                     if ui
-                        .add(crate::touch::button(RichText::new("☰").size(17.0).color(v.weak_text_color())).frame_when_inactive(false))
+                        .add(crate::touch::button(RichText::new(icons::MENU).size(17.0).color(v.weak_text_color())).frame_when_inactive(false))
                         .tip("Show or hide notebooks")
                         .clicked()
                     {
@@ -92,26 +95,31 @@ impl NotesApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = crate::touch::gap(if full < 480.0 { 2.0 } else { 6.0 });
                         if ui
-                            .add(crate::touch::button(RichText::new("⚙").size(16.0).color(v.weak_text_color())).frame_when_inactive(false))
+                            .add(crate::touch::button(RichText::new(icons::SETTINGS).size(16.0).color(v.weak_text_color())).frame_when_inactive(false))
                             .tip("Settings")
                             .clicked()
                         {
                             self.st.modals.toggle_settings(0);
                         }
                         if ui
-                            .add(crate::touch::button(RichText::new("?").size(16.0).color(v.weak_text_color())).frame_when_inactive(false))
+                            .add(crate::touch::button(RichText::new(icons::QUESTION).size(16.0).color(v.weak_text_color())).frame_when_inactive(false))
                             .tip("Help")
                             .clicked()
                         {
                             self.st.modals.toggle(ActiveModal::Help);
                         }
                         let ai_on = self.st.p.show_ai;
-                        let b =
-                            crate::touch::button(RichText::new(tr(if compact { "✦" } else { "✦  Assistant" })).color(if ai_on { Color32::WHITE } else { acc }))
-                                .fill(if ai_on { accent_base() } else { v.extreme_bg_color })
-                                .stroke(EStroke::new(1.0, if ai_on { accent_base() } else { v.widgets.noninteractive.bg_stroke.color }))
-                                .corner_radius(17)
-                                .min_tap(Vec2::new(0.0, 34.0));
+                        let b = crate::touch::button(
+                            RichText::new(if compact { icons::SPARKLE.to_string() } else { ti(icons::SPARKLE, "Assistant") }).color(if ai_on {
+                                Color32::WHITE
+                            } else {
+                                acc
+                            }),
+                        )
+                        .fill(if ai_on { accent_base() } else { v.extreme_bg_color })
+                        .stroke(EStroke::new(1.0, if ai_on { accent_base() } else { v.widgets.noninteractive.bg_stroke.color }))
+                        .corner_radius(17)
+                        .min_tap(Vec2::new(0.0, 34.0));
                         if ui.add(b).tip("Show or hide the AI assistant").clicked() {
                             self.st.p.show_ai ^= true;
                             if self.st.p.show_ai && full < 760.0 {
@@ -136,8 +144,12 @@ impl NotesApp {
                             }
                             if ui
                                 .add(
-                                    crate::touch::button(RichText::new("🔍").size(15.0).color(if self.st.nav.search_open { acc } else { v.weak_text_color() }))
-                                        .frame_when_inactive(false),
+                                    crate::touch::button(RichText::new(icons::SEARCH).size(15.0).color(if self.st.nav.search_open {
+                                        acc
+                                    } else {
+                                        v.weak_text_color()
+                                    }))
+                                    .frame_when_inactive(false),
                                 )
                                 .tip("Search all notes (Ctrl+F)")
                                 .clicked()
@@ -159,7 +171,7 @@ impl NotesApp {
                             ui.painter().text(
                                 Pos2::new(pill.left() + 16.0, pill.center().y),
                                 Align2::CENTER_CENTER,
-                                "🔍",
+                                icons::SEARCH,
                                 FontId::proportional(13.0),
                                 v.weak_text_color(),
                             );
@@ -197,7 +209,8 @@ impl NotesApp {
                         if ui
                             .add_enabled(
                                 !self.st.redo.is_empty(),
-                                crate::touch::button(RichText::new("↷").size(if self.st.nav.touch_ui { 20.0 } else { 16.0 })).frame_when_inactive(false),
+                                crate::touch::button(RichText::new(icons::REDO).size(if self.st.nav.touch_ui { 20.0 } else { 16.0 }))
+                                    .frame_when_inactive(false),
                             )
                             .tip("Redo (Ctrl+Y)")
                             .clicked()
@@ -207,7 +220,8 @@ impl NotesApp {
                         if ui
                             .add_enabled(
                                 !self.st.undo.is_empty(),
-                                crate::touch::button(RichText::new("↶").size(if self.st.nav.touch_ui { 20.0 } else { 16.0 })).frame_when_inactive(false),
+                                crate::touch::button(RichText::new(icons::UNDO).size(if self.st.nav.touch_ui { 20.0 } else { 16.0 }))
+                                    .frame_when_inactive(false),
                             )
                             .tip("Undo (Ctrl+Z)")
                             .clicked()
@@ -220,13 +234,20 @@ impl NotesApp {
                             let secs = (now_f() - start) as u64;
                             let pulse = (ui.input(|i| i.time) * 2.0).sin() > 0.0;
                             crate::touch::button(
-                                RichText::new(format!("{}  {:02}:{:02}  ■", if pulse { "●" } else { "○" }, secs / 60, secs % 60)).color(Color32::WHITE),
+                                RichText::new(format!(
+                                    "{}  {:02}:{:02}  {}",
+                                    if pulse { icons::RECORD } else { icons::CIRCLE },
+                                    secs / 60,
+                                    secs % 60,
+                                    icons::STOP
+                                ))
+                                .color(Color32::WHITE),
                             )
                             .fill(red)
                             .corner_radius(17)
                             .min_tap(Vec2::new(0.0, 34.0))
                         } else {
-                            let label = tr(if compact { "● Rec" } else { "●  Record" });
+                            let label = ti(icons::RECORD, if compact { "Rec" } else { "Record" });
                             crate::touch::button(RichText::new(label).size(if compact { 12.5 } else { 14.0 }).color(red))
                                 .fill(if compact {
                                     Color32::from_rgba_unmultiplied(220, 50, 47, if v.dark_mode { 36 } else { 20 })
@@ -243,7 +264,7 @@ impl NotesApp {
                         }
                         if self.st.audio.recorder.is_some()
                             && ui
-                                .add(crate::touch::button(RichText::new("⚑").size(16.0)).frame_when_inactive(false))
+                                .add(crate::touch::button(RichText::new(icons::FLAG).size(16.0)).frame_when_inactive(false))
                                 .tip("Mark this moment (a note linked to it)")
                                 .clicked()
                         {
@@ -323,7 +344,7 @@ impl NotesApp {
         }
         if show_expand
             && ui
-                .add(crate::touch::button(RichText::new("⌄").size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false))
+                .add(crate::touch::button(RichText::new(icons::CARET_DOWN).size(16.0).color(ui.visuals().weak_text_color())).frame_when_inactive(false))
                 .tip("Show the toolbar")
                 .clicked()
         {
@@ -400,7 +421,12 @@ impl NotesApp {
     pub(crate) fn mark_moment(&mut self) {
         let at = self.st.audio.recorder.as_ref().map_or(0.0, |r| now_f() - r.3);
         let y = self.next_free_y();
-        let mut b = block(24.0, y, 260.0, Kind::Text { text: tf!("⚑ Marked at {t}", t = format!("{:02}:{:02}", at as u64 / 60, at as u64 % 60)), heading: 0 });
+        let mut b = block(
+            24.0,
+            y,
+            260.0,
+            Kind::Text { text: tfi!(icons::FLAG, "Marked at {t}", t = format!("{:02}:{:02}", at as u64 / 60, at as u64 % 60)), heading: 0 },
+        );
         b.tag = Tag::Important;
         let snap = self.page().clone();
         self.st.snap(&snap);

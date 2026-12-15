@@ -1,13 +1,14 @@
 //! Fields for things that are copied from somewhere else and can't be eyeballed: API keys, sync passwords and
 //! server addresses. A phone has no Ctrl+V and a half-pasted key looks exactly like a whole one, so `secret_field`
 //! puts a Paste, a Clear and (for secrets) a Show/Hide button under the box and says what is in it:
-//! `✓ 108 chars · sk-ant-…xyz`, or what looks wrong (`⚠ keys for Anthropic start with sk-ant-`).
+//! a check mark and `108 chars · sk-ant-…xyz`, or a warning mark and what looks wrong (`keys for Anthropic start with sk-ant-`).
 //!
 //! Text that arrives (pasted by the button, by the keyboard's paste chip, by Ctrl+V) is cleaned: line breaks,
 //! spaces and zero-width characters at the ends go (and, in a key or an address, everywhere: they never contain any),
 //! as does a leading `Bearer `.
 use crate::chrome::sheet::Reveal;
-use crate::{tf, tr};
+use crate::icons::{self, ti};
+use crate::{tfi, tr};
 use eframe::egui::{self, Id, RichText, Vec2};
 
 /// What a field holds; decides the cleaning and the checks.
@@ -111,24 +112,24 @@ pub(crate) fn check(kind: Kind, text: &str, prefix: Option<&str>) -> Check {
     }
     let n = text.chars().count();
     match kind {
-        Kind::Password => Check::Good(tf!("✓ {n} chars", n = n)),
+        Kind::Password => Check::Good(tfi!(icons::CHECK, "{n} chars", n = n)),
         Kind::Url => match crate::ai::key_host(text) {
-            Some(host) => Check::Good(format!("✓ {host}")),
-            None => Check::Warn(tr("⚠ Start with https:// (or http://) and no spaces").to_string()),
+            Some(host) => Check::Good(format!("{}  {host}", icons::CHECK)),
+            None => Check::Warn(ti(icons::WARNING, "Start with https:// (or http://) and no spaces")),
         },
         Kind::Key => {
             if text.chars().any(|c| !c.is_ascii_graphic()) {
-                return Check::Warn(tf!("⚠ {n} chars, with characters that don't belong in a key", n = n));
+                return Check::Warn(tfi!(icons::WARNING, "{n} chars, with characters that don't belong in a key", n = n));
             }
             if let Some(p) = prefix.filter(|p| !text.starts_with(p)) {
-                return Check::Warn(tf!("⚠ {n} chars, but keys for this server start with {prefix}", n = n, prefix = p));
+                return Check::Warn(tfi!(icons::WARNING, "{n} chars, but keys for this server start with {prefix}", n = n, prefix = p));
             }
             if prefix.is_some() && n < KEY_MIN {
-                return Check::Warn(tf!("⚠ Only {n} chars: a key is usually longer, was it cut off?", n = n));
+                return Check::Warn(tfi!(icons::WARNING, "Only {n} chars: a key is usually longer, was it cut off?", n = n));
             }
             match preview(text) {
-                Some(p) => Check::Good(tf!("✓ {n} chars · {preview}", n = n, preview = p)),
-                None => Check::Good(tf!("✓ {n} chars", n = n)),
+                Some(p) => Check::Good(tfi!(icons::CHECK, "{n} chars · {preview}", n = n, preview = p)),
+                None => Check::Good(tfi!(icons::CHECK, "{n} chars", n = n)),
             }
         }
     }
@@ -208,7 +209,7 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
         let mut buttons_changed = false;
         ui.horizontal_wrapped(|ui| {
             let button = |ui: &mut egui::Ui, label: String| ui.add(egui::Button::new(label).min_size(Vec2::new(if o.touch { 44.0 } else { 0.0 }, h)));
-            if crate::clip::can_read() && button(ui, format!("📋 {}", tr("Paste"))).clicked() {
+            if crate::clip::can_read() && button(ui, ti(icons::PASTE, "Paste")).clicked() {
                 let note = match crate::clip::get_text() {
                     Some(t) if !clean(o.kind, &t).is_empty() => {
                         *text = clean(o.kind, &t);
@@ -226,12 +227,12 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
                     }
                 });
             }
-            if !text.is_empty() && button(ui, format!("✕ {}", tr("Clear"))).clicked() {
+            if !text.is_empty() && button(ui, ti(icons::CLOSE, "Clear")).clicked() {
                 text.clear();
                 buttons_changed = true;
                 ui.data_mut(|d| d.remove::<Pasted>(note_id));
             }
-            if secret && button(ui, format!("👁 {}", if shown { tr("Hide") } else { tr("Show") })).clicked() {
+            if secret && button(ui, if shown { ti(icons::EYE_SLASH, "Hide") } else { ti(icons::EYE, "Show") }).clicked() {
                 ui.data_mut(|d| d.insert_temp(show_id, !shown));
             }
             // typed or pasted by something else (Ctrl+V, the keyboard's paste chip): clean it. A password is only trimmed
@@ -330,7 +331,7 @@ pub(crate) mod tests {
     fn a_good_key_says_how_long_it_is() {
         let key = format!("sk-ant-{}xyz", "a".repeat(98));
         assert_eq!(key.len(), 108);
-        assert_eq!(check(Kind::Key, &key, Some("sk-ant-")), Check::Good("✓ 108 chars · sk-ant-…xyz".into()));
+        assert_eq!(check(Kind::Key, &key, Some("sk-ant-")), Check::Good("\u{fe182}  108 chars · sk-ant-…xyz".into()));
         assert_eq!(check(Kind::Key, "", Some("sk-ant-")), Check::Empty);
     }
 
@@ -345,12 +346,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_password_shows_no_characters() {
-        assert_eq!(check(Kind::Password, "hunter2hunter2hunter2", None), Check::Good("✓ 21 chars".into()));
+        assert_eq!(check(Kind::Password, "hunter2hunter2hunter2", None), Check::Good("\u{fe182}  21 chars".into()));
     }
 
     #[test]
     fn an_address_needs_a_scheme_and_a_host() {
-        assert_eq!(check(Kind::Url, "https://api.groq.com/openai/v1", None), Check::Good("✓ api.groq.com".into()));
+        assert_eq!(check(Kind::Url, "https://api.groq.com/openai/v1", None), Check::Good("\u{fe182}  api.groq.com".into()));
         assert!(matches!(check(Kind::Url, "api.groq.com", None), Check::Warn(_)));
         assert!(matches!(check(Kind::Url, "https://", None), Check::Warn(_)));
     }

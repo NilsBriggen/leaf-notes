@@ -49,7 +49,7 @@ impl NotesApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("Add to a page")).font(rich::serif(22.0)).color(ui.visuals().strong_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(touch::button(RichText::new("✕").size(15.0)).frame_when_inactive(false)).tip("Cancel").clicked() {
+                    if ui.add(touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Cancel").clicked() {
                         cancel = true;
                     }
                 });
@@ -99,7 +99,7 @@ impl NotesApp {
                 ui.horizontal_wrapped(|ui| {
                     for s in &nb.sections {
                         let open = share::writable(s);
-                        let label = if open { short(&s.name, 24) } else { format!("🔒 {}", short(&s.name, 22)) };
+                        let label = if open { short(&s.name, 24) } else { format!("{}  {}", icons::LOCK, short(&s.name, 22)) };
                         if chip(ui, &label, s.id == sec.id, open).clicked() && s.id != sec.id {
                             pick = Some(Dest { nb: nb.id, sec: s.id, page: None });
                         }
@@ -126,7 +126,7 @@ impl NotesApp {
                         pick = Some(Dest { page: None, ..dest });
                     }
                     for (_, p) in share::target_pages(sec) {
-                        let text = format!("{}{}", if p.level > 0 { "     ↳ " } else { "" }, short(&p.title, 60));
+                        let text = format!("{}{}", if p.level > 0 { format!("     {}  ", icons::ARROW_RIGHT) } else { String::new() }, short(&p.title, 60));
                         if row(ui, text, dest.page == Some(p.id)).clicked() {
                             pick = Some(Dest { page: Some(p.id), ..dest });
                         }

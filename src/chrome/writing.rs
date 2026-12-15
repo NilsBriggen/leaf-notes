@@ -6,7 +6,7 @@
 //!     recording runs the pill is red and has the time, ⚑ and ■, because the title bar's timer is gone;
 //!   * back: a translucent 40 dp handle hangs at the top of the page; tap it, or swipe down from it or from the top
 //!     edge of the page, to bring everything back. Esc, Android's Back, F11 and the ⛶ button do the same;
-//!   * optionally it starts by itself after a stretch of writing (Settings ▸ General), and it is remembered.
+//!   * optionally it starts by itself after a stretch of writing (Settings › General), and it is remembered.
 
 use crate::*;
 use eframe::egui::{Align2, Id, Order, Rect, Sense};

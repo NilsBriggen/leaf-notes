@@ -147,7 +147,7 @@ pub fn collect_page_files(pages: &[Page]) -> Vec<String> {
 impl Section {
     /// The page shown in place of a locked section's pages (its id is the section's, which no page has).
     pub fn placeholder(&self) -> Page {
-        Page { id: self.id, title: "🔒 Locked".into(), created: 0, kind: PageKind::Locked, ..Page::new("") }
+        Page { id: self.id, title: "Locked".into(), created: 0, kind: PageKind::Locked, ..Page::new("") }
     }
     /// Locked and not opened in this session.
     pub fn sealed(&self) -> bool {
@@ -155,7 +155,7 @@ impl Section {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 pub enum Paper {
     #[default]
     Plain,
@@ -168,12 +168,12 @@ pub enum Paper {
 
 /// Every page background: (paper, icon, name).
 pub const PAPERS: [(Paper, &str, &str); 6] = [
-    (Paper::Plain, "▢", "Plain"),
-    (Paper::Ruled, "☰", "Ruled"),
-    (Paper::Grid, "▦", "Grid"),
-    (Paper::Dots, "⁘", "Dots"),
-    (Paper::Cornell, "◫", "Cornell"),
-    (Paper::Music, "♫", "Music"),
+    (Paper::Plain, crate::icons::FILE, "Plain"),
+    (Paper::Ruled, crate::icons::MENU, "Ruled"),
+    (Paper::Grid, crate::icons::TABLE, "Grid"),
+    (Paper::Dots, crate::icons::DOTS_GRID, "Dots"),
+    (Paper::Cornell, crate::icons::LAYOUT, "Cornell"),
+    (Paper::Music, crate::icons::MUSIC, "Music"),
 ];
 
 /// What a page is: free-form notes, or a deck of flashcards.
@@ -378,10 +378,10 @@ impl Page {
         blocks.sort_by(|a, b| (a.pos[1] / 40.0).floor().total_cmp(&(b.pos[1] / 40.0).floor()).then(a.pos[0].total_cmp(&b.pos[0])));
         for b in blocks {
             match b.tag {
-                Tag::Done => out += "☑ ",
-                Tag::Todo => out += "☐ ",
-                Tag::Important => out += "★ ",
-                Tag::Question => out += "❓ ",
+                Tag::Done => out += "[x] ",
+                Tag::Todo => out += "[ ] ",
+                Tag::Important => out += "! ",
+                Tag::Question => out += "? ",
                 Tag::None => {}
             }
             match &b.kind {
@@ -907,139 +907,6 @@ pub fn level(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     }
 }
 
-/// Recognise a hand-drawn shape and return a perfect version: a straight line, a circle/ellipse,
-/// a box, or a polygon (triangle, etc). None if it doesn't look like any of these.
-pub fn snap_shape(pts: &[[f32; 3]]) -> Option<(Vec<[f32; 3]>, &'static str)> {
-    if pts.len() < 6 {
-        return None;
-    }
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for p in pts {
-        x0 = x0.min(p[0]);
-        y0 = y0.min(p[1]);
-        x1 = x1.max(p[0]);
-        y1 = y1.max(p[1]);
-    }
-    let (w, h) = (x1 - x0, y1 - y0);
-    let diag = w.hypot(h);
-    if diag < 14.0 {
-        return None;
-    }
-    let (a, b) = (pts[0], pts[pts.len() - 1]);
-    let dist = |p: [f32; 3], q: [f32; 3]| (p[0] - q[0]).hypot(p[1] - q[1]);
-    let flat = |p: (f32, f32)| [p.0, p.1, 0.85];
-    if dist(a, b) > 0.25 * diag {
-        // open: a straight line if nothing strays far from the chord
-        let len = dist(a, b);
-        let dev = pts.iter().map(|q| ((b[1] - a[1]) * q[0] - (b[0] - a[0]) * q[1] + b[0] * a[1] - b[1] * a[0]).abs() / len).fold(0.0, f32::max);
-        let e = level([a[0], a[1]], [b[0], b[1]]);
-        return (dev < 0.08 * len).then(|| (vec![flat((a[0], a[1])), flat((e[0], e[1]))], "line"));
-    }
-    // closed: how round is it? (0 = perfect ellipse through the bounding box)
-    let (cx, cy, rx, ry) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (w / 2.0).max(1.0), (h / 2.0).max(1.0));
-    let err = pts.iter().map(|p| ((((p[0] - cx) / rx).powi(2) + ((p[1] - cy) / ry).powi(2)).sqrt() - 1.0).abs()).sum::<f32>() / pts.len() as f32;
-    let ellipse = || {
-        let (rx, ry) = if (rx - ry).abs() < 0.15 * rx.max(ry) {
-            let r = (rx + ry) / 2.0;
-            (r, r)
-        } else {
-            (rx, ry)
-        };
-        let kind = if rx == ry { "circle" } else { "ellipse" };
-        (
-            (0..=64)
-                .map(|i| {
-                    let t = i as f32 / 64.0 * std::f32::consts::TAU;
-                    flat((cx + rx * t.cos(), cy + ry * t.sin()))
-                })
-                .collect(),
-            kind,
-        )
-    };
-    if err < 0.09 {
-        return Some(ellipse());
-    }
-    // corners: simplify the outline, then drop points where it barely turns
-    let mut poly = rdp(&pts.iter().map(|p| (p[0], p[1])).collect::<Vec<_>>(), 0.07 * diag);
-    if poly.len() > 1 && (poly[0].0 - poly[poly.len() - 1].0).hypot(poly[0].1 - poly[poly.len() - 1].1) < 0.25 * diag {
-        poly.pop();
-    }
-    loop {
-        let n = poly.len();
-        if n < 3 {
-            break;
-        }
-        let turn = |i: usize| {
-            let (p, q, r) = (poly[(i + n - 1) % n], poly[i], poly[(i + 1) % n]);
-            let (a1, a2) = ((q.1 - p.1).atan2(q.0 - p.0), (r.1 - q.1).atan2(r.0 - q.0));
-            let mut d = (a2 - a1).abs();
-            if d > std::f32::consts::PI {
-                d = std::f32::consts::TAU - d;
-            }
-            d
-        };
-        match (0..n).find(|&i| turn(i) < 0.45) {
-            Some(i) => {
-                poly.remove(i);
-            }
-            None => break,
-        }
-    }
-    match poly.len() {
-        4 => {
-            // nearly square-on boxes become exact boxes
-            let axis = (0..4).all(|i| {
-                let (p, q) = (poly[i], poly[(i + 1) % 4]);
-                let ang = (q.1 - p.1).atan2(q.0 - p.0).abs() % std::f32::consts::FRAC_PI_2;
-                ang < 0.26 || ang > std::f32::consts::FRAC_PI_2 - 0.26
-            });
-            if axis {
-                return Some((vec![flat((x0, y0)), flat((x1, y0)), flat((x1, y1)), flat((x0, y1)), flat((x0, y0))], "box"));
-            }
-            let mut v: Vec<[f32; 3]> = poly.iter().map(|&p| flat(p)).collect();
-            v.push(v[0]);
-            Some((v, "four-sided shape"))
-        }
-        3 | 5 | 6 => {
-            let name = match poly.len() {
-                3 => "triangle",
-                5 => "pentagon",
-                _ => "hexagon",
-            };
-            let mut v: Vec<[f32; 3]> = poly.iter().map(|&p| flat(p)).collect();
-            v.push(v[0]);
-            Some((v, name))
-        }
-        _ if err < 0.16 => Some(ellipse()),
-        _ => None,
-    }
-}
-
-/// Ramer–Douglas–Peucker line simplification.
-fn rdp(p: &[(f32, f32)], eps: f32) -> Vec<(f32, f32)> {
-    if p.len() < 3 {
-        return p.to_vec();
-    }
-    let (a, b) = (p[0], p[p.len() - 1]);
-    let len = (b.0 - a.0).hypot(b.1 - a.1).max(1e-3);
-    let d = |q: (f32, f32)| {
-        if len < 1e-2 {
-            (q.0 - a.0).hypot(q.1 - a.1)
-        } else {
-            ((b.1 - a.1) * q.0 - (b.0 - a.0) * q.1 + b.0 * a.1 - b.1 * a.0).abs() / len
-        }
-    };
-    let (i, dmax) = p.iter().enumerate().skip(1).take(p.len() - 2).map(|(i, &q)| (i, d(q))).fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m });
-    if dmax > eps {
-        let mut left = rdp(&p[..=i], eps);
-        left.pop();
-        left.extend(rdp(&p[i..], eps));
-        left
-    } else {
-        vec![a, b]
-    }
-}
-
 /// A new, empty flashcard deck page.
 pub fn deck_page(title: &str) -> Page {
     Page { kind: PageKind::Deck, cards: vec![DeckCard::new("", "")], ..Page::new(title) }
@@ -1456,38 +1323,6 @@ mod tests {
         assert!(has("The ______ is the powerhouse", "mitochondria"), "{c:?}");
         assert!(has("Signal: Square", "**Period**: 2π"), "{c:?}");
         assert!(has("Fourier", "$$x^2$$"), "{c:?}");
-    }
-    #[test]
-    fn snaps_shapes() {
-        let wobble = |i: usize| (i as f32 * 1.7).sin() * 1.5;
-        let circle: Vec<[f32; 3]> = (0..=60)
-            .map(|i| {
-                let t = i as f32 / 60.0 * std::f32::consts::TAU;
-                [100.0 + (50.0 + wobble(i)) * t.cos(), 100.0 + (50.0 + wobble(i)) * t.sin(), 1.0]
-            })
-            .collect();
-        assert_eq!(snap_shape(&circle).unwrap().1, "circle");
-        let mut sq = vec![];
-        for (a, b) in [((0.0, 0.0), (100.0, 0.0)), ((100.0, 0.0), (100.0, 100.0)), ((100.0, 100.0), (0.0, 100.0)), ((0.0, 100.0), (0.0, 2.0))] {
-            for i in 0..20 {
-                let t = i as f32 / 20.0;
-                sq.push([a.0 + (b.0 - a.0) * t + wobble(i), a.1 + (b.1 - a.1) * t, 1.0]);
-            }
-        }
-        assert_eq!(snap_shape(&sq).unwrap().1, "box");
-        let mut tri = vec![];
-        for (a, b) in [((0.0, 100.0), (50.0, 0.0)), ((50.0, 0.0), (100.0, 100.0)), ((100.0, 100.0), (2.0, 99.0))] {
-            for i in 0..20 {
-                let t = i as f32 / 20.0;
-                tri.push([a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t + wobble(i), 1.0]);
-            }
-        }
-        assert_eq!(snap_shape(&tri).unwrap().1, "triangle");
-        let line: Vec<[f32; 3]> = (0..30).map(|i| [i as f32 * 5.0, 10.0 + wobble(i), 1.0]).collect();
-        let (pts, kind) = snap_shape(&line).unwrap();
-        assert_eq!((kind, pts.len()), ("line", 2));
-        let scribble: Vec<[f32; 3]> = (0..40).map(|i| [i as f32 * 3.0, (i as f32 * 0.9).sin() * 30.0, 1.0]).collect();
-        assert!(snap_shape(&scribble).is_none());
     }
     #[test]
     fn prints_pdf_pages() {

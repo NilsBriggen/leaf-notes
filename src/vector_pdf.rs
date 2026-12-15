@@ -72,12 +72,12 @@ pub(crate) fn stroke_runs(s: &Stroke) -> Vec<(f32, Vec<[f32; 2]>)> {
     let xy = |p: &[f32; 3]| [p[0], p[1]];
     match s.points.as_slice() {
         [] => vec![],
-        [p] => vec![(crate::canvas::seg_width(s, p[2], 0.0, 0.0), vec![xy(p), xy(p)])],
+        [p] => vec![(s.width_at(p[2], 0.0, 0.0), vec![xy(p), xy(p)])],
         pts => {
             let mut out = vec![];
             let (mut cur, mut first_w, mut sum, mut n): (Vec<[f32; 2]>, f32, f32, f32) = (vec![], 0.0, 0.0, 0.0);
             for seg in pts.windows(2) {
-                let w = crate::canvas::seg_width(s, (seg[0][2] + seg[1][2]) * 0.5, seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
+                let w = s.width_at((seg[0][2] + seg[1][2]) * 0.5, seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
                 if !cur.is_empty() && (w - first_w).abs() <= first_w.max(0.05) * 0.12 {
                     cur.push(xy(&seg[1]));
                     sum += w;

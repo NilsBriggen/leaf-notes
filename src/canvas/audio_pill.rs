@@ -57,13 +57,13 @@ pub(crate) fn recording_pill(ctx: &egui::Context, area: Rect, st: &mut St) -> Re
             let row = ui
                 .horizontal(|ui| {
                     let (rect, label) = ui.allocate_exact_size(Vec2::new(REC_W - 2.0 * HIT, HIT), Sense::hover());
-                    let time = format!("{}  {:02}:{:02}", if pulse { "●" } else { "○" }, secs / 60, secs % 60);
+                    let time = format!("{}  {:02}:{:02}", if pulse { icons::RECORD } else { icons::CIRCLE }, secs / 60, secs % 60);
                     label.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::Role::Timer, true, tf!("Recording {t}", t = format!("{:02}:{:02}", secs / 60, secs % 60)))
                     });
                     ui.painter().text(rect.center() + Vec2::new(4.0, 0.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), Color32::WHITE);
                     let mark = zone(ui, HIT, "Mark this moment").tip("Mark this moment (a note linked to it)");
-                    ui.painter().text(mark.rect.center(), Align2::CENTER_CENTER, "⚑", FontId::proportional(17.0), Color32::WHITE);
+                    ui.painter().text(mark.rect.center(), Align2::CENTER_CENTER, icons::FLAG, FontId::proportional(17.0), Color32::WHITE);
                     let stop = zone(ui, HIT, "Stop recording").tip("Stop recording");
                     ui.painter().rect_filled(Rect::from_center_size(stop.rect.center(), Vec2::splat(11.0)), 2.0, Color32::WHITE);
                     out.mark = mark.clicked();
@@ -236,15 +236,22 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
                             });
                             if let Some(i) = rec {
                                 let on = st.audio.listen;
-                                let jump = zone(ui, 56.0, tr("👆 Tap notes to jump")).tip("On: clicking a note or ink plays what was said while you wrote it");
+                                let jump = zone(ui, 56.0, &ti(icons::TAP, "Tap notes to jump"))
+                                    .tip("On: clicking a note or ink plays what was said while you wrote it");
                                 if on {
                                     ui.painter().rect_filled(jump.rect.shrink2(Vec2::new(4.0, REACH + 3.0)), 12.0, v.selection.bg_fill);
                                 }
-                                ui.painter().text(jump.rect.center(), Align2::CENTER_CENTER, "👆", FontId::proportional(16.0), if on { acc } else { weak });
+                                ui.painter().text(
+                                    jump.rect.center(),
+                                    Align2::CENTER_CENTER,
+                                    icons::TAP,
+                                    FontId::proportional(16.0),
+                                    if on { acc } else { weak },
+                                );
                                 if jump.clicked() {
                                     st.audio.listen ^= true;
                                 }
-                                let more = icon(ui, Glyph::Dots, "⋯", text).tip("More for this recording");
+                                let more = icon(ui, Glyph::Dots, icons::MORE, text).tip("More for this recording");
                                 egui::Popup::menu(&more).show(|ui| {
                                     ui.spacing_mut().interact_size.y = HIT;
                                     if page.recordings.len() > 1 {

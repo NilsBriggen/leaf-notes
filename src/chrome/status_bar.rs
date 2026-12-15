@@ -33,7 +33,7 @@ impl NotesApp {
                     };
                     let playing = pl.playing();
                     if ui
-                        .add(crate::touch::button(if playing { "⏸" } else { "▶" }).frame_when_inactive(false))
+                        .add(crate::touch::button(if playing { icons::PAUSE } else { icons::PLAY }).frame_when_inactive(false))
                         .tip(if playing { "Pause" } else { "Play" })
                         .clicked()
                     {
@@ -51,12 +51,16 @@ impl NotesApp {
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(crate::touch::button("✕").frame_when_inactive(false)).tip("Close").clicked() {
+                        if ui.add(crate::touch::button(icons::CLOSE).frame_when_inactive(false)).tip("Close").clicked() {
                             stop_close = true;
                         }
                         let label = if title.trim().is_empty() { tr("Untitled page").to_string() } else { title.clone() };
                         if ui
-                            .add(crate::touch::button(RichText::new(format!("🔊  {label}")).size(12.0).color(accent(ui))).truncate().frame_when_inactive(false))
+                            .add(
+                                crate::touch::button(RichText::new(format!("{}  {label}", icons::SPEAKER)).size(12.0).color(accent(ui)))
+                                    .truncate()
+                                    .frame_when_inactive(false),
+                            )
                             .tip("Open this page")
                             .clicked()
                         {
@@ -85,7 +89,7 @@ impl NotesApp {
         }
         egui::Panel::bottom("status")
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin { left: 18, right: 18, top: 0, bottom: 3 }))
+            .frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(egui::Margin { left: 18, right: 18, top: 0, bottom: 3 }))
             .show(ui, |ui| {
                 ui.spacing_mut().interact_size.y = crate::touch::tap(18.0);
                 ui.spacing_mut().button_padding = Vec2::new(6.0, 1.0);
@@ -111,7 +115,7 @@ impl NotesApp {
                         tf!("{cards} · {ready} ready to study", cards = cards, ready = page.deck().len())
                     } else if full_w < 440.0 {
                         // Compact phone stats so word/note/stroke counts never truncate mid-word on 412 px screens.
-                        format!("{}w · {}n · {}✎", words, page.blocks.len(), page.strokes.len())
+                        format!("{}w · {}n · {}{}", words, page.blocks.len(), page.strokes.len(), icons::PENCIL)
                     } else {
                         [
                             (words, tr("{n} word"), tr("{n} words")),
@@ -126,13 +130,13 @@ impl NotesApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !phone_toast {
                             ui.label(
-                                RichText::new(tr(if !self.st.persist {
-                                    "⚠ Not saved"
+                                RichText::new(if !self.st.persist {
+                                    ti(icons::WARNING, "Not saved")
                                 } else if self.st.dirty {
-                                    "Saving…"
+                                    tr("Saving…").to_string()
                                 } else {
-                                    "✓ Saved"
-                                }))
+                                    ti(icons::CHECK, "Saved")
+                                })
                                 .size(11.5)
                                 .weak(),
                             );
@@ -147,7 +151,9 @@ impl NotesApp {
                                 let b = ui
                                     .add(
                                         crate::touch::button(
-                                            RichText::new(tf!("⬆ Leaf Notes {v} is available", v = v.trim_start_matches('v'))).size(11.5).color(accent(ui)),
+                                            RichText::new(tfi!(icons::UPDATE, "Leaf Notes {v} is available", v = v.trim_start_matches('v')))
+                                                .size(11.5)
+                                                .color(accent(ui)),
                                         )
                                         .frame_when_inactive(false),
                                     )
@@ -169,10 +175,10 @@ impl NotesApp {
                             let err = !self.st.sync_st.err.is_empty();
                             let retry = self.st.sync_st.retry_at.map_or(0.0, |t| (t - now_f()).max(0.0));
                             let (t, tip) = if self.st.sync_st.rx.is_some() {
-                                (tr("🔄 Syncing…").to_string(), tr("Syncing with your other devices").to_string())
+                                (ti(icons::SYNC, "Syncing…").to_string(), tr("Syncing with your other devices").to_string())
                             } else if err {
                                 (
-                                    tr("⚠ Not synced").to_string(),
+                                    ti(icons::WARNING, "Not synced").to_string(),
                                     tf!(
                                         "{sync_err}\nYour notes are safe on this device. Trying again in about {s} s. Click for sync settings.",
                                         sync_err = self.st.sync_st.err,
@@ -181,13 +187,13 @@ impl NotesApp {
                                 )
                             } else if self.st.sync_st.pending && self.st.sync_st.ok > 0 {
                                 (
-                                    tr("🔄 Changes waiting").to_string(),
+                                    ti(icons::SYNC, "Changes waiting").to_string(),
                                     tf!("Synced {x}. The latest changes go out shortly; click to sync now.", x = ago(self.st.sync_st.ok)),
                                 )
                             } else if self.st.sync_st.ok > 0 {
-                                (tf!("🔄 Synced {x}", x = ago(self.st.sync_st.ok)), tr("Click to sync now").to_string())
+                                (tfi!(icons::SYNC, "Synced {x}", x = ago(self.st.sync_st.ok)), tr("Click to sync now").to_string())
                             } else {
-                                (tr("🔄 Sync").to_string(), tr("Click to sync now").to_string())
+                                (ti(icons::SYNC, "Sync").to_string(), tr("Click to sync now").to_string())
                             };
                             let col = if err { danger_color(ui) } else { ui.visuals().weak_text_color() };
                             if ui.add(crate::touch::button(RichText::new(t).size(11.5).color(col)).frame_when_inactive(false)).tip(tip).clicked() {
@@ -217,27 +223,27 @@ impl NotesApp {
                         }
                         self.busy_chips(ui);
                         if !phone_toast && self.st.canvas.tool != Tool::Type {
-                            let name = tr(match self.st.canvas.tool {
-                                Tool::Pen => "✏ Pen",
-                                Tool::Highlighter => "Highlighter",
-                                Tool::Eraser => "Eraser",
-                                Tool::Lasso => "Select ink",
-                                Tool::Shape(_) => "Shape",
-                                Tool::Type => "",
-                            });
-                            ui.menu_button(RichText::new(format!("{name} ▴")).size(11.5).weak(), |ui| {
-                                for (t, label) in [
-                                    (Tool::Type, "Aa  Type"),
-                                    (Tool::Pen, "✏  Pen"),
-                                    (Tool::Highlighter, "▮  Highlighter"),
-                                    (Tool::Eraser, "⌫  Eraser"),
-                                    (Tool::Lasso, "➰  Select ink"),
-                                    (Tool::Shape(Shape::Line), "╱  Line"),
-                                    (Tool::Shape(Shape::Arrow), "→  Arrow"),
-                                    (Tool::Shape(Shape::Rect), "▭  Box"),
-                                    (Tool::Shape(Shape::Ellipse), "◯  Circle"),
+                            let (ico, name) = match self.st.canvas.tool {
+                                Tool::Pen => (icons::PENCIL, "Pen"),
+                                Tool::Highlighter => (icons::HIGHLIGHTER, "Highlighter"),
+                                Tool::Eraser => (icons::ERASER, "Eraser"),
+                                Tool::Lasso => (icons::LASSO, "Select ink"),
+                                Tool::Shape(_) => (icons::LINE, "Shape"),
+                                Tool::Type => (icons::TEXT_AA, "Type"),
+                            };
+                            ui.menu_button(RichText::new(format!("{}  {}  {}", ico, tr(name), icons::CARET_UP)).size(11.5).weak(), |ui| {
+                                for (t, ico, label) in [
+                                    (Tool::Type, icons::TEXT_AA, "Type"),
+                                    (Tool::Pen, icons::PENCIL, "Pen"),
+                                    (Tool::Highlighter, icons::HIGHLIGHTER, "Highlighter"),
+                                    (Tool::Eraser, icons::ERASER, "Eraser"),
+                                    (Tool::Lasso, icons::LASSO, "Select ink"),
+                                    (Tool::Shape(Shape::Line), icons::LINE, "Line"),
+                                    (Tool::Shape(Shape::Arrow), icons::ARROW_UP_RIGHT, "Arrow"),
+                                    (Tool::Shape(Shape::Rect), icons::RECTANGLE, "Box"),
+                                    (Tool::Shape(Shape::Ellipse), icons::CIRCLE, "Circle"),
                                 ] {
-                                    if ui.selectable_label(self.st.canvas.tool == t, tr(label)).clicked() {
+                                    if ui.selectable_label(self.st.canvas.tool == t, ti(ico, label)).clicked() {
                                         self.st.canvas.tool = t;
                                         ui.close();
                                     }
@@ -252,7 +258,7 @@ impl NotesApp {
                                 if ui.available_width() > 520.0 {
                                     ui.add_space(12.0);
                                 }
-                                let col = if self.st.status.starts_with('⚠') { danger_color(ui) } else { accent(ui) };
+                                let col = if icons::is_warned(&self.st.status) { danger_color(ui) } else { accent(ui) };
                                 ui.add(egui::Label::new(RichText::new(&self.st.status).size(11.5).color(col)).truncate()).tip(&self.st.status);
                             }
                         });
@@ -267,8 +273,10 @@ impl NotesApp {
             if now_f() - at < 10.0 {
                 if ui
                     .add(
-                        crate::touch::button(RichText::new(tr(if redone { "↶ Undo" } else { "↷ Redo" })).size(11.5).color(accent(ui)))
-                            .frame_when_inactive(false),
+                        crate::touch::button(
+                            RichText::new(if redone { ti(icons::UNDO, "Undo") } else { ti(icons::REDO, "Redo") }).size(11.5).color(accent(ui)),
+                        )
+                        .frame_when_inactive(false),
                     )
                     .clicked()
                 {
@@ -281,7 +289,7 @@ impl NotesApp {
             }
         }
         if self.st.nav.undo_delete.is_some_and(|t| now_f() - t < 10.0) && !self.store.trash.is_empty() {
-            if ui.add(crate::touch::button(RichText::new(tr("↶ Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
+            if ui.add(crate::touch::button(RichText::new(ti(icons::UNDO, "Undo delete")).size(11.5).color(accent(ui))).frame_when_inactive(false)).clicked() {
                 self.st.nav.undo_delete = None;
                 let i = self.store.trash.len() - 1;
                 self.restore(i);
@@ -326,13 +334,14 @@ impl NotesApp {
                 return;
             }
             let left = (end - now) as u64;
-            let label = format!("{}  {:02}:{:02}  ■", tr(if brk { "☕ Break" } else { "⏱ Focus" }), left / 60, left % 60);
+            let label =
+                format!("{}  {:02}:{:02}  {}", if brk { ti(icons::COFFEE, "Break") } else { ti(icons::TIMER, "Focus") }, left / 60, left % 60, icons::STOP);
             if ui.add(crate::touch::button(RichText::new(label).size(11.5).color(accent(ui))).frame_when_inactive(false)).tip("Stop the timer").clicked() {
                 self.st.focus = None;
             }
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
         } else if ui
-            .add(crate::touch::button(RichText::new(tr("⏱ 25 min")).size(11.5)).frame_when_inactive(false))
+            .add(crate::touch::button(RichText::new(ti(icons::TIMER, "25 min")).size(11.5)).frame_when_inactive(false))
             .tip("25 minutes of focused study, then a 5-minute break")
             .clicked()
         {

@@ -98,7 +98,7 @@ impl NotesApp {
                 let (bg, glyph) =
                     if r.is_pointer_button_down_on() { (ui.visuals().widgets.active.weak_bg_fill, ui.visuals().strong_text_color()) } else { (fill, ink) };
                 ui.painter().rect(pill, egui::CornerRadius { nw: 0, ne: 0, sw: 11, se: 11 }, bg, line, egui::StrokeKind::Inside);
-                ui.painter().text(pill.center(), Align2::CENTER_CENTER, "▾", FontId::proportional(15.0), glyph);
+                ui.painter().text(pill.center(), Align2::CENTER_CENTER, icons::CARET_DOWN, FontId::proportional(15.0), glyph);
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Show the toolbar")));
                 // a tap, or a swipe down from the handle
                 let swiped =
@@ -193,8 +193,8 @@ impl NotesApp {
                 let tool = self.st.canvas.tool;
                 for (t, icon, label, tip) in [
                     (Tool::Type, "Aa", "Type", "Type and select (T)"),
-                    (Tool::Pen, "✏", "Pen", "Pen (P). Pen colours and sizes are under More"),
-                    (Tool::Eraser, "⌫", "Eraser", "Eraser (E)"),
+                    (Tool::Pen, icons::PENCIL, "Pen", "Pen (P). Pen colours and sizes are under More"),
+                    (Tool::Eraser, icons::ERASER, "Eraser", "Eraser (E)"),
                 ] {
                     let on = tool == t || (t == Tool::Pen && tool == Tool::Highlighter);
                     if strip_btn(ui, cell, icon, label, on).tip(tip).clicked() {
@@ -202,7 +202,7 @@ impl NotesApp {
                     }
                 }
                 let can_undo = !self.st.undo.is_empty();
-                if ui.add_enabled_ui(can_undo, |ui| strip_btn(ui, cell, "↶", "Undo", false)).inner.tip("Undo (Ctrl+Z)").clicked() {
+                if ui.add_enabled_ui(can_undo, |ui| strip_btn(ui, cell, icons::UNDO, "Undo", false)).inner.tip("Undo (Ctrl+Z)").clicked() {
                     self.undo(false);
                 }
                 let insert = strip_btn(ui, cell, "+", "Insert", false).tip("Put something on the page: a note, a table, a picture, an equation");
@@ -212,14 +212,14 @@ impl NotesApp {
                     let max_h = (ui.ctx().content_rect().height() * 0.7).max(200.0);
                     egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| self.insert_menu(ui));
                 });
-                let more =
-                    strip_btn(ui, cell, "⋯", "More", self.st.nav.ribbon_sheet).tip("Every tab of the toolbar: pens, colours, shapes, text, AI, study, view");
+                let more = strip_btn(ui, cell, icons::MORE, "More", self.st.nav.ribbon_sheet)
+                    .tip("Every tab of the toolbar: pens, colours, shapes, text, AI, study, view");
                 if more.clicked() {
                     self.st.nav.ribbon_sheet = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let fold = ui.add(
-                        crate::touch::button(RichText::new("⌃").size(16.0).color(ui.visuals().weak_text_color()))
+                        crate::touch::button(RichText::new(icons::CARET_UP).size(16.0).color(ui.visuals().weak_text_color()))
                             .frame_when_inactive(false)
                             .min_tap(Vec2::new(fold_w, BTN)),
                     );
@@ -239,11 +239,11 @@ impl NotesApp {
             self.insert(Kind::Text { text: String::new(), heading: 0 });
             ui.close();
         }
-        if item(ui, "☑", "Checklist") {
+        if item(ui, icons::CHECK_SQUARE, "Checklist") {
             self.insert(Kind::Checklist { items: vec![(false, String::new())] });
             ui.close();
         }
-        if item(ui, "▦", "Table") {
+        if item(ui, icons::TABLE, "Table") {
             self.insert(Kind::Table { rows: vec![vec![String::new(); 3]; 3] });
             ui.close();
         }
@@ -251,37 +251,37 @@ impl NotesApp {
             self.insert(Kind::Code { lang: "text".into(), code: String::new() });
             ui.close();
         }
-        if item(ui, "∑", "Equation") {
+        if item(ui, icons::SIGMA, "Equation") {
             self.insert(Kind::Math { src: String::new() });
             ui.close();
         }
         ui.separator();
-        if item(ui, "🖼", "Picture") {
+        if item(ui, icons::IMAGE, "Picture") {
             self.pick_file(Ins::Picture);
             ui.close();
         }
         #[cfg(target_os = "android")]
-        if item(ui, "📷", "Photo") {
+        if item(ui, icons::CAMERA, "Photo") {
             self.st.picking_since = now_f();
             if let Err(e) = crate::droid::take_photo() {
-                self.st.say(tf!("⚠ {e}", e = e));
+                self.st.warn(tf!("{e}", e = e));
             }
             ui.close();
         }
-        if item(ui, "📄", "Printout") {
+        if item(ui, icons::FILE, "Printout") {
             self.pick_file(Ins::Printout);
             ui.close();
         }
-        if item(ui, "📎", "Attach file") {
+        if item(ui, icons::PAPERCLIP, "Attach file") {
             self.pick_file(Ins::Attach);
             ui.close();
         }
-        if item(ui, "🔗", "Link") {
+        if item(ui, icons::LINK, "Link") {
             self.insert(Kind::Link { url: "https://".into(), title: String::new() });
             ui.close();
         }
         ui.separator();
-        if item(ui, "🕓", "Date & time") {
+        if item(ui, icons::CLOCK, "Date & time") {
             self.insert(Kind::Text { text: super::format_date(now_secs(), true), heading: 0 });
             ui.close();
         }

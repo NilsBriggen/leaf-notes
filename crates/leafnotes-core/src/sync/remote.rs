@@ -216,7 +216,7 @@ pub(super) fn agent_with(quick: bool, redirects: u32) -> ureq::Agent {
 
 pub(super) fn offline_hint(e: &impl std::fmt::Display) -> &'static str {
     if cfg!(target_os = "android") && e.to_string().contains("lookup address") {
-        crate::tr(" Android may be keeping Leaf Notes off the internet: check Settings ▸ Apps ▸ Leaf Notes ▸ Mobile data & Wi-Fi, and Data Saver.")
+        crate::tr(" Android may be keeping Leaf Notes off the internet: check Settings › Apps › Leaf Notes › Mobile data & Wi-Fi, and Data Saver.")
     } else {
         ""
     }

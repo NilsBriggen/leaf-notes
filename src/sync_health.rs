@@ -1,4 +1,4 @@
-//! Settings ▸ Sync ▸ Sync health: how syncing is doing (provider, last sync, what went wrong and
+//! Settings › Sync › Sync health: how syncing is doing (provider, last sync, what went wrong and
 //! when it tries again), what is waiting to go out from this device, sync conflicts to sort out,
 //! the server's clock, and the diagnostics log with its export.
 //!
@@ -97,9 +97,9 @@ impl NotesApp {
                 }
                 sync::verify_summary(r)
             }
-            MaintDone::Verify(Err(e)) => tf!("⚠ The check of the shared copy failed: {e}", e = e),
+            MaintDone::Verify(Err(e)) => tfi!(icons::WARNING, "The check of the shared copy failed: {e}", e = e),
             MaintDone::CleanUp(Ok(g)) => gc_summary(g),
-            MaintDone::CleanUp(Err(e)) => tf!("⚠ The clean-up of the shared copy failed: {e}", e = e),
+            MaintDone::CleanUp(Err(e)) => tfi!(icons::WARNING, "The clean-up of the shared copy failed: {e}", e = e),
         };
         self.st.say(say);
         self.st.sync_st.maint = Some(done);
@@ -360,13 +360,13 @@ impl NotesApp {
                     }
                 }
                 Some(MaintDone::Verify(Err(e))) => {
-                    ui.label(RichText::new(tf!("⚠ The check of the shared copy failed: {e}", e = e)).size(12.0).color(warn));
+                    ui.label(RichText::new(tfi!(icons::WARNING, "The check of the shared copy failed: {e}", e = e)).size(12.0).color(warn));
                 }
                 Some(MaintDone::CleanUp(Ok(g))) => {
                     ui.label(RichText::new(gc_summary(g)).size(12.0));
                 }
                 Some(MaintDone::CleanUp(Err(e))) => {
-                    ui.label(RichText::new(tf!("⚠ The clean-up of the shared copy failed: {e}", e = e)).size(12.0).color(warn));
+                    ui.label(RichText::new(tfi!(icons::WARNING, "The clean-up of the shared copy failed: {e}", e = e)).size(12.0).color(warn));
                 }
                 None => {}
             }

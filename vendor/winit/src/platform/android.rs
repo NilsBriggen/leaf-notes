@@ -75,6 +75,21 @@ use crate::window::{Window, WindowAttributes};
 
 use self::activity::{AndroidApp, ConfigurationRef, Rect};
 
+/// Leaf Notes: the angle (radians) the stylus is tipped from straight out of the screen, as of the latest
+/// stylus touch, or NaN when the latest touch was not a stylus. egui's touch event carries no tilt, so the
+/// app asks for it here.
+static STYLUS_TILT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x7fc0_0000);
+
+pub(crate) fn set_stylus_tilt(angle: Option<f32>) {
+    STYLUS_TILT.store(angle.unwrap_or(f32::NAN).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Leaf Notes: how far the stylus is tipped over (radians; 0 = upright), or None for a finger or a pen that
+/// does not report it.
+pub fn stylus_tilt() -> Option<f32> {
+    let a = f32::from_bits(STYLUS_TILT.load(std::sync::atomic::Ordering::Relaxed));
+    (a.is_finite() && a > 0.0).then_some(a)
+}
 /// Additional methods on [`EventLoop`] that are specific to Android.
 pub trait EventLoopExtAndroid {
     /// Get the [`AndroidApp`] which was used to create this event loop.

@@ -30,7 +30,7 @@ pub(super) fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String
     match v["access_token"].as_str() {
         Some(t) => Ok(t.to_string()),
         None if v["error"] == "invalid_grant" => {
-            Err(SyncError::new(ErrKind::SignIn, crate::tr("Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.")))
+            Err(SyncError::new(ErrKind::SignIn, crate::tr("Your Google sign-in expired or was removed — sign in again in Settings › Sync.")))
         }
         None => Err(SyncError::new(
             ErrKind::SignIn,

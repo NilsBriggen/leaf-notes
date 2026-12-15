@@ -1,5 +1,6 @@
 //! Ink drawing, smoothing, painting, erasing, lasso selection, and transform handles.
 
+use super::{brush, ink_style, lasso, shapes, taper};
 use crate::*;
 use eframe::egui::{Align2, FontId, Rect, Sense};
 
@@ -20,7 +21,7 @@ pub(crate) fn sel_button_tap(page: &mut Page, st: &mut St, p: Pos2) -> bool {
     st.snap(page);
     if k == 0 {
         let sel = std::mem::take(&mut st.canvas.selected);
-        page.strokes.retain(|s| !sel.contains(&s.id));
+        lasso::remove(&mut page.strokes, &sel);
         st.say("Deleted. Undo brings it back.");
     } else {
         let copies: Vec<Stroke> = page
@@ -44,7 +45,7 @@ pub(crate) fn selection_handles(ui: &mut egui::Ui, o: Pos2, page: &mut Page, st:
     let acc = accent(ui);
     let (corner, knob) = (r.right_bottom(), r.center_top() - Vec2::new(0.0, 24.0));
     let painter = ui.painter();
-    for (b, icon) in sel_buttons(r).into_iter().zip(["🗑", "⧉"]) {
+    for (b, icon) in sel_buttons(r).into_iter().zip([icons::TRASH, icons::COPY]) {
         let b = b.translate(o.to_vec2());
         painter.rect(b, 8.0, ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
         painter.text(b.center(), Align2::CENTER_CENTER, icon, FontId::proportional(15.0), ui.visuals().text_color());
@@ -130,6 +131,11 @@ fn stroke_extent(s: &Stroke) -> f32 {
 }
 
 pub(crate) fn paint_stroke(painter: &egui::Painter, s: &Stroke, o: Pos2) {
+    paint_stroke_as(painter, s, o, s.color);
+}
+
+/// Paint the stroke in `color` instead of its own (dark pages show dark ink light). The stroke is not changed.
+pub(crate) fn paint_stroke_as(painter: &egui::Painter, s: &Stroke, o: Pos2, color: [u8; 4]) {
     if s.points.is_empty() {
         return;
     }
@@ -144,44 +150,54 @@ pub(crate) fn paint_stroke(painter: &egui::Painter, s: &Stroke, o: Pos2) {
     if !painter.clip_rect().intersects(bounds) {
         return;
     }
-    let col = c4(s.color);
-    let pts: Vec<Pos2> = s.points.iter().map(|p| Pos2::new(o.x + p[0], o.y + p[1])).collect();
-    let w0 = seg_width(s, s.points[0][2], 1.0, 0.0);
-    if pts.len() == 1 {
-        painter.circle_filled(pts[0], w0 * 0.5, col);
+    let col = c4(color);
+    if s.points.len() == 1 {
+        painter.circle_filled(Pos2::new(o.x + s.points[0][0], o.y + s.points[0][1]), seg_width(s, s.points[0][2], 1.0, 0.0) * 0.5, col);
         return;
     }
-    let even = s.highlighter || s.pen == PenKind::Marker || (s.pen == PenKind::Ballpoint && s.points.iter().all(|p| (p[2] - s.points[0][2]).abs() < 0.05));
-    if even {
-        painter.add(egui::Shape::line(pts, EStroke::new(w0, col)));
+    // The same smooth curve while the pen is moving and after it lifts: nothing is re-smoothed at pen-up.
+    let curve = taper::subdivide(&s.points, taper::STEP);
+    if s.pen == PenKind::Calligraphy && !s.highlighter {
+        paint_calligraphy(painter, s, &curve, o, col);
         return;
     }
-    if s.pen == PenKind::Calligraphy {
-        paint_calligraphy(painter, s, &pts, col);
-        return;
-    }
-    for (i, w) in pts.windows(2).enumerate() {
-        let (dx, dy) = (w[1].x - w[0].x, w[1].y - w[0].y);
-        let pw = seg_width(s, (s.points[i][2] + s.points[i + 1][2]) * 0.5, dx, dy);
-        match s.pen {
-            PenKind::Calligraphy => unreachable!("drawn whole by paint_calligraphy"),
-            PenKind::Pencil => {
-                let grain = 0.5 + 0.45 * (((i as u32).wrapping_mul(2_654_435_761) >> 13) & 255) as f32 / 255.0;
-                let c = col.gamma_multiply(grain * 0.9);
-                painter.line_segment([w[0], w[1]], EStroke::new(pw, c));
-                painter.circle_filled(w[1], pw * 0.45, c);
-            }
-            _ => {
-                painter.line_segment([w[0], w[1]], EStroke::new(pw, col));
-                painter.circle_filled(w[1], pw * 0.5, col);
-            }
+    if taper::is_even(s) {
+        let pts: Vec<Pos2> = curve.iter().map(|p| Pos2::new(o.x + p[0], o.y + p[1])).collect();
+        let w = seg_width(s, s.points[0][2], 1.0, 0.0);
+        if col.a() == 255 && !s.highlighter && s.pen != PenKind::Marker {
+            painter.circle_filled(pts[0], w * 0.5, col);
+            painter.circle_filled(pts[pts.len() - 1], w * 0.5, col);
         }
+        painter.add(egui::Shape::line(pts, EStroke::new(w, col)));
+        return;
+    }
+    if let Some(mesh) = taper::ribbon(s, &curve, o, col) {
+        painter.add(egui::Shape::mesh(mesh));
     }
 }
 
-fn paint_calligraphy(painter: &egui::Painter, s: &Stroke, pts: &[Pos2], col: Color32) {
+/// The newest bit of the line, drawn again with the points that came in since the ink was painted, and
+/// carried a little ahead of the last point along `ahead` (see `predict`): what the screen would show if
+/// it were not late. Only for ink that is fully opaque, where drawing over the real line cannot be seen;
+/// the stroke itself is not changed.
+pub(crate) fn paint_prediction(painter: &egui::Painter, s: &Stroke, o: Pos2, color: [u8; 4], ahead: &[Pos2]) {
+    let Some(last) = s.points.last() else {
+        return;
+    };
+    if s.highlighter || color[3] < 255 || s.pen == PenKind::Marker {
+        return;
+    }
+    let from = s.points.len().saturating_sub(3);
+    let mut points: Vec<[f32; 3]> = s.points[from..].to_vec();
+    points.extend(ahead.iter().map(|p| [p.x, p.y, last[2]]));
+    let tail = Stroke { id: s.id, points, color: s.color, width: s.width, highlighter: false, pen: s.pen, t: s.t };
+    paint_stroke_as(painter, &tail, o, color);
+}
+
+fn paint_calligraphy(painter: &egui::Painter, s: &Stroke, curve: &[[f32; 3]], o: Pos2, col: Color32) {
     let dir = Vec2::new(1.0, -1.0).normalized();
-    let half = |i: usize| dir * (s.width * 0.9 * (0.6 + 0.4 * s.points[i][2].clamp(0.0, 1.0)));
+    let pts: Vec<Pos2> = curve.iter().map(|p| Pos2::new(o.x + p[0], o.y + p[1])).collect();
+    let half = |i: usize| dir * (s.width * 0.9 * (0.6 + 0.4 * curve[i][2].clamp(0.0, 1.0)));
     let upper: Vec<Pos2> = pts.iter().enumerate().map(|(i, p)| *p + half(i)).collect();
     let lower: Vec<Pos2> = pts.iter().enumerate().map(|(i, p)| *p - half(i)).collect();
     let mut mesh = egui::Mesh::default();
@@ -202,43 +218,16 @@ fn paint_calligraphy(painter: &egui::Painter, s: &Stroke, pts: &[Pos2], col: Col
     painter.line_segment([*upper.last().unwrap(), *lower.last().unwrap()], edge);
 }
 
-/// The live part of smoothing: each new point trails the pen a little.
+/// Smoothing while the pen moves: each new point trails the pen a little. Nothing more is done at pen-up,
+/// so the stroke on the page is exactly the stroke that was drawn (no jump when the pen lifts).
 pub(crate) fn trail(last: [f32; 3], x: f32, y: f32, stabilizer: f32) -> (f32, f32) {
     let k = 1.0 - stabilizer.clamp(0.0, 1.0) * 0.75;
     (last[0] + (x - last[0]) * k, last[1] + (y - last[1]) * k)
 }
 
-/// The finishing part of smoothing, applied when the pen lifts.
-pub(crate) fn smooth_passes(points: &mut [[f32; 3]], stabilizer: f32) {
-    if points.len() < 3 {
-        return;
-    }
-    for _ in 0..1 + (stabilizer * 3.0).round() as usize {
-        let src = points.to_vec();
-        for i in 1..src.len() - 1 {
-            for k in 0..3 {
-                points[i][k] = (src[i - 1][k] + 2.0 * src[i][k] + src[i + 1][k]) / 4.0;
-            }
-        }
-    }
-}
-
 /// Line width for this pen at pressure `p`, moving in direction (dx, dy).
 pub(crate) fn seg_width(s: &Stroke, p: f32, dx: f32, dy: f32) -> f32 {
     s.width_at(p, dx, dy)
-}
-
-pub(crate) fn point_in_poly(p: Pos2, poly: &[Pos2]) -> bool {
-    let mut inside = false;
-    let mut j = poly.len() - 1;
-    for i in 0..poly.len() {
-        let (a, b) = (poly[i], poly[j]);
-        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
 }
 
 /// Pen, highlighter, shapes, eraser and lasso.
@@ -253,6 +242,11 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
         // egui::Scene already applies multi-touch pan/zoom; do not double-pan here.
         return None;
     }
+    // A finger or the mouse is moving or turning the ruler: the pen does not draw under it.
+    if st.canvas.ruler.grabbing() {
+        st.canvas.current = None;
+        return None;
+    }
     // Never draw through an open dropdown/popup menu; clicking dismisses the popup cleanly.
     if egui::Popup::is_any_open(ui.ctx()) {
         return None;
@@ -265,7 +259,7 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
         }
         if resp.drag_started_by(egui::PointerButton::Primary) && st.canvas.input == Input::Mouse && !st.canvas.mouse_hint && st.canvas.tool != Tool::Type {
             st.canvas.mouse_hint = true;
-            st.say("Tip: your stylus draws and the mouse works as usual. To draw with the mouse too, switch it on in Settings ▸ Pen & input.");
+            st.say("Tip: your stylus draws and the mouse works as usual. To draw with the mouse too, switch it on in Settings › Pen & input.");
         }
         return resp.clicked().then(|| resp.interact_pointer_pos()).flatten();
     }
@@ -298,6 +292,13 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                 Tool::Pen | Tool::Highlighter => {
                     let hl = st.canvas.tool == Tool::Highlighter;
                     let start = ui.input(|i| i.pointer.press_origin()).map_or(p, |q| from_global * q - o.to_vec2());
+                    // a pen that starts against the ruler draws along its edge
+                    st.canvas.ruler.along = st.canvas.ruler.side_at(start);
+                    let start = match st.canvas.ruler.along {
+                        Some(side) => st.canvas.ruler.project(side, start),
+                        None => start,
+                    };
+                    st.canvas.trace.clear();
                     let pen = *st.pen();
                     st.canvas.snapped = false;
                     st.canvas.still = (start, ui.input(|i| i.time));
@@ -306,10 +307,10 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                         points: vec![[
                             start.x,
                             start.y,
-                            if st.p.pressure { st.canvas.frame_force.map(|f| f.clamp(0.0, 1.0).powf(st.p.pressure_curve)).unwrap_or(0.8) } else { 0.85 },
+                            if st.p.pressure { st.canvas.frame_force.map(|f| ink_style::shape_pressure(f, st.p.pressure_curve)).unwrap_or(0.8) } else { 0.85 },
                         ]],
                         color: if hl { st.p.hl_color } else { pen.color },
-                        width: if hl { st.p.hl_width } else { pen.width },
+                        width: if hl { ink_style::highlighter_width(st.p.hl_width, st.canvas.tilt) } else { pen.width },
                         highlighter: hl,
                         pen: pen.kind,
                         t: now_f(),
@@ -350,11 +351,13 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                 Tool::Pen | Tool::Highlighter => {
                     if let Some(s) = &mut st.canvas.current {
                         let now = ui.input(|i| i.time);
-                        if (p - st.canvas.still.0).length() > 3.0 * from_global.scaling {
-                            st.canvas.still = (p, now);
-                        }
-                        if st.p.snap_shapes && !st.canvas.snapped && !s.highlighter && now - st.canvas.still.1 > st.p.snap_delay as f64 && s.points.len() > 8 {
-                            if let Some((pts, kind)) = snap_shape(&s.points) {
+                        let held_for = shapes::held(&mut st.canvas.still, p, now, shapes::HOLD_RADIUS * from_global.scaling);
+                        if st.p.snap_shapes
+                            && !s.highlighter
+                            && st.canvas.ruler.along.is_none()
+                            && shapes::ready_to_snap(held_for, st.p.snap_delay, s.points.len(), st.canvas.snapped)
+                        {
+                            if let Some((pts, kind)) = shapes::snap_shape(&s.points) {
                                 s.points = pts;
                                 st.canvas.snapped = true;
                                 st.status = tf!("Snapped to a {kind}.", kind = tr(kind));
@@ -387,6 +390,11 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                         });
                         let samples: Vec<(Pos2, Option<f32>)> =
                             if samples.is_empty() { vec![(p, None)] } else { samples.into_iter().map(|(q, f)| (from_global * q - o.to_vec2(), f)).collect() };
+                        let ruler = &st.canvas.ruler;
+                        let samples: Vec<(Pos2, Option<f32>)> = match ruler.along {
+                            Some(side) => samples.into_iter().map(|(q, f)| (ruler.project(side, q), f)).collect(),
+                            None => samples,
+                        };
                         for (q, force) in samples {
                             let last = s.points.last().copied().unwrap_or([q.x, q.y, 0.8]);
                             let d = (last[0] - q.x).hypot(last[1] - q.y);
@@ -396,17 +404,20 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                                 } else {
                                     force
                                         .or(st.canvas.frame_force)
-                                        .map(|f| f.clamp(0.0, 1.0).powf(st.p.pressure_curve))
+                                        .map(|f| ink_style::shape_pressure(f, st.p.pressure_curve))
                                         .unwrap_or_else(|| last[2] * 0.75 + (1.1 - d / 28.0).clamp(0.45, 1.0) * 0.25)
                                 };
                                 let (x, y) = trail(last, q.x, q.y, st.p.stabilizer);
                                 s.points.push([x, y, pr]);
                             }
                         }
+                        if let Some(l) = s.points.last() {
+                            st.canvas.trace.push(Pos2::new(l[0], l[1]), now);
+                        }
                     }
                 }
                 Tool::Eraser => {
-                    let (r, partial) = (st.p.eraser_size, st.p.erase_partial);
+                    let (r, partial) = (st.p.eraser_size, st.canvas.stylus.erase_partial(st.p.erase_partial));
                     let prev = p - resp.drag_delta();
                     let n = ((p - prev).length() / (r * 0.5).max(1.0)).ceil().clamp(1.0, 50.0) as usize;
                     for k in 1..=n {
@@ -435,13 +446,8 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                 }
                 Tool::Lasso => {
                     if st.canvas.moving {
-                        let d = resp.drag_delta();
-                        for s in page.strokes.iter_mut().filter(|s| st.canvas.selected.contains(&s.id)) {
-                            for q in &mut s.points {
-                                q[0] += d.x;
-                                q[1] += d.y;
-                            }
-                        }
+                        lasso::translate(&mut page.strokes, &st.canvas.selected, resp.drag_delta());
+                        st.dirty = true;
                     } else if st.canvas.sel_press.is_none() {
                         st.canvas.lasso.push(p);
                     }
@@ -476,7 +482,11 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
         match st.canvas.tool {
             Tool::Pen | Tool::Highlighter | Tool::Shape(_) => {
                 if let Some(mut s) = st.canvas.current.take() {
-                    let mut straight = false;
+                    // along the ruler: only where it began and where it ended, a dead-straight line
+                    if st.canvas.ruler.along.is_some() && s.points.len() > 1 {
+                        let (a, b) = (s.points[0], *s.points.last().unwrap());
+                        s.points = densify(&[a, b], 6.0);
+                    }
                     if s.highlighter && st.p.straighten_hl && s.points.len() > 1 {
                         let (a, b) = (s.points[0], *s.points.last().unwrap());
                         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -487,18 +497,9 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                             .fold(0.0, f32::max);
                         if len > 40.0 && off < 6.0 {
                             s.points = densify(&[a, b], 6.0);
-                            straight = true;
                         }
                     }
-                    if !straight && !matches!(st.canvas.tool, Tool::Shape(_)) && !st.canvas.snapped && s.points.len() > 3 {
-                        if let Some(end) = resp.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos()).map(|q| from_global * q)) {
-                            let e = end - o.to_vec2();
-                            let last = *s.points.last().unwrap();
-                            s.points.push([e.x, e.y, last[2]]);
-                        }
-                        smooth_passes(&mut s.points, st.p.stabilizer);
-                    }
-                    let gone = if st.p.scratch_out && !s.highlighter && !st.canvas.snapped && st.canvas.tool == Tool::Pen {
+                    let gone = if st.p.scratch_out && !s.highlighter && !st.canvas.snapped && st.canvas.ruler.along.is_none() && st.canvas.tool == Tool::Pen {
                         crate::model::scratched(&s.points, &page.strokes)
                     } else {
                         vec![]
@@ -516,6 +517,8 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                     }
                     st.canvas.anchor = None;
                 }
+                st.canvas.ruler.along = None;
+                st.canvas.trace.clear();
             }
             Tool::Lasso => {
                 if st.canvas.moving {
@@ -526,15 +529,7 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
                     }
                 } else if st.canvas.lasso.len() > 2 {
                     let poly = std::mem::take(&mut st.canvas.lasso);
-                    st.canvas.selected = page
-                        .strokes
-                        .iter()
-                        .filter(|s| {
-                            let inside = s.points.iter().filter(|q| point_in_poly(Pos2::new(q[0], q[1]), &poly)).count();
-                            inside * 2 > s.points.len()
-                        })
-                        .map(|s| s.id)
-                        .collect();
+                    st.canvas.selected = lasso::select(&page.strokes, &poly);
                     if st.canvas.selected.is_empty() {
                         st.say("Nothing selected — draw a loop around the ink.");
                     } else if st.canvas.selected.len() == 1 {
@@ -558,10 +553,11 @@ pub(crate) fn ink_input(ui: &mut egui::Ui, rect: Rect, page: &mut Page, st: &mut
             Tool::Pen => {
                 let pen = *st.pen();
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-                let [r, g, b, a] = pen.color;
-                let dark = ui.visuals().dark_mode;
-                let col = if dark && 0.2126 * (r as f32) + 0.7152 * (g as f32) + 0.0722 * (b as f32) < 60.0 { c4([226, 230, 228, a]) } else { c4(pen.color) };
-                painter.circle_filled(h, (pen.width * 0.5).max(1.5), col);
+                // the ring shows the line the pen will lay, before it touches; once it draws, the ink says it
+                if st.canvas.current.is_none() {
+                    let col = c4(ink_style::display_color(pen.color, ui.visuals().dark_mode));
+                    brush::paint(&painter, h, brush::ring(pen.kind, pen.width, st.p.pressure), col, ui.visuals().dark_mode, st.canvas.zoom_now);
+                }
             }
             Tool::Highlighter => {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);

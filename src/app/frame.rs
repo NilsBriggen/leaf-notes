@@ -5,6 +5,29 @@ impl eframe::App for NotesApp {
     /// Fingers are hidden from egui while a stylus is down, so a second contact can't cut the stroke.
     /// Android: what the soft keyboard did (typed, composed, deleted, pasted) then joins the events of this frame.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        // Palm rejection by pen state (stylus.rs): while the pen is on (or just left) the screen, finger touches never
+        // reach the app, so a resting hand can neither pan the page nor start a pinch with the pen as its second finger.
+        {
+            let now = raw_input.time.unwrap_or(0.0);
+            let mut cancel = vec![];
+            let stylus = &mut self.st.canvas.stylus;
+            raw_input.events.retain(|e| match e {
+                egui::Event::Touch { id, pos, force, phase, .. } => {
+                    let (tip, _) = stylus::decode(*force);
+                    stylus.touch(id.0, *pos, tip, *phase, now, &mut cancel) == stylus::Verdict::Keep
+                }
+                _ => true,
+            });
+            for (id, pos) in cancel {
+                raw_input.events.push(egui::Event::Touch {
+                    device_id: egui::TouchDeviceId(0),
+                    id: egui::TouchId(id),
+                    phase: egui::TouchPhase::Cancel,
+                    pos,
+                    force: None,
+                });
+            }
+        }
         self.st.canvas.pointers.filter(raw_input);
         #[cfg(not(target_os = "android"))]
         let _ = ctx;
@@ -30,10 +53,9 @@ impl eframe::App for NotesApp {
         let ctx = ui.ctx().clone();
         self.st.canvas.frame_force = None;
         self.st.canvas.typing_at_start = self.st.nav.touch_ui && ctx.egui_wants_keyboard_input();
-        if std::mem::take(&mut self.st.canvas.restore_tool) {
-            if let Some(t) = self.st.canvas.tool_before_erase.take() {
-                self.st.canvas.tool = t;
-            }
+        self.st.canvas.tilt = None;
+        if let Some(t) = self.st.canvas.stylus.take_restore() {
+            self.st.canvas.tool = t;
         }
         let mut tap = 0;
         // palm rejection: the winit patch reads these on every touch (Android only; the undo tap below also checks)
@@ -52,47 +74,28 @@ impl eframe::App for NotesApp {
                 match e {
                     egui::Event::Touch { force: None, phase, id, pos, .. } => {
                         let (cs, now) = (&mut self.st.canvas, i.time);
-                        match phase {
-                            egui::TouchPhase::Start => {
-                                if cs.fingers.is_empty() {
-                                    cs.gesture = (now, 0, false, f64::MAX);
-                                    cs.gesture_pts.clear();
-                                    cs.gesture_ok = true;
-                                }
-                                cs.gesture_ok &= tap_on
-                                    && !tap_blocked
-                                    && page_rect.is_some_and(|r| r.contains(*pos))
-                                    && !toolbar.is_some_and(|r| r.contains(*pos))
-                                    && now - cs.last_pen_at > grace;
-                                cs.gesture_pts.push(*pos);
-                                cs.gesture_last_down = now;
-                                cs.fingers.insert(id.0, *pos);
-                                cs.gesture.1 = cs.gesture.1.max(cs.fingers.len());
+                        if *phase == egui::TouchPhase::Start {
+                            if cs.taps.idle() {
+                                cs.gesture_pts.clear();
+                                cs.gesture_ok = true;
                             }
-                            egui::TouchPhase::Move => {
-                                if cs.fingers.get(&id.0).is_some_and(|p| p.distance(*pos) > 10.0) {
-                                    cs.gesture.2 = true;
-                                }
-                            }
-                            egui::TouchPhase::End | egui::TouchPhase::Cancel => {
-                                if *phase == egui::TouchPhase::Cancel {
-                                    cs.gesture.2 = true;
-                                }
-                                cs.gesture.3 = cs.gesture.3.min(now);
-                                // a tap that follows the pen closely is the hand resting, not an undo
-                                if cs.fingers.remove(&id.0).is_some()
-                                    && cs.fingers.is_empty()
-                                    && !cs.gesture.2
-                                    && now - cs.gesture.0 < 0.35
-                                    && now - cs.gesture.3 < 0.08
-                                    && now - cs.last_pen_at > grace
-                                    && cs.gesture_ok
-                                    && !tap_blocked
-                                    && tap_on
-                                    && tap_gesture_ok(cs.gesture.0, cs.gesture_last_down, &cs.gesture_pts)
-                                {
-                                    tap = cs.gesture.1;
-                                }
+                            cs.gesture_ok &= tap_on
+                                && !tap_blocked
+                                && page_rect.is_some_and(|r| r.contains(*pos))
+                                && !toolbar.is_some_and(|r| r.contains(*pos))
+                                && now - cs.last_pen_at > grace;
+                            cs.gesture_pts.push(*pos);
+                            cs.gesture_last_down = now;
+                        }
+                        // a tap that follows the pen closely is the hand resting, not an undo
+                        if let Some(n) = cs.taps.touch(id.0, *pos, *phase, now) {
+                            if now - cs.last_pen_at > grace
+                                && cs.gesture_ok
+                                && !tap_blocked
+                                && tap_on
+                                && tap_gesture_ok(cs.taps.began(), cs.gesture_last_down, &cs.gesture_pts)
+                            {
+                                tap = n;
                             }
                         }
                         if *phase == egui::TouchPhase::Start {
@@ -101,22 +104,18 @@ impl eframe::App for NotesApp {
                         }
                     }
                     egui::Event::Touch { force, phase, .. } => {
-                        let (pressure, erase) = match *force {
-                            Some(f) if f < 0.0 => (Some(-f), true),
-                            Some(f) if f > 1.0 => (Some(f - 1.0), true),
-                            f => (f, false),
-                        };
+                        let (tip, pressure) = stylus::decode(*force);
                         if let Some(f) = pressure {
                             self.st.canvas.force = Some(f);
                             self.st.canvas.frame_force = Some(f);
+                            self.st.canvas.tilt = stylus::pen_tilt();
                             self.st.canvas.last_pen_at = i.time;
                         }
-                        if *phase == egui::TouchPhase::Start && erase && self.st.canvas.tool_before_erase.is_none() {
-                            self.st.canvas.tool_before_erase = Some(self.st.canvas.tool);
+                        if *phase == egui::TouchPhase::Start && self.st.canvas.stylus.begin(tip, self.st.canvas.tool) {
                             self.st.canvas.tool = Tool::Eraser;
                         }
-                        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) && self.st.canvas.tool_before_erase.is_some() {
-                            self.st.canvas.restore_tool = true;
+                        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) {
+                            self.st.canvas.stylus.lifted();
                         }
                         if *phase == egui::TouchPhase::Start {
                             self.st.canvas.input = Input::Pen;
@@ -129,16 +128,20 @@ impl eframe::App for NotesApp {
                     egui::Event::PointerButton { pressed: true, .. } if !touched && i.time - self.st.canvas.last_pen_at > 0.25 => {
                         self.st.canvas.input = Input::Mouse;
                     }
-                    egui::Event::WindowFocused(false) => self.st.canvas.fingers.clear(),
+                    egui::Event::WindowFocused(false) => {
+                        self.st.canvas.taps.reset();
+                        self.st.canvas.stylus.reset();
+                    }
                     _ => {}
                 }
             }
         });
-        if tap >= 2 {
+        if let Some(act) = canvas::gestures::action(tap) {
+            let redo = act == canvas::gestures::TapAction::Redo;
             self.st.canvas.current = None;
-            if self.undo(tap >= 3) {
-                self.st.say(if tap >= 3 { "Redone (three-finger tap)." } else { "Undone (two-finger tap)." });
-                self.st.canvas.tap_undone = Some((now_f(), tap >= 3));
+            if self.undo(redo) {
+                self.st.say(if redo { "Redone (three-finger tap)." } else { "Undone (two-finger tap)." });
+                self.st.canvas.tap_undone = Some((now_f(), redo));
             }
         }
         if self.st.p.follow_system {
@@ -176,7 +179,7 @@ impl eframe::App for NotesApp {
                     self.st.canvas.editing = None;
                     self.st.say("Pasted the picture onto the page.");
                 }
-                Err(e) => self.st.say(tf!("⚠ Couldn't paste the picture: {e}", e = e)),
+                Err(e) => self.st.warn(tf!("Couldn't paste the picture: {e}", e = e)),
             }
         }
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
@@ -230,7 +233,7 @@ impl eframe::App for NotesApp {
                 self.st.p.last_backup = t;
             }
             if let Some(e) = worker.poll_error() {
-                self.st.say(tf!("⚠ Could not save: {e}", e = e));
+                self.st.warn(tf!("Could not save: {e}", e = e));
                 self.st.dirty = true;
             }
         }
@@ -272,6 +275,7 @@ impl eframe::App for NotesApp {
         let narrow = ctx.content_rect().width() < 1000.0;
         if narrow != self.st.nav.narrow {
             self.st.nav.narrow = narrow;
+            self.st.p.rail_collapsed = narrow;
             if self.st.p.writing_mode {
                 // the panels stay hidden; what comes back when writing mode ends follows the new width
                 if self.st.nav.wm_saved.is_some() {
@@ -333,6 +337,7 @@ impl eframe::App for NotesApp {
             // no bars; only the messages that need you float over the page
             self.toasts(ui);
         } else {
+            chrome::backdrop(ui);
             self.title_bar(ui);
             // a touch layout's toolbar floats over the page (below), so folding it never moves the page
             if !self.st.nav.compact {
@@ -396,7 +401,7 @@ impl eframe::App for NotesApp {
         let phone_covered = ctx.content_rect().width() < DRAWER_COVER_W && (self.st.p.show_nav || self.st.p.show_ai);
         let page_area = ui.available_rect_before_wrap();
         let handle_gap = if phone_covered { 0.0 } else { self.ribbon_handle_gap() };
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+        let central = egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             if phone_covered {
                 return;
             }
@@ -407,7 +412,7 @@ impl eframe::App for NotesApp {
                 let fg = if dark { Color32::from_rgb(254, 202, 202) } else { Color32::from_rgb(153, 27, 27) };
                 egui::Frame::new().fill(bg).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 7)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new(tr("⚠ Read-only mode — changes won't be saved.")).color(fg).strong());
+                    ui.label(egui::RichText::new(ti(icons::WARNING, "Read-only mode — changes won't be saved.")).color(fg).strong());
                 });
                 ui.add_space(4.0);
             }
@@ -419,6 +424,16 @@ impl eframe::App for NotesApp {
             let page = &mut self.store.notebooks[nb].sections[sec].pages[pg];
             page_action = canvas::page_view(ui, page, &mut self.st, &crumb, &backlinks, fav, &self.store.study);
         });
+        if !phone_covered && !self.st.canvas.typing_kb && self.st.canvas.capture.is_none() && self.st.modals.is_empty() {
+            self.st.canvas.dock.paper_now = self.page().paper;
+            chrome::ink_dock::show(&ctx, &mut self.st, central.response.rect);
+        }
+        if let Some(p) = self.st.canvas.dock.paper_pick.take() {
+            self.set_paper(p);
+        }
+        if std::mem::take(&mut self.st.canvas.dock.delete) {
+            self.delete_selected_ink();
+        }
         if phone_covered {
             self.st.nav.ribbon_sheet = false;
         } else {
@@ -463,7 +478,7 @@ impl eframe::App for NotesApp {
             self.toggle_record();
         }
         if let Some(e) = self.st.audio.recorder.as_ref().and_then(|(r, ..)| r.error.lock().ok().and_then(|mut g| g.take())) {
-            self.st.say(tf!("⚠ The microphone reported a problem ({e}). The recording may have gaps.", e = e));
+            self.st.warn(tf!("The microphone reported a problem ({e}). The recording may have gaps.", e = e));
         }
         if let Some(since) = self.st.audio.mic_wait {
             if audio::mic_granted() {
@@ -471,7 +486,7 @@ impl eframe::App for NotesApp {
                 self.toggle_record();
             } else if now_f() - since > 60.0 {
                 self.st.audio.mic_wait = None;
-                self.st.say("⚠ The microphone wasn't allowed. You can allow it for Leaf Notes in your phone's settings.");
+                self.st.warn("The microphone wasn't allowed. You can allow it for Leaf Notes in your phone's settings.");
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(300));
             }
@@ -617,7 +632,7 @@ impl eframe::App for NotesApp {
                     }
                     Err(e) => {
                         if manual {
-                            self.st.say(format!("⚠ {e}"));
+                            self.st.warn(e.to_string());
                         }
                     }
                 }

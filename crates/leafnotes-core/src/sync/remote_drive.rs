@@ -123,7 +123,7 @@ impl DriveRemote {
         }
         let wait = retry_after(header(&resp, "retry-after").as_deref(), date.as_deref());
         match resp.status().as_u16() {
-            401 => Step::Fail(SyncError::new(ErrKind::SignIn, crate::tr("Google Drive refused the sign-in — sign in again in Settings ▸ Sync."))),
+            401 => Step::Fail(SyncError::new(ErrKind::SignIn, crate::tr("Google Drive refused the sign-in — sign in again in Settings › Sync."))),
             403 => {
                 let v: Value = resp.body_mut().with_config().limit(1 << 16).read_json().unwrap_or(Value::Null);
                 let reasons: Vec<&str> = v["error"]["errors"].as_array().into_iter().flatten().filter_map(|e| e["reason"].as_str()).collect();

@@ -348,7 +348,11 @@ pub fn view_ticks(ui: &mut egui::Ui, text: &str, base: f32, heading: u8, c: &Col
                             let col = if exists { c.accent } else { c.dim };
                             let lh = Some(size * if heading > 0 || matches!(kind, LineKind::Heading(_)) { 1.3 } else { line_height() });
                             let mut ljob = LayoutJob::default();
-                            ljob.append("↗ ", 0.0, TextFormat { font_id: FontId::proportional(size), color: col, line_height: lh, ..Default::default() });
+                            ljob.append(
+                                &format!("{} ", crate::icons::OPEN),
+                                0.0,
+                                TextFormat { font_id: FontId::proportional(size), color: col, line_height: lh, ..Default::default() },
+                            );
                             ljob.append(
                                 &l,
                                 0.0,
@@ -380,7 +384,7 @@ pub fn view_ticks(ui: &mut egui::Ui, text: &str, base: f32, heading: u8, c: &Col
         let lead = match kind {
             LineKind::Bullet => Some("•  ".to_string()),
             LineKind::Number => Some(format!("{number}.  ")),
-            LineKind::Check(d) => Some(if d { "☑  " } else { "☐  " }.to_string()),
+            LineKind::Check(d) => Some(format!("{}  ", if d { crate::icons::CHECK_SQUARE } else { crate::icons::SQUARE })),
             _ => None,
         };
 

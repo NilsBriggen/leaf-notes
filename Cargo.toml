@@ -18,7 +18,7 @@ name = "leafnotes"
 path = "src/main.rs"
 
 [dependencies]
-leafnotes-core = { path = "crates/leafnotes-core" }
+leafnotes-core = { version = "0.7.0", path = "crates/leafnotes-core" }
 
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "links"] }
 serde = { version = "1", features = ["derive"] }
@@ -49,7 +49,8 @@ libc = "0.2"
 [target.'cfg(target_os = "android")'.dependencies]
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
 android-activity = { version = "0.6", features = ["native-activity"] }
-# the patched winit (vendor/winit, see the patch below): platform::android::set_palm_guard, the palm-rejection switch, and
+# the patched winit (vendor/winit, see the patch below): platform::android::set_palm_guard, the palm-rejection switch,
+# platform::android::stylus_tilt, how far the stylus is tipped, and
 # platform::android::in_background(), true from onPause on, to save before the app stops drawing
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
 jni = "0.22"

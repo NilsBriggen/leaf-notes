@@ -1,5 +1,5 @@
 //! Backup → restore round trip into a fresh notes folder, the way a person moves to a new machine:
-//! Settings ▸ Save a backup (one JSON file, locked sections sealed) plus the `files/` folder that the
+//! Settings › Save a backup (one JSON file, locked sections sealed) plus the `files/` folder that the
 //! backup row says attachments stay in, then "Replace everything with the backup" on a fresh install.
 //! What comes back must be identical: every notebook, section, page, block, stroke, recording, the bin,
 //! flashcard progress, both locked sections (one open, one closed when backed up) and every attachment

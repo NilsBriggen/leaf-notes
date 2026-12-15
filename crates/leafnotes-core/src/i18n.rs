@@ -105,6 +105,11 @@ pub fn fill(template: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
     out + rest
 }
 
+/// Whether `en` is a key of the translation table (for the app crate's tests of texts chosen in code).
+pub fn has_key(en: &str) -> bool {
+    crate::i18n_table::TABLE.iter().any(|t| t.0 == en)
+}
+
 /// `format!` for interface text: `tf!("{n} cards", n = count)` is translated first, then filled in.
 #[macro_export]
 macro_rules! tf {
@@ -113,6 +118,12 @@ macro_rules! tf {
 
 /// Tests that switch the (global) interface language take turns (also the app crate's tests).
 pub static LANG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `tf!` with a leading icon: `tfi!(icons::PLAY, "Study{x}", x = n)`.
+#[macro_export]
+macro_rules! tfi {
+    ($i:expr, $t:literal $(, $k:ident = $v:expr)* $(,)?) => { format!("{}  {}", $i, $crate::tf!($t $(, $k = $v)*)) };
+}
 
 #[cfg(test)]
 mod tests {
@@ -136,6 +147,66 @@ mod tests {
         };
         for (en, de, fr) in crate::i18n_table::TABLE {
             assert!(ph(en) == ph(de) && ph(en) == ph(fr), "placeholders differ: {en}");
+        }
+    }
+
+    /// The table itself is sound: no English text twice (the last would silently win), no blank German or
+    /// French, no sentence left in English, and no space or full stop lost or gained in translation.
+    #[test]
+    fn the_translation_table_is_complete() {
+        let mut seen = std::collections::HashSet::new();
+        let mut problems = vec![];
+        for (en, de, fr) in crate::i18n_table::TABLE {
+            if en.trim().is_empty() {
+                problems.push("an empty English key".to_string());
+            }
+            if !seen.insert(*en) {
+                problems.push(format!("listed twice: {en}"));
+            }
+            for (lang, text) in [("de", de), ("fr", fr)] {
+                if text.trim().is_empty() {
+                    problems.push(format!("{lang} is blank: {en}"));
+                    continue;
+                }
+                // short words are often the same in two languages ("Menu", "Page"); a sentence is not
+                if text == en && en.split_whitespace().count() >= 4 {
+                    problems.push(format!("{lang} is still English: {en}"));
+                }
+                if en.starts_with(char::is_whitespace) != text.starts_with(char::is_whitespace) {
+                    problems.push(format!("{lang} leading space differs: {en}"));
+                }
+                if en.ends_with(' ') != text.ends_with(' ') {
+                    problems.push(format!("{lang} trailing space differs: {en}"));
+                }
+                if text.chars().any(|c| ('\u{f0000}'..='\u{ffffd}').contains(&c)) != en.chars().any(|c| ('\u{f0000}'..='\u{ffffd}').contains(&c)) {
+                    problems.push(format!("{lang} gained or lost an icon: {en}"));
+                }
+            }
+        }
+        problems.sort();
+        assert!(problems.is_empty(), "fix these in i18n_table.rs:\n{}", problems.join("\n"));
+    }
+
+    /// The literal up to its closing quote (skipping escaped quotes), unescaped as Rust would; it must be a
+    /// key of the table when it has words in it.
+    fn check(rest: &str, keys: &std::collections::HashSet<&str>, name: &str, missing: &mut Vec<String>) {
+        let mut lit = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => match chars.next() {
+                    Some('n') => lit.push('\n'),
+                    Some('t') => lit.push('\t'),
+                    Some(x) => lit.push(x),
+                    None => {}
+                },
+                c => lit.push(c),
+            }
+        }
+        let words = lit.split('{').map(|p| p.split_once('}').map_or(p, |x| x.1)).collect::<String>();
+        if words.chars().any(char::is_alphabetic) && !keys.contains(lit.as_str()) {
+            missing.push(format!("{name}: {lit}"));
         }
     }
 
@@ -168,7 +239,7 @@ mod tests {
             }
             let src = std::fs::read_to_string(&path).unwrap();
             // rustfmt may put the text on the line after the opening bracket: look past the whitespace
-            for start in ["tr(", "tf!(", ".say(", ".tip("] {
+            for start in ["tr(", "tf!(", ".say(", ".tip(", ".warn("] {
                 for (at, _) in src.match_indices(start) {
                     // "tr(" on its own, not the end of push_str( or similar
                     if src[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') {
@@ -177,24 +248,19 @@ mod tests {
                     let Some(rest) = src[at + start.len()..].trim_start().strip_prefix('"') else {
                         continue;
                     };
-                    // the literal up to its closing quote (skipping escaped quotes), unescaped as Rust would
-                    let mut lit = String::new();
-                    let mut chars = rest.chars();
-                    while let Some(c) = chars.next() {
-                        match c {
-                            '"' => break,
-                            '\\' => match chars.next() {
-                                Some('n') => lit.push('\n'),
-                                Some('t') => lit.push('\t'),
-                                Some(x) => lit.push(x),
-                                None => {}
-                            },
-                            c => lit.push(c),
-                        }
+                    check(rest, &keys, &name, &mut missing);
+                }
+            }
+            // `ti(icons::X, "text")` and `tfi!(icons::X, "text")`: the text follows the icon
+            for start in ["ti(", "tfi!("] {
+                for (at, _) in src.match_indices(start) {
+                    if src[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                        continue;
                     }
-                    let words = lit.split('{').map(|p| p.split_once('}').map_or(p, |x| x.1)).collect::<String>();
-                    if words.chars().any(char::is_alphabetic) && !keys.contains(lit.as_str()) {
-                        missing.push(format!("{name}: {lit}"));
+                    let rest = &src[at + start.len()..];
+                    let line = rest.split('\n').next().unwrap_or("");
+                    if let Some(q) = line.find(", \"") {
+                        check(&line[q + 3..], &keys, &name, &mut missing);
                     }
                 }
             }

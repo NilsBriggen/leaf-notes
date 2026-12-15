@@ -105,7 +105,7 @@ impl NotesApp {
                     self.insert_markdown(&t);
                     self.st.say("Printed the text onto the page.");
                 }
-                Err(e) => self.st.say(tf!("⚠ Could not read {path}: {e}", path = path.display(), e = e)),
+                Err(e) => self.st.warn(tf!("Could not read {path}: {e}", path = path.display(), e = e)),
             }
             return;
         }
@@ -121,7 +121,7 @@ impl NotesApp {
             let _ = std::fs::remove_file(&part);
         }
         match copied {
-            Err(e) => self.st.say(tf!("⚠ Could not add {path}: {e}", path = path.display(), e = e)),
+            Err(e) => self.st.warn(tf!("Could not add {path}: {e}", path = path.display(), e = e)),
             Ok(size) => {
                 let name = display_name
                     .filter(|s| !s.trim().is_empty())
@@ -169,7 +169,7 @@ impl NotesApp {
                 Ins::Attach => (3, "*/*"),
             };
             if let Err(e) = droid::pick(kind, mime, false) {
-                self.st.say(tf!("⚠ {e}", e = e));
+                self.st.warn(tf!("{e}", e = e));
             }
             self.st.picking_since = now_f();
         }

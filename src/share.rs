@@ -7,7 +7,7 @@
 // Only Android hands the app something shared; the logic is compiled and tested everywhere.
 #![cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 use crate::model::{PageKind, Section, Store};
-use crate::Ins;
+use crate::{icons, Ins};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -43,11 +43,11 @@ impl Item {
     /// What the dialog shows for it: an icon and one line.
     pub(crate) fn preview(&self) -> (&'static str, String) {
         match self {
-            Item::Link { url, title } => ("🔗", if title.is_empty() { url.clone() } else { title.clone() }),
-            Item::Text(t) => ("¶", first_line(t, 80)),
-            Item::Image { name, .. } => ("🖼", name.clone()),
-            Item::File { name, how: Ins::Printout, .. } => ("🖨", name.clone()),
-            Item::File { name, .. } => ("📎", name.clone()),
+            Item::Link { url, title } => (icons::LINK, if title.is_empty() { url.clone() } else { title.clone() }),
+            Item::Text(t) => (icons::PARAGRAPH, first_line(t, 80)),
+            Item::Image { name, .. } => (icons::IMAGE, name.clone()),
+            Item::File { name, how: Ins::Printout, .. } => (icons::FILE, name.clone()),
+            Item::File { name, .. } => (icons::PAPERCLIP, name.clone()),
         }
     }
 }

@@ -375,4 +375,16 @@ impl NotesApp {
         page.title = format!("{} · {}", tr(title), chrome::short_date(now_secs()));
         self.st.nav.focus_id = None;
     }
+
+    /// Put a background on the page in front; Undo takes it off again.
+    pub(crate) fn set_paper(&mut self, paper: Paper) {
+        let page = self.page();
+        if page.paper == paper {
+            return;
+        }
+        let snap = page.clone();
+        page.paper = paper;
+        self.st.snap(&snap);
+        self.st.say(tf!("Page background: {name}.", name = tr(canvas::paper::name(paper))));
+    }
 }
