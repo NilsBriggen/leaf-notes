@@ -9,6 +9,8 @@ const CHEAP: KdfParams = KdfParams { kdf_v: vault::KDF_ARGON2ID_V1, m_kib: 64, t
 const PW: &str = "correct horse battery staple — ünïcødé";
 /// Text that must never show up in a backup file: it's in the plain notes.
 const SECRET: &[u8] = b"PLAINTEXT-MARKER-the exam answers are 42";
+/// What `sync.json` looks like on a device without a keyring: the sign-ins in plain text.
+const SYNC_SECRET: &[u8] = b"{\"password\":\"webdav-pw-MARKER\",\"google_token\":\"1//refresh-MARKER\"}";
 
 fn tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("ln-leafbak-{tag}-{}", crate::model::new_id()));
@@ -63,6 +65,11 @@ fn vault() -> PathBuf {
     put(&d, "logs/sync.log", b"log");
     put(&d, ".lock", b"1");
     put(&d, "ai-settings.json", b"{\"key\":\"sk-secret\"}");
+    put(&d, "sync.json", SYNC_SECRET);
+    put(&d, "sync-base.json", b"{\"base\":1}");
+    put(&d, "sync-health.json", b"{}");
+    put(&d, "sync-uploads.json", b"{}");
+    put(&d, "sync-gc.json", b"{}");
     put(&d, "search-index.json", SECRET);
     put(&d, "journal.wal", b"");
     put(&d, "files/rec.wav.part", b"partial");
@@ -137,6 +144,24 @@ fn read_bytes(bytes: &[u8], pw: &str) -> Result<(Manifest, BTreeMap<String, Vec<
 fn the_backup_holds_the_notes_and_leaves_out_device_files_and_plain_copies() {
     let v = vault();
     assert_eq!(vault_files(&v).unwrap(), KEPT);
+}
+
+#[test]
+fn sign_ins_and_api_keys_never_reach_a_backup() {
+    let v = vault();
+    let dst = tmp("creds").join("notes.leafbak");
+    export(&v, &dst, PW, &CHEAP).unwrap();
+    let target = tmp("creds-restore").join("notes");
+    restore(&dst, PW, &target).unwrap();
+    let got = tree(&target);
+    for name in ["sync.json", "sync-base.json", "sync-health.json", "sync-uploads.json", "sync-gc.json", "ai-settings.json"] {
+        assert!(!got.contains_key(name), "{name} is in the backup");
+    }
+    for (name, bytes) in &got {
+        for marker in [&b"webdav-pw-MARKER"[..], b"refresh-MARKER", b"sk-secret"] {
+            assert!(!contains(bytes, marker), "a credential leaked into {name}");
+        }
+    }
 }
 
 #[test]

@@ -65,9 +65,23 @@ pub const BACKUP_KDF: KdfParams = KdfParams { kdf_v: vault::KDF_ARGON2ID_V1, m_k
 /// decrypted copies handed to other apps (`opened`), logs and files still arriving.
 const SKIP_DIRS: &[&str] = &["backups", "exports", "opened", "logs", "incoming", "restored"];
 /// Files that belong to this device and this run, not to the notes: the open lock, the crash journal
-/// (empty after the flush that precedes a backup), sync bookkeeping, the search index (rebuilt from
-/// the pages), and the AI and sync settings, which can hold keys and passwords where there's no keyring.
-const SKIP_FILES: &[&str] = &[".lock", "journal.wal", "journal.wal.discarded", ".sync.lease", "sync-gc.json", "search-index.json", "ai-settings.json"];
+/// (empty after the flush that precedes a backup), this device's sync bookkeeping (merge base, health,
+/// resumable uploads, clean-up state), the search index (rebuilt from the pages), and the AI and sync
+/// settings, which hold API keys, the WebDAV password and the Google token in plain text where
+/// there's no keyring. A restore never reads any of these, so leaving them out loses nothing.
+const SKIP_FILES: &[&str] = &[
+    ".lock",
+    "journal.wal",
+    "journal.wal.discarded",
+    ".sync.lease",
+    "sync.json",
+    "sync-base.json",
+    "sync-health.json",
+    "sync-uploads.json",
+    "sync-gc.json",
+    "search-index.json",
+    "ai-settings.json",
+];
 
 /// Why a backup couldn't be written, checked or restored.
 #[derive(Debug, thiserror::Error)]
