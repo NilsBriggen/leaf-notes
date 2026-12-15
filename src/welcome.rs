@@ -12,7 +12,7 @@ const CHANGES: &[(&str, &[&str])] = &[
         "0.8.0",
         &[
             "A new look on tablets and computers: two glass bars float over a soft green ground, with your notebooks, the pages of the section and the page side by side under them.",
-            "Pen or Type, one tap in the top bar: the bar below swaps to the pens, three colours and three widths, or to headings, bold, italic, lists and checkboxes. Nothing floats over the page any more.",
+            "Pen or Type, one tap in the top bar: the bar below swaps to the pens, three colours and three widths, or to headings, bold, italic, lists and checkboxes. Colours and widths no longer float over the page.",
             "Search opens over the middle of the window; the assistant slides in from the right; Settings › Appearance can move the tool bar to the bottom of the screen.",
         ],
     ),
@@ -197,7 +197,9 @@ impl NotesApp {
                             big(ui, "Type or write");
                             text(
                                 ui,
-                                if self.st.nav.touch_ui && !self.st.click_to_type() {
+                                if self.st.nav.v2 && self.st.nav.touch_ui && !self.st.click_to_type() {
+                                    "Pick Type in the top bar, then a style or Checkbox in the bar below to start typing. Type / for headings, lists, tables, equations and more."
+                                } else if self.st.nav.touch_ui && !self.st.click_to_type() {
                                     "Add a note from the Insert tab to start typing. Type / for headings, lists, tables, equations and more."
                                 } else if self.st.nav.touch_ui {
                                     "Tap anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more."
@@ -205,7 +207,14 @@ impl NotesApp {
                                     "Click anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more."
                                 },
                             );
-                            text(ui, "Choose a pen in the Draw tab to write by hand. A stylus always draws; handwriting can be turned into text or maths.");
+                            text(
+                                ui,
+                                if self.st.nav.v2 {
+                                    "Pick Pen in the top bar to write by hand: the bar below has the pens, colours and widths. A stylus always draws; handwriting can be turned into text or maths."
+                                } else {
+                                    "Choose a pen in the Draw tab to write by hand. A stylus always draws; handwriting can be turned into text or maths."
+                                },
+                            );
                             text(ui, "Record a lecture while you write, then tap your notes to hear that moment again.");
                         }
                         2 => {

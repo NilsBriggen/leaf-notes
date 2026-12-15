@@ -1829,6 +1829,19 @@ mod clickthrough {
                 h.run(vec![]);
                 h.try_click("Paper  \u{fe136}");
             }),
+            // the capsule layout: page backgrounds live in the page menu, and the mic grows into a red pill
+            ("page-menu", |h| {
+                h.run(vec![]);
+                if h.try_click("Page actions") {
+                    h.run(vec![]);
+                    h.try_click(&crate::ti(crate::icons::SQUARES_FOUR, "Page background"));
+                }
+            }),
+            ("recording", |h| {
+                let (pid, id) = (h.app.page().id, crate::new_id());
+                h.app.st.audio.recorder =
+                    Some((crate::audio::Recorder::silent(&std::env::temp_dir().join(format!("{id}.wav"))), pid, id, crate::now_f() - 754.0));
+            }),
             ("tab-eraser", |h| {
                 h.app.st.tab = crate::Tab::Draw;
                 h.app.st.canvas.tool = crate::Tool::Eraser;

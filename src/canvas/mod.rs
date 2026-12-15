@@ -348,6 +348,10 @@ pub(crate) fn page_view(
             }
             if head {
                 ui.horizontal(|ui| {
+                    if v2 {
+                        // one 48 dp row: the title sits on the same centre line as the date, star and page menu
+                        ui.set_min_height(crate::chrome::CAP_H);
+                    }
                     let size = if v2 {
                         26.0
                     } else if touch {
@@ -357,18 +361,27 @@ pub(crate) fn page_view(
                     };
                     // the capsule layout keeps the title to the 620 dp reading measure; it wraps rather than run under the buttons
                     let w = if v2 { (ui.available_width() - 250.0).clamp(200.0, 620.0) } else { (ui.available_width() - 110.0).clamp(160.0, 680.0) };
-                    let r = ui.add(
-                        egui::TextEdit::multiline(&mut page.title)
-                            .desired_rows(1)
-                            .id(egui::Id::unique("page-title"))
-                            .font(rich::serif(size))
-                            .text_color(ui.visuals().strong_text_color())
-                            .frame(egui::Frame::NONE)
-                            .hint_text(RichText::new(tr("Untitled page")).font(rich::serif(size)))
-                            .desired_width(w)
-                            .margin(egui::Margin::symmetric(0, if touch && !v2 { 9 } else { 0 }))
-                            .min_tap(Vec2::ZERO),
-                    );
+                    let title_edit = egui::TextEdit::multiline(&mut page.title)
+                        .desired_rows(1)
+                        .id(egui::Id::unique("page-title"))
+                        .font(rich::serif(size))
+                        .text_color(ui.visuals().strong_text_color())
+                        .frame(egui::Frame::NONE)
+                        .hint_text(RichText::new(tr("Untitled page")).font(rich::serif(size)))
+                        .desired_width(w)
+                        .margin(egui::Margin::symmetric(0, if touch && !v2 { 9 } else { 0 }))
+                        .min_tap(Vec2::ZERO);
+                    let r = if v2 {
+                        // centred on the 48 dp row a serif title sits high (its box has room for descenders):
+                        // 4 dp lower lines its capitals up with the centre of the date, the star and the page menu
+                        ui.vertical(|ui| {
+                            ui.add_space(8.0);
+                            ui.add(title_edit)
+                        })
+                        .inner
+                    } else {
+                        ui.add(title_edit)
+                    };
                     if st.nav.focus_id == Some(r.id) {
                         r.request_focus();
                         st.nav.focus_id = None;
@@ -730,7 +743,9 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         }
     }
     if page.blocks.is_empty() && page.strokes.is_empty() {
-        let hint = tr(if !st.click_to_type() {
+        let hint = tr(if !st.click_to_type() && st.nav.v2 {
+            "Pick Type in the top bar to add a note, or Pen to write. Type / for tables, maths and more."
+        } else if !st.click_to_type() {
             "Add a note from the Insert tab, or pick the pen to write. Type / for tables, maths and more."
         } else if st.nav.touch_ui {
             "Tap anywhere to type, or pick the pen to write. Type / for tables, maths and more."

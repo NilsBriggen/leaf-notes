@@ -10,7 +10,7 @@ A new layout for tablets and computers, after Goodnotes 6 with Apple's glass: tw
 
 - **The top bar** holds the button that shows or hides the notebooks (hidden, the page gets the window), `Notebook / Section` (shown whole or not at all, never cut off), the **Pen | Type** switch, the microphone (it grows into a red pill with the time and a flag while it records), search, the assistant, Study (with the number of cards due) and Settings.
 - **The tool bar under it** changes with the mode. Pen: undo, redo, pen, highlighter, eraser, shapes, lasso, ruler and Insert, then **three colours and three widths right in the bar**. Highlighter, eraser and lasso bring their own (colours and widths, partial or whole-stroke erasing, recolour, copy, duplicate, to text, delete). A second tap on the tool in hand opens everything else under it: My pens, every colour, the pen kind and pressure. Type: undo, redo, Heading, Bold, Italic, List, Checkbox, Math, Table and PDF / Image, and a menu with the other styles, tags, code, links, the date and ink to text or maths.
-- Nothing floats over the paper any more: the floating pen toolbar and the six-tab ribbon are gone from tablets and computers.
+- Colours and widths no longer float over the paper: the floating pen toolbar and the six-tab ribbon are gone from tablets and computers. (A second tap on the tool in hand and the Insert, Shapes and PDF menus still open small menus.)
 - **Settings › Appearance › Pen toolbar position** puts the tool bar at the bottom of the window (centred, like Apple Notes) instead of under the top bar.
 - Every control in the bars is 48 dp (44 dp where a portrait tablet is short of room).
 
@@ -27,6 +27,8 @@ A new layout for tablets and computers, after Goodnotes 6 with Apple's glass: tw
 ### Look
 
 - Light: a green-grey ground, panes a step lighter, bars and paper white. Dark: four distinct steps from the ground to the paper. Secondary text is at least 4.5:1 against every surface.
+- On a dark page, mid-tone ink is brightened until it reads like text (at least 4.5:1): the accent teal shows as a bright aqua, blue and red as softer tints. The stored colour never changes. The colour dots in the bar show the same.
+- Settings: an off switch has an outline you can see (3:1), choices such as the theme and the language sit in one segmented track, and the list fades out at the bottom instead of cutting a row in half.
 - Icons only from the bundled vector font: nine new ones (microphone, shapes, bold, italic, heading, checklist, bolt, book, PDF file).
 - Screenshots of the gallery (`render_gallery`) now draw the icons too, and `LEAFNOTES_SYSTEM_FONTS=1` renders them with the system fonts; `LEAFNOTES_SHOTS_SCENES` picks scenes.
 

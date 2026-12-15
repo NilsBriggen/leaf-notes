@@ -934,4 +934,22 @@ mod tests {
     fn the_first_inline_colour_is_the_first_pen() {
         assert_eq!(BAR_COLORS[0].0, default_pens()[0].color, "the ink dot is the colour a new notebook writes in");
     }
+
+    #[test]
+    fn every_inline_colour_shows_at_least_3_to_1_on_the_bar_and_the_paper_in_both_themes() {
+        let rgba = |c: Color32| [c.r(), c.g(), c.b(), 255];
+        for dark in [false, true] {
+            let p = super::super::palette(dark);
+            assert_eq!(dark.then(|| rgba(p.paper)), dark.then_some(ink_style::DARK_PAPER), "ink is measured against the real dark paper");
+            for (c, name) in BAR_COLORS {
+                let shown = ink_style::display_color(c, dark);
+                for (surface, what) in [(p.bar, "bar"), (p.paper, "paper")] {
+                    let k = ink_style::contrast(shown, rgba(surface));
+                    assert!(k >= 3.0, "{name} {shown:?} on the {} {what}: {k:.2}:1", if dark { "dark" } else { "light" });
+                }
+            }
+        }
+        // dark mode shows the teal as a bright aqua, not the light theme's deep teal
+        assert_ne!(ink_style::display_color(BAR_COLORS[1].0, true), BAR_COLORS[1].0);
+    }
 }

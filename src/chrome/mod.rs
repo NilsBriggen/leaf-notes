@@ -173,6 +173,9 @@ pub(crate) fn bold(size: f32) -> FontId {
 
 /// Height of a capsule bar and of every finger target in it, in dp.
 pub(crate) const CAP_H: f32 = 48.0;
+/// Radius of the soft disc behind an active or hovered round button of a capsule: 36 dp across, 6 dp clear of the bar top
+/// and bottom, the same height as the Pen | Type pill.
+pub(crate) const CAP_DISC: f32 = CAP_H / 2.0 - 6.0;
 
 /// Width of a capsule button: 48 dp, or 44 dp (the floor for a finger) where the bar is short of room.
 pub(crate) fn cap_w(ui: &egui::Ui) -> f32 {
@@ -218,9 +221,9 @@ pub(crate) fn cap_btn(ui: &mut egui::Ui, icon: &str, tip: &str, on: bool) -> egu
     let p = pal(ui);
     let enabled = ui.is_enabled();
     if on {
-        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.sel);
+        ui.painter().circle_filled(rect.center(), CAP_DISC, p.sel);
     } else if r.hovered() && enabled {
-        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.hover);
+        ui.painter().circle_filled(rect.center(), CAP_DISC, p.hover);
     }
     let col = if !enabled {
         p.text.gamma_multiply(0.35)
@@ -281,7 +284,7 @@ pub(crate) fn cap_swatch(ui: &mut egui::Ui, c: Color32, on: bool, name: &str) ->
     let (rect, r) = ui.allocate_exact_size(Vec2::new(cap_w(ui), CAP_H), Sense::click());
     let p = pal(ui);
     if r.hovered() && !on {
-        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.hover);
+        ui.painter().circle_filled(rect.center(), CAP_DISC, p.hover);
     }
     ui.painter().circle_filled(rect.center(), 10.0, c);
     let lum = 0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32;
@@ -303,9 +306,9 @@ pub(crate) fn cap_thick(ui: &mut egui::Ui, d: f32, on: bool, name: &str) -> egui
     let (rect, r) = ui.allocate_exact_size(Vec2::new(cap_w(ui), CAP_H), Sense::click());
     let p = pal(ui);
     if on {
-        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.sel);
+        ui.painter().circle_filled(rect.center(), CAP_DISC, p.sel);
     } else if r.hovered() {
-        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, p.hover);
+        ui.painter().circle_filled(rect.center(), CAP_DISC, p.hover);
     }
     ui.painter().circle_filled(rect.center(), d / 2.0, if on { p.ink } else { p.text });
     focus_ring(ui, &r, rect.shrink(2.0), rect.width() / 2.0);
@@ -700,6 +703,51 @@ pub(crate) fn row_below(ui: &mut egui::Ui, title: &str, desc: &str, control: imp
     });
 }
 
+/// A settings row of a few choices (theme, language…): the choices sit in a soft segmented track whose left
+/// edge lines up with the title, so the unselected ones don't float off the grid.
+pub(crate) fn choice_row(ui: &mut egui::Ui, title: &str, desc: &str, control: impl FnOnce(&mut egui::Ui)) {
+    row_below(ui, title, desc, |ui| {
+        let track = if ui.visuals().dark_mode { Color32::from_rgb(33, 42, 37) } else { Color32::from_rgb(226, 233, 228) };
+        egui::Frame::new().fill(track).corner_radius(10).inner_margin(3).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                control(ui)
+            });
+        });
+    });
+}
+
+/// A soft fade over the bottom of a scroll area while there is more below, so a row cut by the edge melts
+/// away instead of being sliced mid-line (the way iPadOS sheets end).
+pub(crate) fn scroll_fade<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>) {
+    let r = out.inner_rect;
+    let more_below = out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0;
+    if !more_below {
+        return;
+    }
+    let h = 36.0_f32.min(r.height() / 3.0);
+    let band = Rect::from_min_max(Pos2::new(r.left(), r.bottom() - h), r.right_bottom());
+    let solid = ui.visuals().window_fill;
+    let clear = Color32::from_rgba_unmultiplied(solid.r(), solid.g(), solid.b(), 0);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(band.left_top(), clear);
+    mesh.colored_vertex(band.right_top(), clear);
+    mesh.colored_vertex(band.left_bottom(), solid);
+    mesh.colored_vertex(band.right_bottom(), solid);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    ui.painter().with_clip_rect(r).add(egui::Shape::mesh(mesh));
+}
+
+/// The outline of an off switch (and its knob): a mid grey that stays at least 3:1 against a settings card.
+pub(crate) fn toggle_off_rim(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(138, 150, 144)
+    } else {
+        Color32::from_rgb(118, 128, 123)
+    }
+}
+
 /// An on/off switch in the accent colour.
 pub(crate) fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     // the switch is drawn 42x24; on a finger layout its hit rect grows around it to 44 dp
@@ -714,11 +762,15 @@ pub(crate) fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let track = if *on { accent_base() } else { v.widgets.inactive.weak_bg_fill.gamma_multiply(if v.dark_mode { 1.6 } else { 0.92 }) };
     ui.painter().rect_filled(rect, 12.0, track);
     if !*on {
-        ui.painter().rect_stroke(rect, 12.0, v.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+        // the outline carries the shape of an off switch: at least 3:1 against the card it sits on
+        ui.painter().rect_stroke(rect, 12.0, EStroke::new(1.5, toggle_off_rim(v.dark_mode)), egui::StrokeKind::Inside);
     }
     let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, t);
     ui.painter().circle_filled(Pos2::new(x, rect.center().y + 0.5), 9.5, Color32::from_black_alpha(30));
     ui.painter().circle_filled(Pos2::new(x, rect.center().y), 9.0, Color32::WHITE);
+    if !*on {
+        ui.painter().circle_stroke(Pos2::new(x, rect.center().y), 9.0, EStroke::new(1.0, toggle_off_rim(v.dark_mode).gamma_multiply(0.7)));
+    }
     focus_ring(ui, &r, rect, 12.0);
     let on = *on;
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, ""));
@@ -875,6 +927,18 @@ fn draw_pen(p: &egui::Painter, tip: Pos2, scale: f32, kind: Option<PenKind>, col
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_off_switch_shows_at_least_3_to_1_against_its_settings_card() {
+        let rgba = |c: eframe::egui::Color32| [c.r(), c.g(), c.b(), 255];
+        for dark in [false, true] {
+            let ctx = eframe::egui::Context::default();
+            crate::apply_theme(&ctx, dark);
+            let card = ctx.global_style().visuals.faint_bg_color;
+            let k = crate::canvas::ink_style::contrast(rgba(super::toggle_off_rim(dark)), rgba(card));
+            assert!(k >= 3.0, "dark {dark}: {k:.2}:1");
+        }
+    }
+
     #[test]
     fn dates() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
