@@ -17,6 +17,8 @@ line (dd8241f).
 | F5 | `attach::read` returned the decrypted bytes of a whole attachment in a plain `Vec`. | Low | Returns `Zeroizing<Vec<u8>>`, allocated at its final size. | existing attach/locks/sync tests (type change) |
 | F6 | Sync log redaction missed: later pairs of a bare query/form string (`grant_type=…&refresh_token=…&client_secret=…`), secrets written with a space (`token: x`, `password = x`), text in backticks (serde's quoting of data it couldn't parse). | Medium (secrets in an exportable log) | Each `&`/`;` pair is checked; a sensitive `key:`/`key=` word redacts the next word; backticks are treated as quotes; the Basic-auth form of the WebDAV sign-in is scrubbed too. | `diag::tests::redacts_form_strings_spaced_pairs_backticks_and_basic_credentials` |
 | F7 | `ring`'s `LessSafeKey` (every seal/open of a lock and of an attachment chunk), its HKDF `Prk` (the file key) and its SHA-256 context (the key id) kept the expanded key material (AES round keys, GHASH key, keyed HMAC state, a hash state that had absorbed the key) and never scrubbed it when dropped. | Medium (key material in freed memory) | RustCrypto `aes-gcm` 0.11 (`zeroize`), `hkdf` 0.13 and `sha2` 0.11 (`zeroize`, which is what scrubs the HMAC and hash state under `hkdf`). On-disk formats unchanged byte for byte. The cipher is built per operation (`vault::cipher`) and dropped right after, except inside a `SealedReader`, which holds it for the life of the reader. | `crypto_kat_tests` (published GCM vector, RFC 5869 vector, frozen locks/files written by the `ring` build, `ring` as a live reference for locks, `LNENC` files up to 3+ chunks, file keys and key ids, and drop-then-read-the-memory tests for the cipher, HKDF and SHA-256 state), `migration_tests` (0.4.1 and 0.5.0 fixtures, unchanged) |
+| F8 | Verified (the suspicion in the first draft): egui's `TextEdit` feeds a clone of its text to an undo history on every frame, `.password(true)` included, and keeps it in memory for the session. A password typed into the lock prompt, the unlock box, or an API key / WebDAV password box stayed in egui's memory in clear after the app had zeroized its own `String`. | Medium (secret in long-lived memory) | `fields::scrub_undo` drops the history right after each of those boxes is drawn (so a copy lives for one frame); `fields::forget_edit` resets the boxes when the lock prompt closes or an unlock/lock succeeds. Side effect: Ctrl+Z does nothing inside those boxes. | `fields::tests::egui_keeps_what_is_typed_into_a_password_box_in_its_undo_history` (the control: without scrubbing the text is there), `scrubbing_leaves_nothing_of_the_text_in_egui`, `a_secret_field_forgets_what_was_typed_into_it`, `headless::clickthrough::passwords_typed_into_the_lock_and_unlock_boxes_do_not_stay_in_egui` |
+| F9 | Crash reports stripped quoted text only; a panic message with a token, an e-mail address or a URL path went into `crash-*.txt` (which the user may send). | Low | `welcome::redact` runs the message through `diag::redact` (no secrets list) before cutting it to 300 characters. | `welcome::tests::a_crash_report_drops_tokens_addresses_and_url_paths` |
 
 Also fixed in passing: the release job downloaded every CI artifact into the release, including the
 `layout-shots` PNGs; it now takes `LeafNotes-*` only.
@@ -53,12 +55,11 @@ Also fixed in passing: the release job downloaded every CI artifact into the rel
 - While a locked section is open its pages are ordinary `String`s (undo stack, layout caches, textures,
   decoded pictures and PDFs) and are not scrubbed on relock beyond dropping them. Inherent to an editor;
   the derived caches are already cleared on every lock change.
-- Suspected, not verified: egui's `TextEdit` keeps an undo history of a text field's contents, so a password
-  typed into the lock/unlock prompt may stay in egui's memory after the field is zeroized. Own card.
+- Residual after F8: the history's copies are dropped every frame, not overwritten: the freed heap memory keeps
+  the text until it is reused (the `Undoer` has no way to scrub its entries), and egui hands the typed text
+  through its own input events for one frame. The `String`s the app owns stay scrubbed.
 - Plain attachments of a closed ≤ 0.4.1 locked section stay plain until the section is opened once (there is
   no key before that), and anything a sync provider kept in its own version history can't be removed by the
   app. Bin entries from legacy v0 (PBKDF2) sections are not covered by F1 (their key differs).
 - Deleting a plain copy is an unlink, not an overwrite (meaningless on SSDs and copy-on-write file systems).
-- Crash reports (`welcome.rs`) strip quoted text but not tokens, e-mail addresses or URLs; panic messages
-  rarely carry them, but they could go through `diag::redact` too.
 - Secrets shorter than 3 characters are not literally scrubbed from the sync log (they would mangle it).

@@ -153,6 +153,22 @@ enum Pasted {
     Unreadable,
 }
 
+/// egui's `TextEdit` feeds a clone of its text to an undo history (`TextEditState::undoer`) on every frame, a
+/// password field included, and keeps it in egui's memory long after the field's own `String` was zeroized.
+/// Called right after a secret box was drawn, this drops that history again (a password is never worth
+/// undoing), so a copy lives for the length of one frame instead of for the session.
+pub(crate) fn scrub_undo(ctx: &egui::Context, id: Id) {
+    if let Some(mut state) = egui::TextEdit::load_state(ctx, id) {
+        state.clear_undoer();
+        state.store(ctx, id);
+    }
+}
+
+/// Forget everything egui remembers about the box with this id (history, cursor, selection), for when a prompt closes.
+pub(crate) fn forget_edit(ctx: &egui::Context, id: Id) {
+    egui::TextEdit::store_state(ctx, id, egui::text_edit::TextEditState::default());
+}
+
 fn mark_key(id: Id) -> Id {
     id.with("secret-field")
 }
@@ -186,6 +202,7 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
             edit = edit.hint_text(hint);
         }
         let mut r = ui.add(edit).reveal();
+        scrub_undo(ui.ctx(), edit_id);
         let mut changed = r.changed();
         // the buttons and, when there is room beside them, the check line
         let mut buttons_changed = false;
@@ -253,7 +270,7 @@ pub(crate) fn secret_field(ui: &mut egui::Ui, text: &mut String, o: &Field) -> e
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -346,5 +363,88 @@ mod tests {
         assert_eq!(key_prefix("api.groq.com"), Some("gsk_"));
         assert_eq!(key_prefix("localhost:11434"), None);
         assert_eq!(key_prefix("nas.local"), None);
+    }
+
+    /// Every text egui's undo history of the box with this id still holds. What is still settling (in flux) has
+    /// no accessor, so it shows up as a marker.
+    pub(crate) fn remembered(ctx: &egui::Context, id: Id) -> Vec<String> {
+        let Some(state) = egui::TextEdit::load_state(ctx, id) else { return vec![] };
+        let mut undoer = state.undoer();
+        let mut out = vec![];
+        let mut cur = (egui::text::CCursorRange::default(), "\u{0}".to_string());
+        while let Some(prev) = undoer.undo(&cur).cloned() {
+            out.push(prev.1.clone());
+            cur = prev;
+        }
+        if undoer.is_in_flux() {
+            out.push("<in flux>".into());
+        }
+        out
+    }
+
+    /// Run `draw` for a few frames over a few seconds, with `typed` typed on the second one.
+    fn type_into(ctx: &egui::Context, typed: &str, mut draw: impl FnMut(&mut egui::Ui)) {
+        let mut t = 0.0;
+        for step in 0..8 {
+            let events = if step == 1 { vec![egui::Event::Text(typed.into())] } else { vec![] };
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0))),
+                time: Some(t),
+                events,
+                focused: true,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| draw(ui));
+            out.textures_delta.clear();
+            t += 1.5;
+        }
+    }
+
+    /// The suspicion behind the scrubbing, verified: a plain `TextEdit` keeps what is typed into a password box in
+    /// egui's memory, in clear, after the box's own `String` is gone.
+    #[test]
+    fn egui_keeps_what_is_typed_into_a_password_box_in_its_undo_history() {
+        let (ctx, id) = (egui::Context::default(), Id::unique("plain-password-box"));
+        let mut text = String::new();
+        type_into(&ctx, "hunter22", |ui| {
+            ui.memory_mut(|m| m.request_focus(id));
+            ui.add(egui::TextEdit::singleline(&mut text).id(id).password(true));
+        });
+        assert_eq!(text, "hunter22", "the keystrokes reached the box");
+        zeroize::Zeroize::zeroize(&mut text);
+        let kept = remembered(&ctx, id);
+        assert!(kept.iter().any(|t| t == "hunter22"), "{kept:?}");
+    }
+
+    #[test]
+    fn scrubbing_leaves_nothing_of_the_text_in_egui() {
+        let (ctx, id) = (egui::Context::default(), Id::unique("scrubbed-password-box"));
+        let mut text = String::new();
+        type_into(&ctx, "hunter22", |ui| {
+            ui.memory_mut(|m| m.request_focus(id));
+            ui.add(egui::TextEdit::singleline(&mut text).id(id).password(true));
+            scrub_undo(ui.ctx(), id);
+        });
+        assert_eq!(text, "hunter22");
+        assert!(remembered(&ctx, id).iter().all(|t| t.is_empty()), "{:?}", remembered(&ctx, id));
+        forget_edit(&ctx, id);
+        assert!(remembered(&ctx, id).is_empty());
+    }
+
+    #[test]
+    fn a_secret_field_forgets_what_was_typed_into_it() {
+        for kind in [Kind::Password, Kind::Key, Kind::Url] {
+            let ctx = egui::Context::default();
+            let o = Field::new("scrub-test", kind, 200.0, false);
+            let id = Id::unique(("leaf-field", o.salt)).with("edit");
+            let mut text = String::new();
+            type_into(&ctx, "sk-ant-secretsecretsecret", |ui| {
+                ui.memory_mut(|m| m.request_focus(id));
+                secret_field(ui, &mut text, &o);
+            });
+            assert!(text.contains("secretsecret"), "{kind:?}: the keystrokes reached the box");
+            let kept = remembered(&ctx, id);
+            assert!(kept.iter().all(|t| t.is_empty()), "{kind:?}: {kept:?}");
+        }
     }
 }
