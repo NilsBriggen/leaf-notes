@@ -4935,4 +4935,69 @@ mod clickthrough {
         kb.frames(&mut h, 120);
         assert_eq!((kb.up, kb.shows), (false, 4), "and it stays down");
     }
+
+    /// Samsung DeX and Android multi-window: the window is resized freely, from a 1080p desktop down to a
+    /// phone-narrow strip and back, crossing every layout threshold (desktop, compact, phone). Android
+    /// hands that over as a configuration change (see `config_changes` in Cargo.toml), so the same app
+    /// lives on: the note being typed keeps its text and its focus, the page, the tool and undo stay.
+    const DEX_SIZES: [(f32, f32); 6] = [(1920.0, 1080.0), (1000.0, 700.0), (600.0, 900.0), (412.0, 860.0), (860.0, 412.0), (1280.0, 800.0)];
+
+    #[test]
+    fn resizing_the_window_keeps_the_note_being_typed_and_its_focus() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        insert_checklist(&mut h);
+        let id = h.app.st.canvas.editing.expect("the new checklist is being edited");
+        h.run(vec![egui::Event::Text("milk".into())]);
+        h.run(vec![]);
+        let at = (h.app.nb, h.app.sec, h.app.pg, h.app.page().id);
+        let (undo, tool) = (h.app.st.undo.len(), h.app.st.canvas.tool);
+        let items = |h: &mut Harness| match &h.app.page().blocks.iter().find(|b| b.id == id).expect("the note is still there").kind {
+            crate::model::Kind::Checklist { items } => items.iter().map(|i| i.1.clone()).collect::<Vec<_>>().join("|"),
+            _ => panic!("not a checklist any more"),
+        };
+        assert!(items(&mut h).contains("milk"), "the harness typed into the note");
+        for (w, hgt) in DEX_SIZES {
+            h.size = egui::vec2(w, hgt);
+            for _ in 0..6 {
+                h.run(vec![]);
+            }
+            assert_eq!(h.app.st.canvas.editing, Some(id), "{w}x{hgt}: still editing the note");
+            assert_eq!((h.app.nb, h.app.sec, h.app.pg, h.app.page().id), at, "{w}x{hgt}: same page");
+            assert_eq!((h.app.st.undo.len(), h.app.st.canvas.tool), (undo, tool), "{w}x{hgt}: undo and tool untouched");
+            assert!(items(&mut h).contains("milk"), "{w}x{hgt}: the text is kept");
+        }
+        // and the keyboard still types into it: the focus survived every layout
+        h.run(vec![egui::Event::Text(" and eggs".into())]);
+        h.run(vec![]);
+        assert!(items(&mut h).contains("milk and eggs"), "typing goes on in the same note: {}", items(&mut h));
+    }
+
+    #[test]
+    fn resizing_the_window_in_the_middle_of_a_stroke_keeps_it_one_stroke() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (w, hgt) in DEX_SIZES {
+            let mut h = Harness::new();
+            blank_page_with_pen(&mut h);
+            let page = h.app.page().id;
+            write_a_line(&mut h, PAGE_AT);
+            assert!(h.app.st.canvas.current.is_some(), "the pen is down");
+            let before = h.app.st.canvas.current.as_ref().map_or(0, |s| s.points.len());
+            // DeX: the window is dragged to a new size while the pen is still down
+            h.size = egui::vec2(w, hgt);
+            h.run(vec![]);
+            let to = egui::pos2(w.min(1280.0) * 0.45, hgt.min(800.0) * 0.5);
+            for i in 0..6 {
+                h.run(vec![egui::Event::PointerMoved(to + egui::vec2(i as f32 * 6.0, 0.0))]);
+            }
+            finish_the_line(&mut h, to + egui::vec2(36.0, 0.0));
+            assert_eq!(h.app.page().id, page, "{w}x{hgt}: same page");
+            assert_eq!(h.app.st.canvas.tool, crate::Tool::Pen, "{w}x{hgt}: still the pen");
+            assert!(h.app.st.canvas.current.is_none(), "{w}x{hgt}: the stroke ended with the pen");
+            let strokes = &h.app.page().strokes;
+            assert_eq!(strokes.len(), 1, "{w}x{hgt}: one stroke, not dropped and not cut in two");
+            assert!(strokes[0].points.len() >= before, "{w}x{hgt}: nothing of what was drawn before the resize is lost");
+            assert_eq!(h.app.st.undo.len(), 1, "{w}x{hgt}: one undo step for it");
+        }
+    }
 }

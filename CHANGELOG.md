@@ -22,6 +22,30 @@ The core engine for the 0.9.0 lecture workflow, all on this device (no relay). T
 - **Group commit** (`GroupCommit`, about 8 ms): saves that arrive together are written as one journal transaction and one flush; every caller still returns only when its data is on the disk. A refused change can't spoil anyone else's.
 - **The tile cache gives memory back by distance × age** when the system asks (`SharedTiles::apply_pressure`, with Android's `onTrimMemory` levels), and never touches the tiles in view or the ring around them, nor goes below a floor, so scrolling never stalls.
 
+## Unreleased — 0.9.0 (device, backup & release part)
+
+### Encrypted backup of everything
+
+- **Settings › Your data › Encrypted backup** saves the whole notes folder as one `.leafbak` file under a password of its own (at least 10 characters): every notebook, page history, picture, PDF and recording, which the JSON backup leaves out. Settings and sign-ins are not in it. **Restore an encrypted backup…** checks the whole file before anything changes, then replaces your notes; the notes from before are kept in `before-restore-<time>.json`.
+- The file: Argon2id (64 MiB, 3 passes) turns the password into a key; the contents are encrypted with AES-256-GCM in 64 KiB chunks, each bound to its place and to the file's header, so a chunk that is changed, moved, dropped or cut off is refused. A wrong password is told apart from a damaged file. Only encrypted bytes are written while saving (no plain temporary file), and a restore that fails half way leaves nothing behind.
+
+### Locked sections on Android
+
+- **Unlock with your fingerprint** (or face; Android 11 and later, strong biometrics only): open a locked section with its password once, then choose *Unlock with fingerprint next time* in its menu. Its key is kept wrapped by a key in Android's key store that only works right after a fingerprint check and is destroyed when fingerprints or faces are added or removed (the password is then needed again). Changing the password or taking the lock off forgets it.
+- **Leaving the app locks it**: when Leaf Notes goes to the background, opened locked sections close (their latest changes sealed first), a half-typed password and the dialogs holding one are wiped, an unlock still working is dropped, and decoded pictures of encrypted files leave memory. The one exception, as with the idle timeout: while a recording runs, its section stays open so the recording can be saved into it.
+
+### Samsung DeX and multi-window
+
+- Moving between the tablet and a DeX monitor (another density, a mouse instead of a finger, another display panel) and resizing the window freely no longer restart the app: the note being typed keeps its text and focus, a stroke under the pen stays one stroke, undo and opened sections stay.
+
+### Releases
+
+- Every release now carries a signed **SLSA build provenance** attestation (check a download with `gh attestation verify FILE --repo NilsBriggen/leaf-notes`) and `LeafNotes-<version>.provenance.json`, which names the commit, workflow run, Rust toolchain and `Cargo.lock` the files were built from. Every CI build (not only releases) also publishes `SHA256SUMS` and the provenance of its files.
+
+### Under the hood
+
+- The background job runner tells time through a `Clock`; its tests run on a fake clock that only moves when the test says so. Two tests that failed now and then on a busy machine (about 4 runs in 100) no longer can: 400 runs side by side, no failure. A job result taken once now reads "taken" at once, instead of "pending" for a moment.
+
 ## 0.8.0 — 2026-12-15
 
 A new layout for tablets and computers, after Goodnotes 6 with Apple's glass: two bars over a soft green ground, the notebooks, the page list and the page side by side under them. Phones keep their one-row layout.

@@ -20,10 +20,150 @@
 //! Long-lived loops that own a device or a channel for the whole run of the app (the save worker,
 //! the audio writer) are not jobs: they would pin a worker forever. They start through
 //! [`spawn_service`], so the app has one audited place that creates threads.
+//!
+//! **Time** comes from a [`Clock`]. A job that has to wait (a back-off, a poll loop) sleeps through
+//! [`CancelToken::sleep`], which reads its runner's clock and wakes early on cancellation. The app's
+//! runners use [`SystemClock`]; tests hand a runner a `FakeClock` (feature `test-support`) and move
+//! time forward themselves, so no test depends on how fast the machine happens to be.
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How often a sleeping job looks at its cancel flag (the flag has no way to wake a sleeper).
+const STOP_POLL: Duration = Duration::from_millis(2);
+
+/// Where a runner and its jobs get the time from.
+pub trait Clock: Send + Sync {
+    /// Time since this clock started. Never goes back.
+    fn now(&self) -> Duration;
+    /// Block until [`Clock::now`] reaches `deadline` (true) or `stop` says so (false, checked first).
+    fn sleep_until(&self, deadline: Duration, stop: &dyn Fn() -> bool) -> bool;
+}
+
+/// The real, monotonic clock.
+#[derive(Debug)]
+pub struct SystemClock {
+    start: Instant,
+}
+
+impl SystemClock {
+    pub fn new() -> Self {
+        Self { start: Instant::now() }
+    }
+}
+
+impl Default for SystemClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clock for SystemClock {
+    fn now(&self) -> Duration {
+        self.start.elapsed()
+    }
+
+    fn sleep_until(&self, deadline: Duration, stop: &dyn Fn() -> bool) -> bool {
+        loop {
+            if stop() {
+                return false;
+            }
+            let now = self.now();
+            if now >= deadline {
+                return true;
+            }
+            std::thread::sleep((deadline - now).min(STOP_POLL));
+        }
+    }
+}
+
+/// The one system clock every default token and runner shares.
+fn system_clock() -> Arc<dyn Clock> {
+    static SYSTEM: OnceLock<Arc<SystemClock>> = OnceLock::new();
+    SYSTEM.get_or_init(|| Arc::new(SystemClock::new())).clone()
+}
+
+/// A clock that only moves when a test says so: [`FakeClock::advance`]. Jobs sleeping on it stay
+/// asleep, however slow or loaded the machine is, until the test moves time past their deadline.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+pub struct FakeClock {
+    state: Mutex<FakeState>,
+    tick: Condvar,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+struct FakeState {
+    now: Duration,
+    sleepers: usize,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl FakeClock {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FakeState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Move time forward by `d` and wake every sleeper whose deadline has come.
+    pub fn advance(&self, d: Duration) {
+        self.lock().now += d;
+        self.tick.notify_all();
+    }
+
+    /// Threads sleeping on this clock right now.
+    pub fn sleepers(&self) -> usize {
+        self.lock().sleepers
+    }
+
+    /// Wait until at least `n` threads sleep on this clock. `limit` (real time) only bounds a test
+    /// that is already broken: false when it ran out.
+    pub fn wait_for_sleepers(&self, n: usize, limit: Duration) -> bool {
+        let give_up = Instant::now() + limit;
+        let mut st = self.lock();
+        while st.sleepers < n {
+            let left = give_up.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            st = self.tick.wait_timeout(st, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+        true
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Clock for FakeClock {
+    fn now(&self) -> Duration {
+        self.lock().now
+    }
+
+    fn sleep_until(&self, deadline: Duration, stop: &dyn Fn() -> bool) -> bool {
+        let mut st = self.lock();
+        st.sleepers += 1;
+        self.tick.notify_all();
+        let reached = loop {
+            if stop() {
+                break false;
+            }
+            if st.now >= deadline {
+                break true;
+            }
+            // `advance` wakes us at once; the timeout only lets a cancel through (the flag can't notify)
+            st = self.tick.wait_timeout(st, STOP_POLL).unwrap_or_else(PoisonError::into_inner).0;
+        };
+        st.sleepers -= 1;
+        drop(st);
+        self.tick.notify_all();
+        reached
+    }
+}
 
 /// How soon a job should run. Higher runs first; equal priorities run in submission order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
@@ -36,9 +176,25 @@ pub enum Priority {
     High,
 }
 
-/// A shared "stop" flag. Cloning gives another view of the same flag.
-#[derive(Clone, Debug, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+/// A shared "stop" flag. Cloning gives another view of the same flag. It also carries the clock of
+/// the runner the job runs on, for [`CancelToken::sleep`].
+#[derive(Clone)]
+pub struct CancelToken {
+    flag: Arc<AtomicBool>,
+    clock: Arc<dyn Clock>,
+}
+
+impl Default for CancelToken {
+    fn default() -> Self {
+        Self::from_flag(Arc::new(AtomicBool::new(false)))
+    }
+}
+
+impl std::fmt::Debug for CancelToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CancelToken").field("cancelled", &self.is_cancelled()).finish_non_exhaustive()
+    }
+}
 
 impl CancelToken {
     pub fn new() -> Self {
@@ -47,20 +203,37 @@ impl CancelToken {
 
     /// A token over an existing flag (the AI jobs already hand an `Arc<AtomicBool>` to the UI).
     pub fn from_flag(flag: Arc<AtomicBool>) -> Self {
-        Self(flag)
+        Self { flag, clock: system_clock() }
+    }
+
+    /// The same flag, telling time by `clock`.
+    pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self {
+        Self { flag: self.flag, clock }
     }
 
     /// The underlying flag, for code that takes an `&AtomicBool`.
     pub fn flag(&self) -> Arc<AtomicBool> {
-        self.0.clone()
+        self.flag.clone()
     }
 
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.flag.store(true, Ordering::Release);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.flag.load(Ordering::Acquire)
+    }
+
+    /// The time on this token's clock.
+    pub fn now(&self) -> Duration {
+        self.clock.now()
+    }
+
+    /// Sleep for `d` on this token's clock, waking early when cancelled. True when the whole time
+    /// passed, false when cancelled (a job then returns instead of going on).
+    pub fn sleep(&self, d: Duration) -> bool {
+        let deadline = self.clock.now().saturating_add(d);
+        self.clock.sleep_until(deadline, &|| self.is_cancelled())
     }
 }
 
@@ -105,6 +278,10 @@ pub enum JobPoll<T> {
 pub struct JobHandle<T> {
     token: CancelToken,
     rx: Receiver<Result<T, JobError>>,
+    /// The result was handed out. Later polls say [`JobError::Taken`] from then on, at once: the
+    /// worker may still hold the sender for a moment after sending, so the channel alone would say
+    /// "pending" until it lets go.
+    taken: Cell<bool>,
 }
 
 impl<T> JobHandle<T> {
@@ -117,11 +294,21 @@ impl<T> JobHandle<T> {
         &self.token
     }
 
+    fn got(&self, r: Result<T, JobError>) -> JobPoll<T> {
+        self.taken.set(true);
+        match r {
+            Ok(v) => JobPoll::Done(v),
+            Err(e) => JobPoll::Failed(e),
+        }
+    }
+
     /// Non-blocking: the result if the job has finished.
     pub fn poll(&self) -> JobPoll<T> {
+        if self.taken.get() {
+            return JobPoll::Failed(JobError::Taken);
+        }
         match self.rx.try_recv() {
-            Ok(Ok(v)) => JobPoll::Done(v),
-            Ok(Err(e)) => JobPoll::Failed(e),
+            Ok(r) => self.got(r),
             Err(TryRecvError::Empty) => JobPoll::Pending,
             Err(TryRecvError::Disconnected) => JobPoll::Failed(JobError::Taken),
         }
@@ -129,14 +316,19 @@ impl<T> JobHandle<T> {
 
     /// Wait for the result (never on the UI thread).
     pub fn join(self) -> Result<T, JobError> {
+        if self.taken.get() {
+            return Err(JobError::Taken);
+        }
         self.rx.recv().unwrap_or(Err(JobError::Taken))
     }
 
     /// Wait up to `d` for the result; `Pending` if it isn't there yet.
     pub fn wait(&self, d: Duration) -> JobPoll<T> {
+        if self.taken.get() {
+            return JobPoll::Failed(JobError::Taken);
+        }
         match self.rx.recv_timeout(d) {
-            Ok(Ok(v)) => JobPoll::Done(v),
-            Ok(Err(e)) => JobPoll::Failed(e),
+            Ok(r) => self.got(r),
             Err(RecvTimeoutError::Timeout) => JobPoll::Pending,
             Err(RecvTimeoutError::Disconnected) => JobPoll::Failed(JobError::Taken),
         }
@@ -167,6 +359,7 @@ struct Shared {
     name: String,
     max_workers: usize,
     queue_cap: usize,
+    clock: Arc<dyn Clock>,
     state: Mutex<State>,
     wake: Condvar,
     submitted: AtomicU64,
@@ -204,11 +397,17 @@ pub struct JobRunner {
 impl JobRunner {
     /// `workers` threads (started on demand, at least 1) and room for `queue` waiting jobs (at least 1).
     pub fn new(name: &str, workers: usize, queue: usize) -> Self {
+        Self::with_clock(name, workers, queue, system_clock())
+    }
+
+    /// Like [`JobRunner::new`], with the clock its jobs sleep on ([`CancelToken::sleep`]).
+    pub fn with_clock(name: &str, workers: usize, queue: usize, clock: Arc<dyn Clock>) -> Self {
         Self {
             shared: Arc::new(Shared {
                 name: name.to_string(),
                 max_workers: workers.max(1),
                 queue_cap: queue.max(1),
+                clock,
                 state: Mutex::new(State::default()),
                 wake: Condvar::new(),
                 submitted: AtomicU64::new(0),
@@ -238,7 +437,8 @@ impl JobRunner {
     {
         let (tx, rx): (Sender<Result<T, JobError>>, _) = channel();
         let shared = self.shared.clone();
-        let job_token = token.clone();
+        // the job tells time by this runner's clock; the flag stays the caller's
+        let job_token = token.clone().with_clock(self.shared.clock.clone());
         let run = Box::new(move |skip: Option<JobError>| {
             if let Some(e) = skip {
                 shared.cancelled.fetch_add(1, Ordering::Relaxed);
@@ -263,7 +463,7 @@ impl JobRunner {
             }
         });
         self.enqueue(Queued { priority, seq: 0, token: token.clone(), run })?;
-        Ok(JobHandle { token, rx })
+        Ok(JobHandle { token, rx, taken: Cell::new(false) })
     }
 
     fn enqueue(&self, mut job: Queued) -> Result<(), JobError> {
@@ -521,14 +721,13 @@ mod tests {
 
     #[test]
     fn a_running_job_sees_the_token_and_stops() {
-        let r = JobRunner::new("t", 1, 8);
-        let (started_tx, started_rx) = channel::<()>();
+        // the fake clock never moves: the job's sleep can only end through the cancel
+        let clock = FakeClock::new();
+        let r = JobRunner::with_clock("t", 1, 8, clock.clone());
         let h = r
             .submit(Priority::Normal, move |cancel| {
-                let _ = started_tx.send(());
                 let mut ticks = 0u32;
-                while !cancel.is_cancelled() && ticks < 10_000 {
-                    std::thread::sleep(Duration::from_millis(1));
+                while cancel.sleep(Duration::from_millis(1)) {
                     ticks += 1;
                 }
                 if cancel.is_cancelled() {
@@ -538,9 +737,8 @@ mod tests {
                 }
             })
             .expect("submit");
-        started_rx.recv().expect("started");
+        assert!(clock.wait_for_sleepers(1, Duration::from_secs(10)), "the job is asleep");
         h.cancel();
-        // the job returned (a value), well before its 10 s of ticking
         match wait_done(&h) {
             JobPoll::Done(Err(JobError::Cancelled)) => {}
             other => panic!("expected the job to notice the cancel, got {other:?}"),
@@ -593,26 +791,49 @@ mod tests {
 
     #[test]
     fn never_more_jobs_run_at_once_than_workers() {
-        let r = JobRunner::new("t", 3, 64);
+        // every job sleeps on the fake clock, so all three workers are busy at the same moment
+        // (no luck involved), and none can finish before the test moves time on
+        let clock = FakeClock::new();
+        let r = JobRunner::with_clock("t", 3, 64, clock.clone());
         let (now, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let hs: Vec<_> = (0..24)
             .map(|_| {
                 let (now, peak) = (now.clone(), peak.clone());
-                r.submit(Priority::Normal, move |_| {
+                r.submit(Priority::Normal, move |c| {
                     let n = now.fetch_add(1, Ordering::SeqCst) + 1;
                     peak.fetch_max(n, Ordering::SeqCst);
-                    std::thread::sleep(Duration::from_millis(5));
+                    c.sleep(Duration::from_millis(5));
                     now.fetch_sub(1, Ordering::SeqCst);
                 })
                 .expect("submit")
             })
             .collect();
+        for round in 0..8 {
+            assert!(clock.wait_for_sleepers(3, Duration::from_secs(10)), "round {round}: three jobs running");
+            assert_eq!(clock.sleepers(), 3, "round {round}: never a fourth");
+            assert_eq!(now.load(Ordering::SeqCst), 3);
+            clock.advance(Duration::from_millis(5));
+            // the three finish before the next three are counted
+            let done = 3 * (round as u64 + 1);
+            assert!(wait_until(|| r.stats().completed == done), "round {round}: the sleepers finished");
+        }
         for h in hs {
             assert!(matches!(wait_done(&h), JobPoll::Done(())));
         }
-        let peak = peak.load(Ordering::SeqCst);
-        assert!((1..=3).contains(&peak), "peak concurrency was {peak}");
+        assert_eq!(peak.load(Ordering::SeqCst), 3, "all three workers ran at once, never more");
         assert!(r.stats().workers <= 3);
+    }
+
+    /// Wait (bounded, real time) until `f` holds: only a broken test runs into the limit.
+    fn wait_until(f: impl Fn() -> bool) -> bool {
+        let give_up = std::time::Instant::now() + Duration::from_secs(10);
+        while !f() {
+            if std::time::Instant::now() > give_up {
+                return false;
+            }
+            std::thread::yield_now();
+        }
+        true
     }
 
     #[test]
@@ -689,26 +910,83 @@ mod tests {
 
     #[test]
     fn dropping_the_runner_cancels_waiting_jobs_and_waits_for_running_ones() {
-        let (done_tx, done_rx) = sync_channel::<&'static str>(4);
-        let waiting;
-        {
-            let r = JobRunner::new("t", 1, 4);
-            let (rel_tx, rel_rx) = channel::<()>();
-            let (st_tx, st_rx) = channel::<()>();
-            let tx = done_tx.clone();
-            let _running = r
-                .submit(Priority::Normal, move |_| {
-                    let _ = st_tx.send(());
-                    let _ = rel_rx.recv_timeout(Duration::from_millis(100));
-                    let _ = tx.send("running finished");
-                })
-                .expect("submit");
-            st_rx.recv().expect("started");
-            waiting = r.submit(Priority::Normal, |_| 1).expect("submit");
-            drop(rel_tx);
-        }
+        // The running job sleeps on a fake clock, so it is still running when the runner is dropped
+        // (with a real timeout it could finish first, and the worker then ran the "waiting" job).
+        let clock = FakeClock::new();
+        let r = JobRunner::with_clock("t", 1, 4, clock.clone());
+        let (done_tx, done_rx) = sync_channel::<bool>(4);
+        let _running = r
+            .submit(Priority::Normal, move |c| {
+                let slept = c.sleep(Duration::from_secs(1));
+                let _ = done_tx.send(slept);
+            })
+            .expect("submit");
+        assert!(clock.wait_for_sleepers(1, Duration::from_secs(10)), "the running job is asleep");
+        let waiting = r.submit(Priority::Normal, |_| 1).expect("submit");
+        let dropper = std::thread::spawn(move || drop(r));
+        // the drop tells the waiting job first...
         assert_eq!(waiting.join(), Err(JobError::ShutDown));
-        assert_eq!(done_rx.try_recv(), Ok("running finished"));
+        // ...and then waits for the running one, which can't finish before time moves on
+        assert_eq!(done_rx.try_recv(), Err(TryRecvError::Empty));
+        assert!(!dropper.is_finished(), "the drop waits for the running job");
+        clock.advance(Duration::from_secs(1));
+        dropper.join().expect("the drop returns once the running job is done");
+        assert_eq!(done_rx.try_recv(), Ok(true), "the running job ran to its end");
+    }
+
+    #[test]
+    fn a_taken_result_stays_taken_for_wait_and_join_too() {
+        let r = JobRunner::new("t", 1, 4);
+        let h = r.submit(Priority::Normal, |_| 7).expect("submit");
+        assert_eq!(wait_done(&h), JobPoll::Done(7));
+        assert_eq!(h.wait(Duration::ZERO), JobPoll::Failed(JobError::Taken));
+        assert_eq!(h.join(), Err(JobError::Taken));
+    }
+
+    #[test]
+    fn the_fake_clock_only_moves_when_told_and_a_cancel_ends_a_sleep() {
+        let clock = FakeClock::new();
+        let token = CancelToken::new().with_clock(clock.clone());
+        assert_eq!(token.now(), Duration::ZERO);
+        let t2 = token.clone();
+        let sleeper = std::thread::spawn(move || t2.sleep(Duration::from_secs(60)));
+        assert!(clock.wait_for_sleepers(1, Duration::from_secs(10)));
+        clock.advance(Duration::from_secs(59));
+        assert!(!sleeper.is_finished(), "a second short");
+        assert_eq!(clock.sleepers(), 1);
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(sleeper.join().ok(), Some(true), "the whole minute passed");
+        assert_eq!(token.now(), Duration::from_secs(60));
+
+        let t3 = token.clone();
+        let sleeper = std::thread::spawn(move || t3.sleep(Duration::from_secs(60)));
+        assert!(clock.wait_for_sleepers(1, Duration::from_secs(10)));
+        token.cancel();
+        assert_eq!(sleeper.join().ok(), Some(false), "cancelled, not slept");
+        assert!(!token.sleep(Duration::from_secs(1)), "a cancelled token doesn't sleep at all");
+        assert_eq!(clock.sleepers(), 0);
+    }
+
+    #[test]
+    fn the_system_clock_sleeps_and_wakes_on_cancel() {
+        let token = CancelToken::new();
+        let before = token.now();
+        assert!(token.sleep(Duration::from_millis(3)));
+        assert!(token.now() >= before + Duration::from_millis(3));
+        let t2 = token.clone();
+        let sleeper = std::thread::spawn(move || t2.sleep(Duration::from_secs(3600)));
+        token.cancel();
+        assert_eq!(sleeper.join().ok(), Some(false), "an hour's sleep ends with the cancel");
+    }
+
+    #[test]
+    fn a_runner_hands_its_clock_to_jobs_even_with_the_callers_token() {
+        let clock = FakeClock::new();
+        clock.advance(Duration::from_secs(5));
+        let r = JobRunner::with_clock("t", 1, 4, clock.clone());
+        let flag = Arc::new(AtomicBool::new(false));
+        let h = r.submit_with(Priority::Normal, CancelToken::from_flag(flag), |c| c.now()).expect("submit");
+        assert_eq!(h.join(), Ok(Duration::from_secs(5)));
     }
 
     #[test]

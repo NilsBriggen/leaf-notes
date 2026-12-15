@@ -58,6 +58,8 @@ pub(super) struct SecActs {
     swap: Option<(usize, usize)>,
     move_to: Option<(usize, u64)>,
     lock: Option<(u64, u8)>,
+    /// Fingerprint unlock for an opened locked section: turn on (true) or off.
+    bio: Option<(u64, bool)>,
     dup: Option<usize>,
     drop_in: Option<(u64, usize, u64)>,
 }
@@ -465,6 +467,14 @@ impl NotesApp {
             }
             None => {}
         }
+        match acts.bio {
+            Some((id, true)) => self.start_bio_enroll(id),
+            Some((id, false)) => {
+                self.bio_forget(id);
+                self.st.say("This section opens with its password only again.");
+            }
+            None => {}
+        }
         if let Some((a, b)) = acts.swap {
             let nb = &mut self.store.notebooks[self.nb];
             nb.sections.swap(a, b);
@@ -561,10 +571,21 @@ pub(super) fn section_menu(st: &mut St, nb: &Notebook, names: &[(u64, String)], 
                     ui.close();
                 }
             }
-            (Some(_), true) => {
+            (Some(lock), true) => {
                 if ui.button(ti(icons::LOCK, "Lock now")).clicked() {
                     acts.lock = Some((s.id, 1));
                     ui.close();
+                }
+                let offer = match crate::biometric::enroll_state(&mut st.locks, s.id, lock) {
+                    Some(false) => Some(("Unlock with fingerprint next time", true)),
+                    Some(true) => Some(("Stop unlocking with fingerprint", false)),
+                    None => None,
+                };
+                if let Some((label, on)) = offer {
+                    if ui.button(tr(label)).clicked() {
+                        acts.bio = Some((s.id, on));
+                        ui.close();
+                    }
                 }
                 if ui.button(tr("Remove lock")).clicked() {
                     acts.lock = Some((s.id, 2));

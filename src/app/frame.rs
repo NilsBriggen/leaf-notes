@@ -199,9 +199,7 @@ impl eframe::App for NotesApp {
         if !self.st.locks.keys.is_empty() && after > 0.0 {
             let idle = now_f() - self.st.locks.last_input;
             if idle > after && self.st.audio.recorder.is_none() {
-                for id in self.st.locks.keys.keys().copied().collect::<Vec<_>>() {
-                    self.relock(id);
-                }
+                self.relock_all();
                 self.st.say("Locked sections were closed again after a while without use.");
             } else {
                 let left = (after - idle).max(1.0);
@@ -211,6 +209,15 @@ impl eframe::App for NotesApp {
         if user_active {
             self.st.locks.last_input = now_f();
         }
+        // fingerprint unlock: what the key store answered, the button pressed last frame, and whether the
+        // section on screen offers it (asked once per frame; the Android side remembers the answer)
+        self.poll_bio();
+        if std::mem::take(&mut self.st.locks.bio_go) {
+            let id = self.section().id;
+            self.start_bio_unlock(id);
+        }
+        let here = self.section().id;
+        self.st.locks.bio_here = self.section().sealed() && self.bio_can_unlock(here);
         if std::mem::take(&mut self.st.theme_dirty) {
             apply_theme(&ctx, self.st.p.dark);
         }
@@ -620,6 +627,8 @@ impl eframe::App for NotesApp {
         if winit::platform::android::in_background() {
             if !self.bg_flushed {
                 self.bg_flushed = true;
+                // Locked sections close before the save, so it writes (and the task switcher shows) only their sealed form.
+                let closed = self.lock_for_background();
                 let was_dirty = self.st.dirty;
                 if self.st.persist {
                     if self.st.dirty {
@@ -630,7 +639,7 @@ impl eframe::App for NotesApp {
                         w.flush();
                     }
                 }
-                droid_log(&format!("paused: notes written (unsaved changes: {was_dirty})"));
+                droid_log(&format!("paused: notes written (unsaved changes: {was_dirty}), locked sections closed: {closed}"));
             }
         } else {
             self.bg_flushed = false;

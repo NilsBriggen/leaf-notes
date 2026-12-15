@@ -28,6 +28,7 @@ pub mod i18n;
 mod i18n_table;
 pub mod icons;
 pub mod jobs;
+pub mod leafbak;
 pub mod lines;
 pub mod lru;
 pub mod migrate;

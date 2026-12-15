@@ -268,6 +268,8 @@ impl NotesApp {
         self.st.index.forget(&ids, self.st.persist);
         self.st.locks.keys.remove(&id);
         self.st.locks.seal_cache.remove(&id);
+        // a new password: a key kept for fingerprint unlock (if the section had a lock before) is stale
+        self.bio_forget(id);
         self.after_lock_change();
         Ok(())
     }
@@ -312,7 +314,7 @@ impl NotesApp {
         self.st.locks.pending = Some(PendingLockOp::Lock { section: id, rx });
     }
 
-    fn finish_unlock_section(&mut self, id: u64, salt: String, key: vault::Key, pages: Vec<Page>, upgraded: Option<Lock>) {
+    pub(crate) fn finish_unlock_section(&mut self, id: u64, salt: String, key: vault::Key, pages: Vec<Page>, upgraded: Option<Lock>) {
         let locked_files = collect_page_files(&pages);
         let pages_nonempty = if pages.is_empty() { vec![Page::new("")] } else { pages };
         let h = pages_hash(&pages_nonempty);
@@ -520,12 +522,53 @@ impl NotesApp {
         }
         self.st.locks.keys.remove(&id);
         self.st.locks.seal_cache.remove(&id);
+        // a key kept for fingerprint unlock belongs to the lock that's gone
+        self.bio_forget(id);
         self.after_lock_change();
+    }
+
+    /// Close every opened locked section (the idle timeout, the app going to the background). The
+    /// keys are dropped, and so scrubbed (`vault::Key`); so are the decoded pictures of their files.
+    /// Returns how many were open.
+    pub(crate) fn relock_all(&mut self) -> usize {
+        let ids: Vec<u64> = self.st.locks.keys.keys().copied().collect();
+        for &id in &ids {
+            self.relock(id);
+        }
+        ids.len()
+    }
+
+    /// The app is going to the background (Android `onPause`, from where the system may stop or kill
+    /// it, and where the task switcher shows its last picture): nothing secret stays in memory that
+    /// doesn't have to. Opened locked sections are closed, an unlock still deriving its key is dropped
+    /// (its key is scrubbed when the worker's message is), and typed passwords are wiped, together with
+    /// the dialogs that hold them. The one exception, as with the idle timeout: while a recording runs,
+    /// its section stays open so the recording can still be saved into it.
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn lock_for_background(&mut self) -> usize {
+        self.st.locks.unlock_pw.zeroize();
+        if matches!(self.st.locks.pending, Some(PendingLockOp::Unlock { .. })) {
+            self.st.locks.pending = None;
+        }
+        // a lock dialog that is already encrypting keeps going (its password is gone from it already)
+        let locking = matches!(self.st.locks.pending, Some(PendingLockOp::Lock { .. }));
+        self.st.modals.retain(|m| match m {
+            ActiveModal::LockPrompt(_) => locking,
+            ActiveModal::Leafbak(p) => p.busy(),
+            _ => true,
+        });
+        if self.st.audio.recorder.is_some() {
+            return 0;
+        }
+        self.relock_all()
     }
 
     fn after_lock_change(&mut self) {
         crate::sync::dedupe(&mut self.store);
         self.sync_attachment_keys();
+        // decoded pictures of encrypted files: their pixels are the plain picture
+        self.st.cache.textures.retain(|file, _| !attach::is_sealed_name(file));
+        self.st.cache.image_loader = None;
         self.st.canvas.selected.clear();
         self.st.canvas.editing = None;
         self.st.undo.clear();
@@ -1036,5 +1079,78 @@ mod tests {
         app.unlock_section(sec.id, "hunter22").unwrap();
         let title = &app.store.notebooks[0].sections[0].pages[0].title;
         assert_eq!(*title, secret, "control: the genuine lock opens");
+    }
+
+    fn tex() -> crate::state::TexEntry {
+        crate::state::TexEntry { tex: None, bytes: 4, used: 0.0 }
+    }
+
+    /// Android onPause: opened locked sections close (with their latest edits sealed in), typed
+    /// passwords and the dialogs holding them go, an unlock in flight is dropped, and decoded pictures
+    /// of encrypted files leave the cache. Closed and plain things are left alone.
+    #[test]
+    fn going_to_the_background_locks_everything_and_wipes_typed_passwords() {
+        let mut app = crate::safety::tests::app();
+        let (a, b) = (app.store.notebooks[0].sections[0].id, app.store.notebooks[0].sections[1].id);
+        app.lock_section(a, "hunter22").unwrap();
+        app.lock_section(b, "other-pw").unwrap();
+        app.unlock_section(a, "hunter22").unwrap();
+        app.store.notebooks[0].sections[0].pages[0].title = "edited while open".into();
+        app.st.locks.unlock_pw = "half-typed".into();
+        let mut lp = LockPrompt::for_section(b);
+        lp.pw = "new secret".into();
+        app.st.modals.push(ActiveModal::LockPrompt(lp));
+        let mut bp = crate::vaultbak::BackupPrompt::new(crate::vaultbak::BakMode::Export(std::env::temp_dir().join("x.leafbak")));
+        bp.pw = "backup secret".into();
+        app.st.modals.push(ActiveModal::Leafbak(bp));
+        app.st.modals.push(ActiveModal::Help);
+        app.st.cache.textures.insert_unbounded("123_e0011223344556677.png".into(), tex());
+        app.st.cache.textures.insert_unbounded("5.png".into(), tex());
+
+        assert_eq!(app.lock_for_background(), 1, "one section was open");
+        assert!(app.st.locks.keys.is_empty());
+        assert!(app.store.notebooks[0].sections[0].sealed() && app.store.notebooks[0].sections[1].sealed());
+        assert!(app.st.locks.unlock_pw.is_empty());
+        assert!(matches!(app.st.modals.top(), Some(ActiveModal::Help)), "dialogs without secrets stay");
+        assert!(!app.st.modals.has_settings());
+        app.st.modals.pop();
+        assert!(app.st.modals.top().is_none(), "the lock and backup password dialogs are gone");
+        assert!(!app.st.cache.textures.contains(&"123_e0011223344556677.png".to_string()), "decoded encrypted picture dropped");
+        assert!(app.st.cache.textures.contains(&"5.png".to_string()), "a plain picture stays cached");
+        assert!(!serde_json::to_string(&app.store).unwrap().contains("edited while open"), "no plain text left in the notes");
+        // nothing was lost: the edit is in the sealed form
+        app.unlock_section(a, "hunter22").unwrap();
+        assert_eq!(app.store.notebooks[0].sections[0].pages[0].title, "edited while open");
+    }
+
+    #[test]
+    fn an_unlock_in_flight_is_dropped_when_the_app_goes_to_the_background() {
+        let mut app = crate::safety::tests::app();
+        let a = app.store.notebooks[0].sections[0].id;
+        app.lock_section(a, "hunter22").unwrap();
+        app.start_unlock_section(a, "hunter22".into());
+        assert!(app.st.locks.pending.is_some());
+        app.lock_for_background();
+        assert!(app.st.locks.pending.is_none(), "the result (and its key) is thrown away");
+        // whenever the worker finishes, there's no one left to open the section with its key
+        assert!(app.st.locks.keys.is_empty() && app.store.notebooks[0].sections[0].sealed());
+    }
+
+    #[test]
+    fn a_running_recording_keeps_its_section_open_in_the_background() {
+        let mut app = crate::safety::tests::app();
+        let a = app.store.notebooks[0].sections[0].id;
+        app.lock_section(a, "hunter22").unwrap();
+        app.unlock_section(a, "hunter22").unwrap();
+        app.st.locks.unlock_pw = "typed".into();
+        let path = std::env::temp_dir().join(format!("ln-bgrec-{}.wav", crate::new_id()));
+        app.st.audio.recorder = Some((crate::audio::Recorder::silent(&path), 1, 2, 0.0));
+        assert_eq!(app.lock_for_background(), 0, "the recording goes on into its open section");
+        assert!(app.st.locks.keys.contains_key(&a));
+        assert!(app.st.locks.unlock_pw.is_empty(), "typed passwords go anyway");
+        if let Some((r, ..)) = app.st.audio.recorder.take() {
+            let _ = r.stop();
+        }
+        assert_eq!(app.lock_for_background(), 1, "once it stops, the next pause locks");
     }
 }
