@@ -196,8 +196,11 @@ impl NotesApp {
                         Some(s) if s.due <= now => (d + 1, n),
                         _ => (d, n),
                     });
-                    if due + new > 0 {
+                    if due > 0 {
                         tfi!(icons::CARDS, "{due} due · {new} new · {n} cards", due = due, new = new, n = p.cards.len())
+                    } else if new > 0 {
+                        // no "0 due": a count of nothing is not news
+                        tfi!(icons::CARDS, "{new} new · {n} cards", new = new, n = p.cards.len())
                     } else {
                         tfi!(icons::CARDS, "Flashcards · {n} cards", n = p.cards.len())
                     }
@@ -206,8 +209,19 @@ impl NotesApp {
                 } else {
                     preview
                 };
-                let sub = Some(if preview.chars().count() > 48 { format!("{}…", preview.chars().take(48).collect::<String>()) } else { preview });
-                let r = nav_item(ui, &mut self.st, 2, p.id, title, None, i == self.pg, p.level, sub);
+                let sub = if preview.chars().count() > 48 { format!("{}…", preview.chars().take(48).collect::<String>()) } else { preview };
+                let renaming = self.st.nav.rename.as_ref().is_some_and(|r| r.0 == 2 && r.1 == p.id);
+                let r = if self.st.nav.v2 && !renaming {
+                    // the capsule layout: when the page was made under its title (a deck or a locked page says what it is)
+                    let sub = if matches!(p.kind, PageKind::Deck | PageKind::Locked) { sub } else { super::panes::when(p.created, now_secs()) };
+                    let r = super::panes::page_row(ui, title, &sub, i == self.pg, p.level);
+                    if r.double_clicked() {
+                        self.st.nav.rename = Some((2, p.id, title.to_string()));
+                    }
+                    r
+                } else {
+                    nav_item(ui, &mut self.st, 2, p.id, title, None, i == self.pg, p.level, Some(sub))
+                };
                 if r.clicked() {
                     clicked = Some(i);
                 }

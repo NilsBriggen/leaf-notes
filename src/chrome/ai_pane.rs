@@ -10,16 +10,34 @@ impl NotesApp {
         let panel = egui::Panel::right("ai").show_separator_line(false);
         let panel = if full < crate::DRAWER_COVER_W {
             panel.exact_size((full - 28.0).max(220.0)).resizable(false)
+        } else if self.st.nav.v2 {
+            // the capsule layout: a drawer as wide as the page list, the room for its header buttons and a reply
+            panel.exact_size(super::panes::PAGES_W + 44.0 + super::capsules::GUTTER).resizable(false)
         } else {
             // a tablet in portrait (800 dp) keeps room for the page: at most half the width, never past 520
             let most = (full * 0.5).clamp(240.0, 520.0);
             panel.default_size(284.0_f32.min(most)).size_range(240.0..=most)
         };
-        panel.frame(super::glass(ui).inner_margin(14).outer_margin(egui::Margin { left: 6, right: 14, top: 0, bottom: 12 })).show(ui, |ui| {
+        let frame = if self.st.nav.v2 {
+            // the capsule layout: a pane like the notebooks, in the same gutters
+            let bottom = if self.st.p.toolbar_bottom { 0 } else { super::capsules::BOTTOM_CLEAR as i8 };
+            super::capsule(ui, super::pal(ui).pane, 14).inner_margin(14).outer_margin(egui::Margin {
+                left: 0,
+                right: super::capsules::GUTTER as i8,
+                top: 0,
+                bottom,
+            })
+        } else {
+            super::glass(ui).inner_margin(14).outer_margin(egui::Margin { left: 6, right: 14, top: 0, bottom: 12 })
+        };
+        panel.frame(frame).show(ui, |ui| {
             let acc = accent(ui);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icons::SPARKLE).size(17.0).color(acc));
-                ui.label(RichText::new(tr("Assistant")).size(16.0).strong());
+                // the name only where it fits beside the four buttons
+                if ui.available_width() > 4.0 * 48.0 + 96.0 {
+                    ui.label(RichText::new(tr("Assistant")).size(16.0).strong());
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.add(crate::touch::button(icons::CLOSE).frame_when_inactive(false)).tip("Close").clicked() {
                         self.st.p.show_ai = false;
@@ -28,6 +46,10 @@ impl NotesApp {
                     if ui.add(crate::touch::button(icons::SETTINGS).frame_when_inactive(false)).tip("AI settings").clicked() {
                         self.st.modals.open_settings(3);
                     }
+                    let more = ui
+                        .add(crate::touch::button(icons::MORE).frame_when_inactive(false))
+                        .tip("More AI tools: flashcards, rewriting, handwriting, equations");
+                    egui::Popup::menu(&more).show(|ui| self.ai_tools_menu(ui));
                     if !self.st.jobs.ai_log.is_empty()
                         && ui.add(crate::touch::button(icons::TRASH).frame_when_inactive(false)).tip("Clear the conversation").clicked()
                     {
@@ -205,5 +227,48 @@ impl NotesApp {
                 }
             });
         });
+    }
+
+    /// The AI tools the old AI tab had: cards from the page, rewriting the note in hand, handwriting and equations.
+    fn ai_tools_menu(&mut self, ui: &mut egui::Ui) {
+        ui.set_min_width(250.0);
+        ui.spacing_mut().interact_size.y = crate::touch::tap(30.0);
+        if ui.button(ti(icons::CARDS, "Flashcards")).tip("Write flashcards from this page into it").clicked() {
+            self.ai_cards();
+            ui.close();
+        }
+        ui.separator();
+        let has_text = self.st.canvas.last_text.is_some();
+        ui.add_enabled_ui(has_text, |ui| {
+            if ui.button(ti(icons::CHECK, "Fix spelling")).tip("Fix spelling and grammar in the note you last typed in").clicked() {
+                self.rewrite(Rewrite::Replace, "Fix spelling and grammar. Change nothing else.");
+                ui.close();
+            }
+            if ui.button(ti(icons::SCISSORS, "Shorter")).clicked() {
+                self.rewrite(Rewrite::Replace, "Make this more concise without losing information.");
+                ui.close();
+            }
+            if ui.button(ti(icons::ARROW_RIGHT, "Continue")).clicked() {
+                self.rewrite(Rewrite::Append, "Continue this note with one or two short paragraphs in the same style. Reply with only the new text.");
+                ui.close();
+            }
+        });
+        ui.separator();
+        if ui.button(ti(icons::TEXT_AA, "Ink to text")).clicked() {
+            self.ink_convert(false);
+            ui.close();
+        }
+        if ui.button(ti(icons::SIGMA, "Ink to math")).clicked() {
+            self.ink_convert(true);
+            ui.close();
+        }
+        ui.separator();
+        ui.label(RichText::new(tr("Equation from words")).size(11.5).weak());
+        let r = ui.add(egui::TextEdit::singleline(&mut self.st.jobs.eq_prompt).hint_text(tr("e.g. area of a circle")).desired_width(230.0));
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if ui.button(ti(icons::SIGMA, "Insert equation")).clicked() || enter {
+            self.equation_from_words();
+            ui.close();
+        }
     }
 }

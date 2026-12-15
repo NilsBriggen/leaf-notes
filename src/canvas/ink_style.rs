@@ -49,7 +49,84 @@ pub(crate) fn display_color(color: [u8; 4], dark_page: bool) -> [u8; 4] {
         let [r, g, b] = PAPER_BLACK_INK;
         return [r, g, b, a];
     }
+    if dark_page && !is_neutral(color) {
+        if let Some((_, twin)) = DARK_TWINS.iter().find(|(c, _)| c[..] == color[..3]) {
+            return [twin[0], twin[1], twin[2], a];
+        }
+        if contrast(color, DARK_PAPER) < DARK_INK_CONTRAST {
+            return brighten(color);
+        }
+    }
     color
+}
+
+/// The dark-theme paper ink is measured against (the brightest of the dark surfaces, so the hardest case).
+pub(crate) const DARK_PAPER: [u8; 4] = [39, 49, 44, 255];
+/// Mid-tone coloured ink (blue, red) is brightened on a dark page until it reads as well as text (WCAG AA).
+const DARK_INK_CONTRAST: f32 = 4.5;
+/// Designed dark-page twins of the app's own colours: the accent teal shows as the bright aqua of the dark
+/// mockup (Tailwind teal-300) rather than the nearest colour that merely passes.
+const DARK_TWINS: [([u8; 3], [u8; 3]); 1] = [([15, 118, 110], [94, 234, 212])];
+
+/// WCAG relative luminance of an sRGB colour, 0..=1.
+pub(crate) fn rel_luminance(c: [u8; 4]) -> f32 {
+    let ch = |v: u8| {
+        let s = v as f32 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
+}
+
+/// WCAG contrast ratio of two colours (1..=21).
+pub(crate) fn contrast(a: [u8; 4], b: [u8; 4]) -> f32 {
+    let (x, y) = (rel_luminance(a), rel_luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// The same hue and saturation, lighter: the smallest step in HSL lightness that makes the ink read on a
+/// dark page (blue 37,99,235 becomes a soft cornflower, not a washed-out grey).
+fn brighten(c: [u8; 4]) -> [u8; 4] {
+    let [r, g, b] = [c[0], c[1], c[2]].map(|v| v as f32 / 255.0);
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    let l0 = (hi + lo) / 2.0;
+    let d = hi - lo;
+    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l0 - 1.0).abs()) };
+    let h = if d == 0.0 {
+        0.0
+    } else if hi == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if hi == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let from_hsl = |l: f32| {
+        let ch = (1.0 - (2.0 * l - 1.0).abs()) * s;
+        let x = ch * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+        let m = l - ch / 2.0;
+        let (r, g, b) = match (h / 60.0) as u32 {
+            0 => (ch, x, 0.0),
+            1 => (x, ch, 0.0),
+            2 => (0.0, ch, x),
+            3 => (0.0, x, ch),
+            4 => (x, 0.0, ch),
+            _ => (ch, 0.0, x),
+        };
+        [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8)
+    };
+    let mut l = l0;
+    loop {
+        let [r, g, b] = from_hsl(l);
+        let out = [r, g, b, c[3]];
+        if contrast(out, DARK_PAPER) >= DARK_INK_CONTRAST || l >= 0.95 {
+            return out;
+        }
+        l += 0.01;
+    }
 }
 
 /// Highlighter ink keeps its colour but is a little more see-through on a dark page (full strength glares).
@@ -202,9 +279,25 @@ mod tests {
     #[test]
     fn coloured_ink_that_reads_fine_is_left_alone_in_both_themes() {
         for c in [[37, 99, 235, 255], [220, 38, 38, 255], [22, 163, 74, 255], [15, 118, 110, 255], [255, 200, 0, 255]] {
-            assert_eq!(display_color(c, true), c, "{c:?} on dark");
             assert_eq!(display_color(c, false), c, "{c:?} on light");
         }
+        for c in [[255, 200, 0, 255], [94, 234, 212, 255], [147, 197, 253, 255]] {
+            assert_eq!(display_color(c, true), c, "{c:?} on dark");
+        }
+    }
+
+    #[test]
+    fn mid_tone_ink_is_brightened_on_a_dark_page_and_keeps_its_hue() {
+        for c in [[15, 118, 110, 255], [37, 99, 235, 255], [220, 38, 38, 255], [234, 88, 12, 255], [22, 163, 74, 255], [124, 58, 237, 128]] {
+            let shown = display_color(c, true);
+            assert!(contrast(shown, DARK_PAPER) >= DARK_INK_CONTRAST, "{c:?} -> {shown:?}");
+            assert_eq!(shown[3], c[3], "transparency kept");
+            let top = |x: [u8; 4]| (0..3).max_by_key(|&i| x[i]).unwrap();
+            assert_eq!(top(shown), top(c), "{c:?} -> {shown:?} keeps its strongest channel");
+        }
+        // the accent teal turns the bright aqua of the dark mockup (about 94,234,212), not a washed-out grey
+        let teal = display_color([15, 118, 110, 255], true);
+        assert_eq!(teal, [94, 234, 212, 255]);
     }
 
     #[test]

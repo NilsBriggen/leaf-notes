@@ -9,6 +9,14 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
     (
+        "0.8.0",
+        &[
+            "A new look on tablets and computers: two glass bars float over a soft green ground, with your notebooks, the pages of the section and the page side by side under them.",
+            "Pen or Type, one tap in the top bar: the bar below swaps to the pens, three colours and three widths, or to headings, bold, italic, lists and checkboxes. Colours and widths no longer float over the page.",
+            "Search opens over the middle of the window; the assistant slides in from the right; Settings › Appearance can move the tool bar to the bottom of the screen.",
+        ],
+    ),
+    (
         "0.7.0",
         &[
             "Exporting a page as PDF now writes crisp vector ink and real, selectable text, and imported PDF pages keep their own text layer instead of becoming pictures.",
@@ -189,7 +197,9 @@ impl NotesApp {
                             big(ui, "Type or write");
                             text(
                                 ui,
-                                if self.st.nav.touch_ui && !self.st.click_to_type() {
+                                if self.st.nav.v2 && self.st.nav.touch_ui && !self.st.click_to_type() {
+                                    "Pick Type in the top bar, then a style or Checkbox in the bar below to start typing. Type / for headings, lists, tables, equations and more."
+                                } else if self.st.nav.touch_ui && !self.st.click_to_type() {
                                     "Add a note from the Insert tab to start typing. Type / for headings, lists, tables, equations and more."
                                 } else if self.st.nav.touch_ui {
                                     "Tap anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more."
@@ -197,7 +207,14 @@ impl NotesApp {
                                     "Click anywhere on a page to start typing there. Type / for headings, lists, tables, equations and more."
                                 },
                             );
-                            text(ui, "Choose a pen in the Draw tab to write by hand. A stylus always draws; handwriting can be turned into text or maths.");
+                            text(
+                                ui,
+                                if self.st.nav.v2 {
+                                    "Pick Pen in the top bar to write by hand: the bar below has the pens, colours and widths. A stylus always draws; handwriting can be turned into text or maths."
+                                } else {
+                                    "Choose a pen in the Draw tab to write by hand. A stylus always draws; handwriting can be turned into text or maths."
+                                },
+                            );
                             text(ui, "Record a lecture while you write, then tap your notes to hear that moment again.");
                         }
                         2 => {
@@ -381,14 +398,24 @@ impl NotesApp {
         let topics: [(&str, &str); 11] = [
             ("Gestures", "Pinch to zoom; two fingers scroll. Tap with two fingers to undo, three to redo. Scribble back and forth over ink to erase it. Long-press (or right-click) for more options. On Android, Back closes whatever is open."),
             ("Organising", "Notebooks hold sections, sections hold pages. Right-click a notebook, section or page to rename, move, colour or delete it; deleted things wait in Recently deleted. Right-click a page › Make subpage to tuck it under the one above. Ctrl+K jumps to any page."),
-            ("Typing", if self.st.nav.touch_ui && !self.st.click_to_type() {
+            ("Typing", if self.st.nav.v2 && self.st.nav.touch_ui && !self.st.click_to_type() {
+                "Pick Type in the top bar, then a style or Checkbox in the bar below to add a note. Type / for headings, lists, checklists, tables, code, equations and more, and [[ to link to another page. **bold**, *italic*, ==highlight== and $maths$ work as you type."
+            } else if self.st.nav.touch_ui && !self.st.click_to_type() {
                 "Add a note from the Insert tab to type. Type / for headings, lists, checklists, tables, code, equations and more, and [[ to link to another page. **bold**, *italic*, ==highlight== and $maths$ work as you type."
             } else {
                 "Click empty paper to type. Type / for headings, lists, checklists, tables, code, equations and more, and [[ to link to another page. **bold**, *italic*, ==highlight== and $maths$ work as you type."
             }),
-            ("Pen and handwriting", "Pick a pen in the Draw tab. A stylus always draws; the mouse and fingers only if you allow it in Settings › Pen & input. Select ink with the lasso to move it, or convert it to text or maths. The built-in reader knows printed letters, also ä, é, ç and the like; for joined-up handwriting switch on Settings › AI › Use this AI for handwriting. Search also finds words in your handwriting and in PDF printouts."),
+            ("Pen and handwriting", if self.st.nav.v2 {
+                "Pick Pen in the top bar: the bar below has the pens, three colours and three widths (tap the pen in hand again for every colour and kind). A stylus always draws; the mouse and fingers only if you allow it in Settings › Pen & input. Select ink with the lasso to move it, or convert it to text or maths. The built-in reader knows printed letters, also ä, é, ç and the like; for joined-up handwriting switch on Settings › AI › Use this AI for handwriting. Search also finds words in your handwriting and in PDF printouts."
+            } else {
+                "Pick a pen in the Draw tab. A stylus always draws; the mouse and fingers only if you allow it in Settings › Pen & input. Select ink with the lasso to move it, or convert it to text or maths. The built-in reader knows printed letters, also ä, é, ç and the like; for joined-up handwriting switch on Settings › AI › Use this AI for handwriting. Search also finds words in your handwriting and in PDF printouts."
+            }),
             ("Maths", "Write LaTeX between $ signs inside text, or insert an Equation note for bigger formulas."),
-            ("Flashcards", "Make a deck from the Study tab, by hand, from your notes or with AI. Study shows the cards that are due."),
+            ("Flashcards", if self.st.nav.v2 {
+                "Make a deck with Study in the top bar, by hand, from your notes or with AI. Study shows the cards that are due."
+            } else {
+                "Make a deck from the Study tab, by hand, from your notes or with AI. Study shows the cards that are due."
+            }),
             ("Recordings", "Press Record while you take notes. Later, tap a note or ink to hear what was said at that moment, or turn the recording into text with an AI key."),
             ("AI", "Add your own key in Settings › AI. The assistant can summarise, quiz you, rewrite and read handwriting. Only what you ask about is sent."),
             ("Sync and backups", "Settings › Sync keeps devices in step. Settings › Your data saves and restores backups; page menu › Page history brings back earlier versions of a page."),

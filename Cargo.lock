@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "leafnotes"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aes-gcm",
  "android-activity",
@@ -2432,7 +2432,7 @@ dependencies = [
 
 [[package]]
 name = "leafnotes-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aes-gcm",
  "argon2",

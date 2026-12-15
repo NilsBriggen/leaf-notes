@@ -2,6 +2,36 @@
 
 Each release on GitHub shows its section from this file. Downloads are on the [releases page](https://github.com/NilsBriggen/leaf-notes/releases): `.AppImage` for Linux, `.msi` for Windows, `.apk` for Android.
 
+## 0.8.0 — 2026-12-15
+
+A new layout for tablets and computers, after Goodnotes 6 with Apple's glass: two bars over a soft green ground, the notebooks, the page list and the page side by side under them. Phones keep their one-row layout.
+
+### Two bars instead of six tabs
+
+- **The top bar** holds the button that shows or hides the notebooks (hidden, the page gets the window), `Notebook / Section` (shown whole or not at all, never cut off), the **Pen | Type** switch, the microphone (it grows into a red pill with the time and a flag while it records), search, the assistant, Study (with the number of cards due) and Settings.
+- **The tool bar under it** changes with the mode. Pen: undo, redo, pen, highlighter, eraser, shapes, lasso, ruler and Insert, then **three colours and three widths right in the bar**. Highlighter, eraser and lasso bring their own (colours and widths, partial or whole-stroke erasing, recolour, copy, duplicate, to text, delete). A second tap on the tool in hand opens everything else under it: My pens, every colour, the pen kind and pressure. Type: undo, redo, Heading, Bold, Italic, List, Checkbox, Math, Table and PDF / Image, and a menu with the other styles, tags, code, links, the date and ink to text or maths.
+- Colours and widths no longer float over the paper: the floating pen toolbar and the six-tab ribbon are gone from tablets and computers. (A second tap on the tool in hand and the Insert, Shapes and PDF menus still open small menus.)
+- **Settings › Appearance › Pen toolbar position** puts the tool bar at the bottom of the window (centred, like Apple Notes) instead of under the top bar.
+- Every control in the bars is 48 dp (44 dp where a portrait tablet is short of room).
+
+### The panes
+
+- One top edge and 12 dp gutters for the sidebar (232 dp), the page list (276 dp) and the paper; 22 dp clear of the bottom edge (Android's gesture bar).
+- The sidebar lists each notebook (tap to fold) with its sections and their page counts (no `0`), favourites, sync conflicts, and **All tasks** and **Recently deleted** at the foot. Long names wrap instead of ending in `…`.
+- The page list shows each page's title over when it was made (`Today · 09:14`, `Yesterday`, then the date); the open page has a 3 px accent bar. A deck says what is due or new, without `0 due`.
+- Narrower than about 1130 dp (a tablet in portrait, or with the assistant open) the sidebar folds into the page list's title: tap the section's name for the notebooks.
+- The page: the title in the serif face on the 620 dp reading measure, when it was made, what links here, the star and the page menu on one row. The page menu has the page background, zoom and **Writing mode**.
+- **Search** opens over the middle of the window (Spotlight); **the assistant** slides in from the right with the old AI tab's tools in its menu (flashcards, fix spelling, shorter, continue, ink to text or maths, an equation from words).
+- Help and the keyboard shortcuts are buttons in the Settings sheet.
+
+### Look
+
+- Light: a green-grey ground, panes a step lighter, bars and paper white. Dark: four distinct steps from the ground to the paper. Secondary text is at least 4.5:1 against every surface.
+- On a dark page, mid-tone ink is brightened until it reads like text (at least 4.5:1): the accent teal shows as a bright aqua, blue and red as softer tints. The stored colour never changes. The colour dots in the bar show the same.
+- Settings: an off switch has an outline you can see (3:1), choices such as the theme and the language sit in one segmented track, and the list fades out at the bottom instead of cutting a row in half.
+- Icons only from the bundled vector font: nine new ones (microphone, shapes, bold, italic, heading, checklist, bolt, book, PDF file).
+- Screenshots of the gallery (`render_gallery`) now draw the icons too, and `LEAFNOTES_SYSTEM_FONTS=1` renders them with the system fonts; `LEAFNOTES_SHOTS_SCENES` picks scenes.
+
 ## 0.7.0 — 2026-12-15
 
 Everything since 0.4.1, in one release (the 0.5.0 and 0.6.0 development lines are part of it): a crash-safe notes store and versioned file formats, a split core crate and a bounded job runner, hardened sync with encrypted attachments in locked sections, vector PDF export, a OneNote-style rail with smooth ink and a floating pen toolbar, shapes, a ruler and page backgrounds, touch and S Pen handling, and an SBOM with signed checksums.

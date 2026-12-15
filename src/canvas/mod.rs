@@ -42,6 +42,8 @@ pub(crate) enum PageAction {
     /// The page as a picture on A4 pages (screen capture).
     PdfPicture,
     Retitled(String),
+    /// Hide every bar (writing mode).
+    Writing,
 }
 
 /// The headings (and printout page starts) of a page as `(y, text)`, top to bottom.
@@ -140,6 +142,35 @@ pub(crate) fn page_menu(ui: &mut egui::Ui, page: &Page, st: &mut St, linked_from
         action = Some(PageAction::Study);
         ui.close();
     }
+    if page.kind == PageKind::Notes {
+        ui.separator();
+        ui.menu_button(ti(icons::SQUARES_FOUR, "Page background"), |ui| {
+            for (p, icon, name) in PAPERS {
+                if ui.selectable_label(page.paper == p, format!("{icon}  {}", tr(name))).clicked() {
+                    st.canvas.dock.paper_pick = Some(p);
+                    ui.close();
+                }
+            }
+        });
+        ui.menu_button(ti(icons::FIT_WIDTH, "Zoom"), |ui| {
+            for (label, z) in
+                [("Zoom in", ZoomReq::By(1.25)), ("Zoom out", ZoomReq::By(1.0 / 1.25)), ("Actual size", ZoomReq::To(1.0)), ("Fit width", ZoomReq::FitWidth)]
+            {
+                if ui.button(tr(label)).clicked() {
+                    st.canvas.zoom_req = Some(z);
+                    ui.close();
+                }
+            }
+        });
+    }
+    if ui
+        .button(ti(icons::FOCUS, "Writing mode"))
+        .tip("Hide every bar and write on the full screen (Esc, F11 or the handle at the top brings them back)")
+        .clicked()
+    {
+        action = Some(PageAction::Writing);
+        ui.close();
+    }
     ui.separator();
     if ui.button(RichText::new(ti(icons::TRASH, "Delete page")).color(crate::chrome::danger_color(ui))).clicked() {
         action = Some(PageAction::Delete);
@@ -184,6 +215,48 @@ pub(crate) fn printout_page_num(file: &str) -> Option<u32> {
     file.strip_suffix(".png").and_then(|f| f.rsplit_once("-page")).and_then(|(_, n)| n.parse::<u32>().ok())
 }
 
+/// The page's own buttons, laid out right to left: the page menu, the outline (two headings or more) and the star.
+fn head_buttons(ui: &mut egui::Ui, page: &mut Page, st: &mut St, backlinks: &[(String, (usize, usize, usize))], fav: bool) -> Option<PageAction> {
+    let mut action = None;
+    let v2 = st.nav.v2 && !st.p.writing_mode;
+    let btn = |ui: &mut egui::Ui, icon: &str, size: f32, col: Option<Color32>, tip: &str| -> egui::Response {
+        if v2 {
+            let r = crate::chrome::cap_btn(ui, if col.is_some() { "" } else { icon }, tip, false);
+            if let Some(c) = col {
+                ui.painter().text(r.rect.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(20.0), c);
+            }
+            r
+        } else {
+            ui.add(crate::touch::button(RichText::new(icon).size(size).color(col.unwrap_or(ui.visuals().text_color()))).frame_when_inactive(false)).tip(tip)
+        }
+    };
+    let m = btn(ui, icons::MORE, 18.0, None, "Page actions");
+    let heads = outline(page);
+    if heads.len() >= 2 {
+        let o = btn(ui, icons::MENU, 16.0, None, "Outline — jump to a heading");
+        egui::Popup::menu(&o).show(|ui| outline_items(ui, page.id, &heads, st));
+    }
+    let star_col = if fav {
+        Color32::from_rgb(202, 138, 4)
+    } else if v2 {
+        crate::chrome::pal(ui).text
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let star =
+        btn(ui, if fav { icons::STAR_FILL } else { icons::STAR }, 18.0, Some(star_col), if fav { "Remove from favourites" } else { "Add to favourites" });
+    if star.clicked() {
+        action = Some(PageAction::ToggleFav);
+    }
+    egui::Popup::menu(&m).show(|ui| {
+        let more: &[(String, (usize, usize, usize))] = if st.nav.compact || st.p.writing_mode { backlinks } else { &[] };
+        if let Some(a) = page_menu(ui, page, st, more) {
+            action = Some(a);
+        }
+    });
+    action
+}
+
 pub(crate) fn page_view(
     ui: &mut egui::Ui,
     page: &mut Page,
@@ -194,17 +267,37 @@ pub(crate) fn page_view(
     study: &std::collections::HashMap<String, CardState>,
 ) -> Option<PageAction> {
     let mut action = None;
-    let edge = |shown: bool| if shown { 0 } else { 14 };
+    let v2 = st.nav.v2 && !st.p.writing_mode;
+    let edge = |shown: bool| if shown || v2 { 0 } else { 14 };
     let touch = st.nav.touch_ui;
-    let ml: i8 = if st.nav.narrow { 20 } else { 40 };
+    let ml: i8 = if v2 {
+        44
+    } else if st.nav.narrow {
+        20
+    } else {
+        40
+    };
     crate::card(ui)
-        .inner_margin(egui::Margin { left: ml, right: 12, top: if touch { 8 } else { 10 }, bottom: 0 })
-        .outer_margin(egui::Margin { left: edge(st.p.show_nav), right: edge(st.p.show_ai), top: 0, bottom: 6 })
+        .inner_margin(egui::Margin {
+            left: ml,
+            right: if v2 { 16 } else { 12 },
+            top: if v2 {
+                6
+            } else if touch {
+                8
+            } else {
+                10
+            },
+            bottom: 0,
+        })
+        .outer_margin(egui::Margin { left: edge(st.p.show_nav), right: edge(st.p.show_ai), top: 0, bottom: if v2 { 0 } else { 6 } })
         .show(ui, |ui| {
             let head_top = ui.cursor().top();
             // Phone layout: the title lives in the title bar (and the page actions in its menu), so no header here.
             let head = !(st.canvas.typing_kb && page.kind == PageKind::Notes) && !st.nav.phone;
-            if head && !((st.nav.compact || st.p.writing_mode) && page.kind != PageKind::Locked) {
+            if head && v2 {
+                // the capsule layout: the date, links and page buttons sit on the title's row (below)
+            } else if head && !((st.nav.compact || st.p.writing_mode) && page.kind != PageKind::Locked) {
                 ui.horizontal_wrapped(|ui| {
                     if !touch {
                         if !st.nav.nav_back.is_empty()
@@ -255,19 +348,40 @@ pub(crate) fn page_view(
             }
             if head {
                 ui.horizontal(|ui| {
-                    let w = (ui.available_width() - 110.0).clamp(160.0, 680.0);
-                    let r = ui.add(
-                        egui::TextEdit::multiline(&mut page.title)
-                            .desired_rows(1)
-                            .id(egui::Id::unique("page-title"))
-                            .font(rich::serif(if touch { 20.0 } else { 24.0 }))
-                            .text_color(ui.visuals().strong_text_color())
-                            .frame(egui::Frame::NONE)
-                            .hint_text(RichText::new(tr("Untitled page")).font(rich::serif(if touch { 20.0 } else { 24.0 })))
-                            .desired_width(w)
-                            .margin(egui::Margin::symmetric(0, if touch { 9 } else { 0 }))
-                            .min_tap(Vec2::ZERO),
-                    );
+                    if v2 {
+                        // one 48 dp row: the title sits on the same centre line as the date, star and page menu
+                        ui.set_min_height(crate::chrome::CAP_H);
+                    }
+                    let size = if v2 {
+                        26.0
+                    } else if touch {
+                        20.0
+                    } else {
+                        24.0
+                    };
+                    // the capsule layout keeps the title to the 620 dp reading measure; it wraps rather than run under the buttons
+                    let w = if v2 { (ui.available_width() - 250.0).clamp(200.0, 620.0) } else { (ui.available_width() - 110.0).clamp(160.0, 680.0) };
+                    let title_edit = egui::TextEdit::multiline(&mut page.title)
+                        .desired_rows(1)
+                        .id(egui::Id::unique("page-title"))
+                        .font(rich::serif(size))
+                        .text_color(ui.visuals().strong_text_color())
+                        .frame(egui::Frame::NONE)
+                        .hint_text(RichText::new(tr("Untitled page")).font(rich::serif(size)))
+                        .desired_width(w)
+                        .margin(egui::Margin::symmetric(0, if touch && !v2 { 9 } else { 0 }))
+                        .min_tap(Vec2::ZERO);
+                    let r = if v2 {
+                        // centred on the 48 dp row a serif title sits high (its box has room for descenders):
+                        // 4 dp lower lines its capitals up with the centre of the date, the star and the page menu
+                        ui.vertical(|ui| {
+                            ui.add_space(8.0);
+                            ui.add(title_edit)
+                        })
+                        .inner
+                    } else {
+                        ui.add(title_edit)
+                    };
                     if st.nav.focus_id == Some(r.id) {
                         r.request_focus();
                         st.nav.focus_id = None;
@@ -295,35 +409,39 @@ pub(crate) fn page_view(
                         st.canvas.editing = Some(b.id);
                         page.blocks.push(b);
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let m = ui.add(crate::touch::button(RichText::new(icons::MORE).size(18.0)).frame_when_inactive(false)).tip("Page actions");
-                        let heads = outline(page);
-                        if heads.len() >= 2 {
-                            let o = ui
-                                .add(crate::touch::button(RichText::new(icons::MENU).size(16.0)).frame_when_inactive(false))
-                                .tip("Outline — jump to a heading");
-                            egui::Popup::menu(&o).show(|ui| outline_items(ui, page.id, &heads, st));
-                        }
-                        let star = ui
-                            .add(
-                                crate::touch::button(RichText::new(if fav { icons::STAR_FILL } else { icons::STAR }).size(18.0).color(if fav {
-                                    Color32::from_rgb(234, 179, 8)
-                                } else {
-                                    ui.visuals().weak_text_color()
-                                }))
-                                .frame_when_inactive(false),
-                            )
-                            .tip(if fav { "Remove from favourites" } else { "Add to favourites" });
-                        if star.clicked() {
-                            action = Some(PageAction::ToggleFav);
-                        }
-                        egui::Popup::menu(&m).show(|ui| {
-                            let more: &[(String, (usize, usize, usize))] = if st.nav.compact || st.p.writing_mode { backlinks } else { &[] };
-                            if let Some(a) = page_menu(ui, page, st, more) {
+                    if !v2 {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if let Some(a) = head_buttons(ui, page, st, backlinks, fav) {
                                 action = Some(a);
                             }
                         });
-                    });
+                    } else {
+                        // right to left: the page's buttons, what links here, when it was made
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            if let Some(a) = head_buttons(ui, page, st, backlinks, fav) {
+                                action = Some(a);
+                            }
+                            let p = crate::chrome::pal(ui);
+                            if !backlinks.is_empty() {
+                                let r = crate::chrome::cap_btn(ui, icons::ARROW_LEFT, "Linked from", false);
+                                egui::Popup::menu(&r).show(|ui| {
+                                    ui.set_min_width(220.0);
+                                    ui.spacing_mut().interact_size.y = crate::touch::tap(30.0);
+                                    ui.label(RichText::new(tr("Linked from")).size(11.5).color(p.text2));
+                                    for (title, at) in backlinks {
+                                        let t = if title.trim().is_empty() { tr("Untitled page") } else { title.as_str() };
+                                        if ui.button(t).clicked() {
+                                            action = Some(PageAction::Go(at.0, at.1, at.2));
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                            ui.add_space(8.0);
+                            ui.label(RichText::new(crate::chrome::panes::when(page.created, crate::now_secs())).size(13.0).color(p.text2));
+                        });
+                    }
                 });
             }
             if page.kind == PageKind::Deck {
@@ -625,7 +743,9 @@ fn canvas(ui: &mut egui::Ui, page: &mut Page, st: &mut St) {
         }
     }
     if page.blocks.is_empty() && page.strokes.is_empty() {
-        let hint = tr(if !st.click_to_type() {
+        let hint = tr(if !st.click_to_type() && st.nav.v2 {
+            "Pick Type in the top bar to add a note, or Pen to write. Type / for tables, maths and more."
+        } else if !st.click_to_type() {
             "Add a note from the Insert tab, or pick the pen to write. Type / for tables, maths and more."
         } else if st.nav.touch_ui {
             "Tap anywhere to type, or pick the pen to write. Type / for tables, maths and more."

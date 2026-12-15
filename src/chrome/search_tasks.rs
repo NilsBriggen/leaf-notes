@@ -246,7 +246,7 @@ impl NotesApp {
                 (Some(Tag::None), tr("Any tag").to_string()),
                 (Some(Tag::Todo), ti(icons::SQUARE, "To Do")),
                 (Some(Tag::Important), ti(icons::STAR_FILL, "Important")),
-                (Some(Tag::Question), tr("? Question").to_string()),
+                (Some(Tag::Question), ti(icons::QUESTION, "Question")),
             ] {
                 if ui.add(crate::touch::button(RichText::new(label).size(12.0)).selected(self.st.nav.tag_filter == t).corner_radius(10)).clicked() {
                     self.st.nav.tag_filter = t;

@@ -1,6 +1,6 @@
 //! The Settings window: appearance, pen & input, notes & pages, AI, your data and sync.
 use crate::chrome::sheet::Reveal;
-use crate::chrome::{ago, danger_color, heading, one_line, row, row_below, toggle};
+use crate::chrome::{ago, choice_row, danger_color, heading, one_line, row, row_below, toggle};
 use crate::state::{ActiveModal, AiJobKind};
 use crate::*;
 use eframe::egui::{Align, Layout, RichText, Sense};
@@ -20,6 +20,7 @@ impl NotesApp {
         let narrow = ctx.content_rect().width() < 640.0;
         // keys, passwords and addresses get finger-sized boxes and buttons on a touch screen
         let touch = self.st.nav.touch_ui;
+        let v2 = self.st.nav.v2;
         let fit = chrome::sheet::Fit::of(ctx, &self.st);
         let spec = chrome::sheet::Spec::new(if narrow { f32::MAX } else { (fit.room.width() - 80.0).clamp(560.0, 800.0) })
             .margin(if narrow { 12 } else { 22 })
@@ -43,6 +44,19 @@ impl NotesApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(crate::touch::button(RichText::new(icons::CLOSE).size(15.0)).frame_when_inactive(false)).tip("Close (Esc)").clicked() {
                             open = false;
+                        }
+                        // help and the shortcuts live here now that the toolbar has no Help tab; they take the sheet's place
+                        if ui
+                            .add(crate::touch::button(RichText::new(icons::KEYBOARD).size(15.0)).frame_when_inactive(false))
+                            .tip("Keyboard shortcuts")
+                            .clicked()
+                        {
+                            open = false;
+                            self.st.modals.push(ActiveModal::Shortcuts);
+                        }
+                        if ui.add(crate::touch::button(RichText::new(icons::QUESTION).size(15.0)).frame_when_inactive(false)).tip("Help").clicked() {
+                            open = false;
+                            self.st.modals.push(ActiveModal::Help);
                         }
                     });
                 });
@@ -89,7 +103,7 @@ impl NotesApp {
                 ui.add_space(if narrow { 2.0 } else { 8.0 });
                 // Clamp inner scroll width to remaining modal room so rows wrap cleanly on 412 px phones.
                 let content_w = (ui.available_width() - 10.0).max(160.0);
-                egui::ScrollArea::vertical().id_salt("settings-scroll").auto_shrink([false, false]).max_width(ui.available_width()).max_height(size.y).show(ui, |ui| ui.vertical(|ui| {
+                let scrolled = egui::ScrollArea::vertical().id_salt("settings-scroll").auto_shrink([false, false]).max_width(ui.available_width()).max_height(size.y).show(ui, |ui| ui.vertical(|ui| {
                     ui.set_width(content_w);
                     ui.set_max_width(content_w);
                     ui.spacing_mut().item_spacing.y = 10.0;
@@ -97,7 +111,7 @@ impl NotesApp {
                     match *settings_tab {
                         0 => {
                             heading(ui, "Appearance");
-                            row_below(ui, "Theme", "Light, dark, or the same as the system.", |ui| {
+                            choice_row(ui, "Theme", "Light, dark, or the same as the system.", |ui| {
                                 let mut mode = if p.follow_system { 2 } else if p.dark { 1 } else { 0 };
                                 for (i, l) in ["Light", "Dark", "System"].iter().enumerate() { ui.selectable_value(&mut mode, i, tr(l)); }
                                 p.follow_system = mode == 2;
@@ -123,19 +137,23 @@ impl NotesApp {
                                 if r.dragged() { ui.data_mut(|d| d.insert_temp(held, z)); }
                                 else if r.drag_stopped() || r.changed() { ui.data_mut(|d| d.remove::<f32>(held)); ctx.set_zoom_factor(z); p.zoom = z; }
                             });
-                            row_below(ui, "Language", "Choose the language of menus, buttons and messages.", |ui| {
+                            choice_row(ui, "Language", "Choose the language of menus, buttons and messages.", |ui| {
                                 for (code, name) in crate::i18n::LANGUAGES { ui.selectable_value(&mut p.lang, code.to_string(), if code.is_empty() { tr(name) } else { name }); }
                             });
                             row(ui, "High contrast", "Full-strength text and stronger borders, easier to read.", |ui| { toggle(ui, &mut p.high_contrast); });
                             row(ui, "Serif headings", "Page titles and headings in a book-style typeface.", |ui| { toggle(ui, &mut p.serif); });
                             row(ui, "Show the assistant pane", "The AI pane on the right of the page.", |ui| { toggle(ui, &mut p.show_ai); });
-                            if self.st.nav.compact {
+                            if self.st.nav.v2 {
+                                choice_row(ui, "Pen toolbar position", "Top: under the top bar, out of the way of a resting hand. Bottom: along the bottom edge, like Apple Notes.", |ui| {
+                                    for (bottom, name) in [(false, "Top"), (true, "Bottom")] { ui.selectable_value(&mut p.toolbar_bottom, bottom, tr(name)); }
+                                });
+                            } else if self.st.nav.compact {
                                 row(ui, "Fold the toolbar while writing", "The toolbar folds away when your writing pauses for a moment; the little handle at the top of the page (or the tab chip) brings it back.", |ui| { toggle(ui, &mut p.ribbon_autohide); });
                             } else {
                                 row(ui, "Keep the toolbar open", "Off: the toolbar folds away until you click a tab.", |ui| { toggle(ui, &mut p.ribbon_open); });
                             }
                             row(ui, "Compact layout on touch screens", "One slim title row and no status bar, so the page gets the room. Off: the full layout with the tab row and the status bar.", |ui| { toggle(ui, &mut p.compact_chrome); });
-                            row_below(ui, "Writing mode by itself", "Hides every bar after you have been writing for a while, so the page fills the screen. The handle at the top of the page (or Esc) brings them back. The focus button starts it any time.", |ui| {
+                            choice_row(ui, "Writing mode by itself", "Hides every bar after you have been writing for a while, so the page fills the screen. The handle at the top of the page (or Esc) brings them back. The focus button starts it any time.", |ui| {
                                 for (secs, name) in [(0u32, "Never"), (30, "After 30 seconds"), (60, "After 1 minute"), (120, "After 2 minutes"), (300, "After 5 minutes")] {
                                     ui.selectable_value(&mut p.writing_auto_secs, secs, tr(name));
                                 }
@@ -161,7 +179,7 @@ impl NotesApp {
                             });
                             row(ui, "Scribble to erase", "Scribbling back and forth over ink erases it (Undo brings it back).", |ui| { toggle(ui, &mut p.scratch_out); });
                             row(ui, "Straighten highlighter strokes", "Nearly straight highlights snap to a ruler-straight line.", |ui| { toggle(ui, &mut p.straighten_hl); });
-                            row_below(ui, "Eraser", "Erase only what you touch, or whole strokes.", |ui| {
+                            choice_row(ui, "Eraser", "Erase only what you touch, or whole strokes.", |ui| {
                                 ui.selectable_value(&mut p.erase_partial, true, tr("Partial"));
                                 ui.selectable_value(&mut p.erase_partial, false, tr("Whole strokes"));
                             });
@@ -170,14 +188,14 @@ impl NotesApp {
                         2 => {
                             heading(ui, "Notes & pages");
                             row(ui, "Text size", "Size of text in your notes.", |ui| { ui.add(egui::Slider::new(&mut p.note_size, 12.0..=22.0).step_by(0.5).suffix(" pt")); });
-                            row_below(ui, "Line spacing", "Room between lines of text.", |ui| {
+                            choice_row(ui, "Line spacing", "Room between lines of text.", |ui| {
                                 for (v, l) in [(1.3, "Compact"), (1.55, "Comfortable"), (1.8, "Airy")] { ui.selectable_value(&mut p.line, v, tr(l)); }
                             });
                             row(ui, "New note width", "How wide a new text note starts.", |ui| { ui.add(egui::Slider::new(&mut p.note_width, 280.0..=900.0).step_by(10.0).suffix(" px")); });
-                            row_below(ui, "Paper for new pages", "Change any page's paper in View › Paper.", |ui| {
+                            choice_row(ui, "Paper for new pages", if v2 { "Change any page's paper in the page menu › Page background." } else { "Change any page's paper in View › Paper." }, |ui| {
                                 for (v, _, l) in PAPERS { ui.selectable_value(&mut p.new_paper, v, tr(l)); }
                             });
-                            row(ui, "Click empty paper to type", "Off: add notes from the Insert tab only.", |ui| {
+                            row(ui, "Click empty paper to type", if v2 { "Off: add notes from the Type bar only." } else { "Off: add notes from the Insert tab only." }, |ui| {
                                 // shows what a tap does now; touching it makes the choice the person's own
                                 let mut on = p.click_to_type(touch, false);
                                 if toggle(ui, &mut on).changed() { p.click_to_type_choice = Some(on); }
@@ -268,7 +286,7 @@ impl NotesApp {
                             let (mut g_start, mut g_cancel, mut g_out) = (false, false, false);
                             let s = &mut self.st.sync_st.settings;
                             let before_s = s.clone();
-                            row_below(ui, "Sync through", "Choose the same place on every device.", |ui| {
+                            choice_row(ui, "Sync through", "Choose the same place on every device.", |ui| {
                                 ui.selectable_value(&mut s.via, sync::Via::Off, tr("Off"));
                                 ui.selectable_value(&mut s.via, sync::Via::Google, tr("Google Drive"));
                                 #[cfg(not(target_os = "android"))]
@@ -492,7 +510,10 @@ impl NotesApp {
                             });
                         }
                     }
+                    // room under the last card, so it clears the fade at the bottom when scrolled to the end
+                    ui.add_space(28.0);
                 }));
+                crate::chrome::scroll_fade(ui, &scrolled);
             });
         });
         if modal.should_close() {

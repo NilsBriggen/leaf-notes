@@ -52,8 +52,8 @@ pub(crate) fn plan(full: f32, narrow: bool, collapsed: bool) -> NavPlan {
 
 /// What the section tabs (or the phone's section list) asked for, applied after drawing.
 #[derive(Default)]
-struct SecActs {
-    clicked: Option<usize>,
+pub(super) struct SecActs {
+    pub clicked: Option<usize>,
     recolor: Option<(usize, [u8; 3])>,
     swap: Option<(usize, usize)>,
     move_to: Option<(usize, u64)>,
@@ -398,7 +398,7 @@ impl NotesApp {
     }
 
     /// Carry out what a section's tab or menu asked for.
-    fn apply_section_acts(&mut self, acts: SecActs) {
+    pub(super) fn apply_section_acts(&mut self, acts: SecActs) {
         if let Some((i, c)) = acts.recolor {
             self.store.notebooks[self.nb].sections[i].color = c;
             self.st.dirty = true;
@@ -496,7 +496,7 @@ impl NotesApp {
 }
 
 /// A page dragged onto a section's tab (or list row) moves there.
-fn section_dnd(ui: &egui::Ui, r: &egui::Response, s: &Section, acts: &mut SecActs) {
+pub(super) fn section_dnd(ui: &egui::Ui, r: &egui::Response, s: &Section, acts: &mut SecActs) {
     if s.sealed() {
         return;
     }
@@ -511,7 +511,7 @@ fn section_dnd(ui: &egui::Ui, r: &egui::Response, s: &Section, acts: &mut SecAct
 }
 
 /// The right-click menu of a section.
-fn section_menu(st: &mut St, nb: &Notebook, names: &[(u64, String)], i: usize, s: &Section, r: &egui::Response, acts: &mut SecActs) {
+pub(super) fn section_menu(st: &mut St, nb: &Notebook, names: &[(u64, String)], i: usize, s: &Section, r: &egui::Response, acts: &mut SecActs) {
     let (count, nb_count) = (nb.sections.len(), names.len());
     r.context_menu(|ui| {
         if ui.button(tr("Rename")).clicked() {

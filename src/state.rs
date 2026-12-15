@@ -455,6 +455,14 @@ pub(crate) struct NavState {
     pub focus_id: Option<egui::Id>,
     /// Page title as it was when its field got focus (to update `[[links]]` on blur).
     pub title_was: Option<String>,
+    /// The capsule layout (every screen but a phone): two bars on top, the three panes under them.
+    pub v2: bool,
+    /// The search overlay over the middle of the window is open.
+    pub spotlight: bool,
+    /// The ink tool in hand before switching to Type (the Pen pill brings it back).
+    pub last_ink: Option<crate::Tool>,
+    /// Notebooks folded shut in the sidebar, by id.
+    pub folded: Vec<u64>,
 }
 
 impl Default for NavState {
@@ -490,6 +498,10 @@ impl Default for NavState {
             undo_delete: None,
             focus_id: None,
             title_was: None,
+            v2: false,
+            spotlight: false,
+            last_ink: None,
+            folded: vec![],
         }
     }
 }

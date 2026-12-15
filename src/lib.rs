@@ -294,6 +294,8 @@ pub(crate) struct Prefs {
     pub ink_dock_edge: chrome::ink_dock::Edge,
     /// It slides away while the pen writes.
     pub ink_autohide: bool,
+    /// The capsule layout's tool bar sits at the bottom of the window (Apple Notes) instead of under the top bar.
+    pub toolbar_bottom: bool,
 }
 
 impl Prefs {
@@ -380,6 +382,7 @@ impl Default for Prefs {
             ink_dock: true,
             ink_dock_edge: chrome::ink_dock::Edge::default(),
             ink_autohide: true,
+            toolbar_bottom: false,
         }
     }
 }
@@ -443,7 +446,10 @@ pub(crate) static BUNDLED_FONTS_ONLY: std::sync::atomic::AtomicBool = std::sync:
 /// Use the platform's own UI font (egui's as fallback), a bold face for **bold**, and math-capable fallbacks.
 fn setup_fonts(ctx: &egui::Context) {
     if BUNDLED_FONTS_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
-        ctx.set_fonts(egui::FontDefinitions::default());
+        // egui's own fonts plus the icon font (bundled too), so window-less pictures show real icons, not boxes
+        let mut defs = egui::FontDefinitions::default();
+        icons::install(&mut defs);
+        ctx.set_fonts(defs);
         rich::HAS_BOLD.store(false, std::sync::atomic::Ordering::Relaxed);
         rich::HAS_SERIF.store(false, std::sync::atomic::Ordering::Relaxed);
         return;
@@ -561,46 +567,52 @@ pub(crate) fn apply_prefs(ctx: &egui::Context, p: &Prefs) {
 
 pub(crate) fn apply_theme(ctx: &egui::Context, dark: bool) {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    // the capsule layout's surfaces: ground, pane, bar and paper (see `chrome::palette`)
+    let pal = chrome::palette(dark);
     if dark {
-        v.panel_fill = Color32::from_rgb(17, 20, 21);
-        v.window_fill = Color32::from_rgb(29, 34, 35);
-        v.extreme_bg_color = Color32::from_rgb(26, 30, 31);
-        v.faint_bg_color = Color32::from_rgb(34, 40, 41);
-        v.code_bg_color = Color32::from_rgb(34, 40, 41);
+        v.panel_fill = pal.ground;
+        v.window_fill = pal.paper;
+        v.extreme_bg_color = pal.paper;
+        v.faint_bg_color = Color32::from_rgb(45, 55, 50);
+        v.code_bg_color = Color32::from_rgb(45, 55, 50);
         let a = mix(accent_base(), Color32::WHITE, 0.45);
-        v.selection.bg_fill = mix(accent_base(), Color32::from_rgb(17, 20, 21), 0.55);
+        v.selection.bg_fill = mix(accent_base(), pal.ground, 0.55);
         v.selection.stroke = EStroke::new(1.0, a);
         v.hyperlink_color = a;
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(44, 55, 56);
-        v.widgets.hovered.bg_stroke = EStroke::new(1.0, Color32::from_rgb(88, 104, 106));
-        v.widgets.inactive.bg_fill = Color32::from_rgb(42, 50, 52);
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(40, 48, 50);
-        v.widgets.noninteractive.bg_stroke = EStroke::new(1.0, Color32::from_rgb(62, 72, 74));
+        v.widgets.hovered.weak_bg_fill = pal.hover;
+        v.widgets.hovered.bg_stroke = EStroke::new(1.0, Color32::from_rgb(88, 104, 96));
+        v.widgets.inactive.bg_fill = Color32::from_rgb(48, 58, 53);
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(46, 56, 51);
+        v.widgets.noninteractive.bg_stroke = EStroke::new(1.0, Color32::from_rgb(62, 74, 68));
+        v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(214, 224, 218);
+        v.widgets.inactive.fg_stroke.color = pal.text;
+        v.weak_text_color = Some(pal.text2);
     } else {
-        v.panel_fill = Color32::from_rgb(236, 240, 238);
+        v.panel_fill = pal.ground;
         v.window_fill = Color32::WHITE;
         v.extreme_bg_color = Color32::WHITE;
-        v.faint_bg_color = Color32::from_rgb(245, 248, 247);
-        v.code_bg_color = Color32::from_rgb(242, 245, 244);
+        v.faint_bg_color = Color32::from_rgb(243, 247, 244);
+        v.code_bg_color = Color32::from_rgb(240, 244, 241);
         v.selection.bg_fill = mix(accent_base(), Color32::WHITE, 0.82);
         v.selection.stroke = EStroke::new(1.0, accent_base());
         v.hyperlink_color = accent_base();
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(226, 234, 231);
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(238, 242, 240);
-        v.widgets.noninteractive.bg_stroke = EStroke::new(1.0, Color32::from_rgb(225, 231, 228));
-        v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(52, 64, 62);
-        v.widgets.inactive.fg_stroke.color = Color32::from_rgb(40, 52, 50);
+        v.widgets.hovered.weak_bg_fill = pal.hover;
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(236, 241, 237);
+        v.widgets.noninteractive.bg_stroke = EStroke::new(1.0, Color32::from_rgb(221, 228, 223));
+        v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(38, 50, 44);
+        v.widgets.inactive.fg_stroke.color = pal.text;
+        v.weak_text_color = Some(pal.text2);
     }
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = CornerRadius::same(8);
     }
     v.widgets.inactive.bg_stroke = if dark { EStroke::new(1.0, Color32::from_rgb(62, 72, 74)) } else { EStroke::NONE };
-    v.text_edit_bg_color = Some(if dark { Color32::from_rgb(38, 45, 46) } else { Color32::from_rgb(240, 244, 242) });
+    v.text_edit_bg_color = Some(if dark { Color32::from_rgb(30, 38, 34) } else { Color32::from_rgb(240, 244, 241) });
     v.window_corner_radius = CornerRadius::same(16);
     v.menu_corner_radius = CornerRadius::same(10);
     v.window_shadow = egui::Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(if dark { 130 } else { 34 }) };
     v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(if dark { 110 } else { 28 }) };
-    v.window_stroke = EStroke::new(1.0, if dark { Color32::from_rgb(44, 52, 53) } else { Color32::from_rgb(225, 231, 228) });
+    v.window_stroke = EStroke::new(1.0, if dark { Color32::from_rgb(58, 70, 64) } else { Color32::from_rgb(221, 228, 223) });
     v.window_fill = v.extreme_bg_color;
     if HIGH_CONTRAST.load(std::sync::atomic::Ordering::Relaxed) {
         let (fg, weak, line) = if dark {

@@ -429,7 +429,7 @@ pub(super) fn sheet_anchor(plan: Plan, pill: Rect) -> (Pos2, Align2) {
 }
 
 /// The glass of a sheet you read on: more solid than the pill, so ink behind it does not show through.
-pub(super) fn sheet_glass(ui: &egui::Ui) -> egui::Frame {
+pub(crate) fn sheet_glass(ui: &egui::Ui) -> egui::Frame {
     let mut frame = dock_glass(ui).corner_radius(18).inner_margin(14);
     let [r, g, b, _] = frame.fill.to_srgba_unmultiplied();
     frame.fill = Color32::from_rgba_unmultiplied(r, g, b, 252);
@@ -448,7 +448,7 @@ fn flyout(ctx: &egui::Context, st: &mut St, pill: Rect, plan: Plan, canvas: Rect
                 ui.set_width(width - 28.0);
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 10.0);
                 let inner = ui.available_width();
-                flyout_body(ui, st, tool, inner);
+                flyout_body(ui, st, tool, inner, true);
             });
         },
     );
@@ -460,7 +460,7 @@ fn flyout(ctx: &egui::Context, st: &mut St, pill: Rect, plan: Plan, canvas: Rect
     }
 }
 
-fn flyout_body(ui: &mut egui::Ui, st: &mut St, tool: Tool, inner: f32) {
+pub(crate) fn flyout_body(ui: &mut egui::Ui, st: &mut St, tool: Tool, inner: f32, dock: bool) {
     let dark = ui.visuals().dark_mode;
     let before = (*st.pen(), st.p.hl_color, st.p.hl_width, st.p.eraser_size, st.p.erase_partial, st.p.pressure_curve);
     match tool {
@@ -527,25 +527,27 @@ fn flyout_body(ui: &mut egui::Ui, st: &mut St, tool: Tool, inner: f32) {
             }
         }
     }
-    ui.separator();
-    if ui
-        .checkbox(&mut st.p.ink_autohide, tr("Auto-hide while writing"))
-        .on_hover_text(tr("The toolbar slides away while the pen writes. Tap the thin bar at the edge to bring it back"))
-        .changed()
-    {
-        st.dirty = true;
-    }
-    ui.horizontal(|ui| {
-        let (label, _) = ui.allocate_exact_size(Vec2::new(54.0, 44.0), Sense::hover());
-        ui.painter().text(label.left_center(), Align2::LEFT_CENTER, tr("Dock to"), FontId::proportional(11.0), ui.visuals().weak_text_color());
-        for e in Edge::ALL {
-            let on = st.p.ink_dock_edge == e;
-            if icon_btn(ui, e.icon(), e.name(), on).clicked() {
-                st.p.ink_dock_edge = e;
-                st.dirty = true;
-            }
+    if dock {
+        ui.separator();
+        if ui
+            .checkbox(&mut st.p.ink_autohide, tr("Auto-hide while writing"))
+            .on_hover_text(tr("The toolbar slides away while the pen writes. Tap the thin bar at the edge to bring it back"))
+            .changed()
+        {
+            st.dirty = true;
         }
-    });
+        ui.horizontal(|ui| {
+            let (label, _) = ui.allocate_exact_size(Vec2::new(54.0, 44.0), Sense::hover());
+            ui.painter().text(label.left_center(), Align2::LEFT_CENTER, tr("Dock to"), FontId::proportional(11.0), ui.visuals().weak_text_color());
+            for e in Edge::ALL {
+                let on = st.p.ink_dock_edge == e;
+                if icon_btn(ui, e.icon(), e.name(), on).clicked() {
+                    st.p.ink_dock_edge = e;
+                    st.dirty = true;
+                }
+            }
+        });
+    }
     let after = (*st.pen(), st.p.hl_color, st.p.hl_width, st.p.eraser_size, st.p.erase_partial, st.p.pressure_curve);
     if after != before {
         st.dirty = true;
