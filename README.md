@@ -38,6 +38,14 @@ cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
+Every release file also has a [SLSA](https://slsa.dev) build provenance attestation, signed by GitHub for this workflow and kept with the repository (a copy is `LeafNotes-<version>.intoto.sigstore.json`); `LeafNotes-<version>.provenance.json` (made by `tools/provenance.py`) says in plain JSON which commit, workflow run, Rust toolchain and `Cargo.lock` built each file. With the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify LeafNotes-<version>-arm64.apk --repo NilsBriggen/leaf-notes
+```
+
+Builds that aren't releases publish `SHA256SUMS` and `build-provenance.json` for their files as the `build-provenance` artifact of the run.
+
 Upgrades are tested against notes folders written by older releases (`src/fixtures/`, `src/migration_tests.rs`). When a release ships, freeze one for it with `sh tools/fixtures/freeze.sh v<version> v<version>` and add it to the list in `src/migration_tests.rs`; never regenerate an existing one.
 
 ## Build from source
@@ -125,7 +133,7 @@ For Google Drive, the Google Cloud project also needs the **Google Drive API** t
 - `backups/`: a copy of the notes from each of the last 7 days (Settings ▸ Your data ▸ Daily backups)
 - `.lock`: held while Leaf Notes is open, so a second window doesn't save over the first
 
-Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups. The pages of locked sections are stored, synced and backed up only in encrypted form, and so are the pictures, PDFs and recordings on them (`files/<name>_e<key id>.<ext>`, AES-256-GCM in 64 KiB chunks under a key derived from the section's). Settings ▸ Sync ▸ Sync diagnostics keeps a redacted log of sync rounds in `logs/sync.log`.
+Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups: a JSON file of the notes, or an **encrypted backup** (`.leafbak`) of the whole folder, pictures, PDFs, recordings and page history included, under a password of its own (Argon2id, then AES-256-GCM in authenticated 64 KiB chunks; format in `crates/leafnotes-core/src/leafbak.rs`). The pages of locked sections are stored, synced and backed up only in encrypted form, and so are the pictures, PDFs and recordings on them (`files/<name>_e<key id>.<ext>`, AES-256-GCM in 64 KiB chunks under a key derived from the section's). Settings ▸ Sync ▸ Sync diagnostics keeps a redacted log of sync rounds in `logs/sync.log`.
 
 Your AI key, WebDAV password and Google sign-in are kept in the system keyring: Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring, KWallet). The settings files keep an empty field. On Android they are encrypted with a key held by Android's key store. If no keyring is running on Linux, they stay in the app's own folder.
 

@@ -184,8 +184,13 @@ impl NotesApp {
             self.st.picking_since = -1e9;
             // What other apps shared (a file; text with the page title) is not put anywhere yet: the person
             // picks the page first. The temporary copies belong to the dialog from here on.
-            if !(1..=5).contains(&kind) {
+            if !(1..=6).contains(&kind) {
                 self.offer_share(share::from_incoming(if matches!(kind, 9 | 10) { kind } else { 0 }, &name, &path));
+                continue;
+            }
+            if kind == 6 {
+                // an encrypted backup to restore: the copy belongs to its dialog, which removes it when done
+                self.st.modals.push(ActiveModal::Leafbak(crate::vaultbak::BackupPrompt::new(crate::vaultbak::BakMode::Restore { src: path, temp: true })));
                 continue;
             }
             match kind {

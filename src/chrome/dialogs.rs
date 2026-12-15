@@ -105,6 +105,11 @@ impl NotesApp {
                     self.st.modals.push(ActiveModal::LockPrompt(lp));
                 }
             }
+            ActiveModal::Leafbak(bp) => {
+                if let Some(bp) = self.leafbak_window(ctx, bp) {
+                    self.st.modals.push(ActiveModal::Leafbak(bp));
+                }
+            }
             ActiveModal::Tour { step, fresh } => {
                 if let Some((next_step, next_fresh)) = self.tour_window(ctx, step, fresh) {
                     self.st.modals.push(ActiveModal::Tour { step: next_step, fresh: next_fresh });

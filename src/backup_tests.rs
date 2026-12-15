@@ -166,3 +166,62 @@ fn backup_and_restore_into_a_fresh_folder_keeps_everything() {
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&dst);
 }
+
+/// The encrypted `.leafbak` backup through the app: a saved notes folder (two locked sections, one
+/// open, attachments, the bin) out to one file and back into a fresh install, the way Settings ›
+/// Encrypted backup does it. Everything comes back; a wrong password changes nothing.
+#[test]
+fn leafbak_backup_and_restore_through_the_app_keeps_everything() {
+    let (src, dst) = (tmp("lb-src"), tmp("lb-dst"));
+    let mut made = BTreeMap::new();
+    let mut app = crate::safety::tests::app();
+    let (open_sec, closed_sec) = (app.store.notebooks[0].sections[0].id, app.store.notebooks[0].sections[1].id);
+    let (s_open, s_closed, s_plain) = (format!("lb-open-{}", new_id()), format!("lb-closed-{}", new_id()), format!("lb-plain-{}", new_id()));
+    let p = rich_page("Opened locked page", &s_open, &src, &mut made);
+    app.store.notebooks[0].sections[0].pages.push(p);
+    let p = rich_page("Closed locked page", &s_closed, &src, &mut made);
+    app.store.notebooks[0].sections[1].pages.push(p);
+    let plain = rich_page("Plain page", &s_plain, &src, &mut made);
+    app.store.notebooks[0].sections.push(Section {
+        id: new_id(),
+        name: "Plain".into(),
+        color: [1, 2, 3],
+        pages: vec![plain],
+        lock: None,
+        locked_files: vec![],
+    });
+    app.lock_section(open_sec, PW_OPEN).unwrap();
+    app.unlock_section(open_sec, PW_OPEN).unwrap();
+    app.lock_section(closed_sec, PW_CLOSED).unwrap();
+    let sealed = app.sealed().unwrap();
+    Saver::default().save(&src, &sealed).unwrap();
+
+    let bak = tmp("lb-out").join("notes.leafbak");
+    let pw = "a long backup passphrase ✓";
+    let s = crate::leafbak::export(&src, &bak, pw, &crate::leafbak::BACKUP_KDF).unwrap();
+    assert!(s.files as usize >= made.len() + 2, "library, pages and every attachment: {s:?}");
+    let raw = std::fs::read(&bak).unwrap();
+    for secret in [&s_open, &s_closed, &s_plain] {
+        assert!(!raw.windows(secret.len()).any(|w| w == secret.as_bytes()), "nothing readable in the file, not even unlocked pages");
+    }
+
+    // a wrong password: refused, and the fresh folder is exactly as it was
+    assert!(crate::vaultbak::restore_into(&bak, "wrong", &dst).is_err());
+    assert!(!dst.join("restored").exists() && std::fs::read_dir(dst.join("files")).unwrap().next().is_none());
+
+    let restored = crate::vaultbak::restore_into(&bak, pw, &dst).unwrap();
+    assert!(!dst.join("restored").exists(), "the unpacked copy is gone");
+    let mut fresh = crate::safety::tests::app();
+    fresh.replace_with_backup(restored, &dst.join("before-restore.json")).unwrap();
+    assert_eq!(json(&fresh.store), json(&sealed), "the restored notes are the saved ones");
+    assert!(fresh.store.notebooks[0].sections[0].sealed() && fresh.store.notebooks[0].sections[1].sealed(), "restored locks start closed");
+    for (name, bytes) in &made {
+        assert_eq!(sha(&std::fs::read(dst.join("files").join(name)).unwrap_or_default()), sha(bytes), "{name}");
+    }
+    fresh.unlock_section(open_sec, PW_OPEN).unwrap();
+    fresh.unlock_section(closed_sec, PW_CLOSED).unwrap();
+    app.unlock_section(closed_sec, PW_CLOSED).unwrap();
+    assert_eq!(json(&fresh.store), json(&app.store), "with both locks open, the same notes as the original");
+    let _ = std::fs::remove_dir_all(&src);
+    let _ = std::fs::remove_dir_all(&dst);
+}

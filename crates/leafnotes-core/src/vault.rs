@@ -261,6 +261,25 @@ pub fn key(password: &str, salt_b64: &str) -> Result<Key, VaultError> {
     derive_key_with(password, salt_b64, &KdfParams::CURRENT)
 }
 
+/// A section key that was kept outside this process (wrapped by the Android key store for
+/// fingerprint unlock) and handed back as raw bytes. It gets the KDF settings of `lock`, so sealing
+/// writes the same header. `raw` is scrubbed whatever happens. Only `v = 1` locks: a legacy PBKDF2
+/// key never seals, and is never kept.
+pub fn restore_key(raw: &mut [u8], lock: &Lock) -> Result<Key, VaultError> {
+    let res = (|| {
+        let info = inspect(lock)?;
+        if info.v != V_ARGON2 || raw.len() != 32 {
+            return Err(VaultError::BadKey);
+        }
+        Key::derive_into(info.kdf, |k| {
+            k.copy_from_slice(raw);
+            Ok(())
+        })
+    })();
+    raw.zeroize();
+    res
+}
+
 /// A new 128-bit salt (once per locked section).
 pub fn new_salt() -> Result<String, VaultError> {
     Ok(b64().encode(random::<16>()?))
@@ -377,6 +396,33 @@ mod tests {
     }
     fn titles(pages: &[Page]) -> Vec<&str> {
         pages.iter().map(|p| p.title.as_str()).collect()
+    }
+
+    #[test]
+    fn a_key_kept_outside_comes_back_with_the_locks_settings_and_the_raw_copy_is_scrubbed() {
+        let salt = new_salt().unwrap();
+        let k = derive_key_with("pw", &salt, &CHEAP).unwrap();
+        let pages = vec![Page::new("Kept")];
+        let lock = seal(&k, 5, &salt, &pages).unwrap();
+        let mut raw = k.as_bytes().to_vec();
+        let back = restore_key(&mut raw, &lock).unwrap();
+        assert!(raw.iter().all(|&b| b == 0), "the raw bytes are scrubbed");
+        assert_eq!(back.kdf(), Some(CHEAP), "seals with the lock's own header");
+        assert_eq!(titles(&open(&back, 5, &lock).unwrap()), ["Kept"]);
+        let resealed = seal(&back, 5, &salt, &pages).unwrap();
+        assert_eq!(resealed.kdf, lock.kdf);
+        // the wrong length, a legacy lock, a damaged lock: refused, and still scrubbed
+        let mut short = vec![7u8; 31];
+        assert!(restore_key(&mut short, &lock).is_err());
+        assert!(short.iter().all(|&b| b == 0));
+        let legacy = seal_v0_for_test(&derive_key("pw", &salt, V_PBKDF2).unwrap(), &salt, &pages).unwrap();
+        let mut raw = vec![1u8; 32];
+        assert!(matches!(restore_key(&mut raw, &legacy), Err(VaultError::BadKey)));
+        assert!(raw.iter().all(|&b| b == 0));
+        let mut damaged = lock.clone();
+        damaged.nonce = "x".into();
+        let mut raw = vec![1u8; 32];
+        assert!(restore_key(&mut raw, &damaged).is_err() && raw.iter().all(|&b| b == 0));
     }
 
     #[test]

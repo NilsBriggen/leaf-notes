@@ -99,6 +99,8 @@ pub(crate) enum ActiveModal {
     /// Something was shared into the app: where should it go?
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     Share(crate::share::ShareDraft),
+    /// Save or restore an encrypted `.leafbak` backup: its password, and its job while it runs.
+    Leafbak(crate::vaultbak::BackupPrompt),
 }
 
 impl ActiveModal {
@@ -123,12 +125,18 @@ impl ActiveModal {
             Self::Trash => 16,
             Self::Shortcuts => 17,
             Self::Share(_) => 18,
+            Self::Leafbak(_) => 19,
         }
     }
 
     /// True for dialogs that require an explicit answer and must not be dismissed by Esc/Back.
     pub(crate) fn blocks_escape(&self) -> bool {
-        matches!(self, Self::SyncAsk { .. })
+        match self {
+            Self::SyncAsk { .. } => true,
+            // a backup or restore that is running finishes (or fails) in its dialog
+            Self::Leafbak(p) => p.busy(),
+            _ => false,
+        }
     }
 }
 
@@ -149,6 +157,12 @@ impl ModalStack {
 
     pub(crate) fn pop(&mut self) -> Option<ActiveModal> {
         self.stack.pop()
+    }
+
+    /// Keep only the modals `keep` says yes to (the others are dropped, and with them what they hold).
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn retain(&mut self, keep: impl FnMut(&ActiveModal) -> bool) {
+        self.stack.retain(keep);
     }
 
     /// Push a modal on top; if the same modal kind is already in the stack, replace/bring it to top.
@@ -696,6 +710,12 @@ pub(crate) struct LockState {
     pub ring: u64,
     /// Attachments folder for an app that isn't saved to the data folder (tests).
     pub files_dir: Option<PathBuf>,
+    /// Fingerprint unlock (Android key store; nothing on the desktop). See biometric.rs.
+    pub bio: Box<dyn crate::biometric::BioStore>,
+    /// The section on screen is closed and opens with a fingerprint: the unlock box offers it.
+    pub bio_here: bool,
+    /// Its fingerprint button was pressed this frame.
+    pub bio_go: bool,
 }
 
 impl LockState {
@@ -709,6 +729,9 @@ impl LockState {
             last_input: now_f(),
             ring: new_id(),
             files_dir: None,
+            bio: crate::biometric::platform(),
+            bio_here: false,
+            bio_go: false,
         }
     }
 }

@@ -976,6 +976,12 @@ fn locked_view(ui: &mut egui::Ui, st: &mut St) -> Option<String> {
         {
             go = true;
         }
+        if !busy && st.locks.bio_here {
+            ui.add_space(4.0);
+            if ui.add(crate::touch::button(ti(icons::LOCK, "Unlock with fingerprint")).min_tap(Vec2::new(140.0, 34.0))).clicked() {
+                st.locks.bio_go = true;
+            }
+        }
     });
     go.then(|| std::mem::take(&mut st.locks.unlock_pw))
 }

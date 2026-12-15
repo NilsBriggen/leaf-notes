@@ -240,21 +240,53 @@ jobs:
           name: LeafNotes-android
           path: LeafNotes-${{ env.VERSION }}-arm64.apk
 
+  provenance:
+    # Every build, not only releases: SHA256SUMS and a SLSA provenance file (tools/provenance.py) for the files
+    # this run built, so a test build downloaded from the Actions page can be checked and traced to its commit too.
+    # (Not named LeafNotes-*: the release job makes and signs its own.)
+    needs: [sbom, appimage, msi, apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && echo "RUSTC_VERSION=$(rustc -V)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: LeafNotes-*
+          merge-multiple: true
+      - name: Provenance and checksums
+        run: |
+          python3 tools/provenance.py dist dist/build-provenance.json
+          cd dist && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-provenance
+          path: |
+            dist/SHA256SUMS
+            dist/build-provenance.json
+          if-no-files-found: error
+
   release:
     # tag a version (git tag v0.1.0 && git push --tags) to publish the three files as a release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [audit, deny, sbom, appimage, msi, apk]
+    needs: [audit, deny, sbom, appimage, msi, apk, provenance]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       # Sigstore keyless signing of SHA256SUMS: GitHub's OIDC token proves "this workflow, this tag"
       id-token: write
+      # the SLSA build provenance attestation (actions/attest-build-provenance), stored with the repository
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             CHANGELOG.md
             Cargo.toml
+            Cargo.lock
+            rust-toolchain.toml
+            tools/provenance.py
           sparse-checkout-cone-mode: false
       - name: The tag matches the app's version
         # the app shows (and compares updates against) the Cargo.toml version: a tag that differs would mislabel it
@@ -274,13 +306,38 @@ jobs:
           pattern: LeafNotes-*
           merge-multiple: true
       - name: Checksums
-        # so a download can be checked: sha256sum -c SHA256SUMS (the SBOM is one of the files)
+        # so a download can be checked: sha256sum -c SHA256SUMS (the SBOM and the provenance are among the files)
         run: |
           cd dist
           ls -l
           for f in AppImage msi apk cdx.json; do ls ./*."$f" > /dev/null || { echo "::error::no .$f file to release"; exit 1; }; done
+          # which commit, workflow run and toolchain built these exact bytes (SLSA v1, see tools/provenance.py)
+          V="${GITHUB_REF_NAME#v}"
+          RUSTC_VERSION="$(cd .. && rustup toolchain install > /dev/null && rustc -V)" python3 ../tools/provenance.py . "LeafNotes-$V.provenance.json"
           sha256sum -- * > SHA256SUMS
           sha256sum -c SHA256SUMS
+      - name: SLSA build provenance attestation
+        # signed by GitHub with this workflow's identity (Sigstore), recorded in the public transparency log;
+        # check a download with: gh attestation verify FILE --repo NilsBriggen/leaf-notes
+        id: attest
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/LeafNotes-*
+      - name: Keep the attestation with the release files
+        run: cp "${{ steps.attest.outputs.bundle-path }}" "dist/LeafNotes-${GITHUB_REF_NAME#v}.intoto.sigstore.json"
+      - name: Verify the attestation, as a downloader would
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          for f in ./LeafNotes-*.apk ./LeafNotes-*.msi ./LeafNotes-*.AppImage; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml"
+          done
+          # a changed file must fail
+          cp ./LeafNotes-*.apk "$RUNNER_TEMP/tampered.apk" && printf 'x' >> "$RUNNER_TEMP/tampered.apk"
+          if gh attestation verify "$RUNNER_TEMP/tampered.apk" --repo "$GITHUB_REPOSITORY" 2>/dev/null; then
+            echo "::error::a tampered APK verified"; exit 1
+          fi
       # pinned: installs cosign v3.1.5 (verified that tag exists, 2026-12)
       - uses: sigstore/cosign-installer@v4.1.4
       - name: Sign the checksums

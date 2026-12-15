@@ -84,6 +84,7 @@ public class LeafActivity extends NativeActivity {
         // lifecycle lines under one tag: tools/android-smoke.sh counts them to prove an activity relaunch really happened
         Log.i("LeafNotes", "onCreate (pid " + android.os.Process.myPid() + ", restored: " + (state != null) + ")");
         super.onCreate(state);
+        bio = new BioVault(this);
         edgeToEdge();
         // the keyboard talks to this view (see ImeView); it is invisible and only takes focus while a text field is edited
         ime = new ImeView(this);
@@ -539,5 +540,30 @@ public class LeafActivity extends NativeActivity {
             c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
             return new String(c.doFinal(all, 12, all.length - 12), "UTF-8");
         } catch (Exception e) { return ""; }
+    }
+
+    // ---- fingerprint unlock of locked sections (BioVault; the rules are in src/biometric.rs) ----
+
+    private BioVault bio;
+
+    public boolean bioAvailable() { return bio != null && bio.available(); }
+    public boolean bioEnrolled(long section, String salt) { return bio != null && bio.enrolled(section, salt); }
+    /** key: a copy made for this call by the native side; BioVault wipes it. */
+    public void bioEnroll(long section, String salt, byte[] key) { if (bio != null) bio.enroll(section, salt, key); else java.util.Arrays.fill(key, (byte) 0); }
+    public void bioUnlock(long section) { if (bio != null) bio.unlock(section); }
+    public String bioTake() { String s = bio == null ? null : bio.take(); return s == null ? "" : s; }
+    public byte[] bioTakeKey(long section) { return bio == null ? null : bio.takeKey(section); }
+    public void bioForget(long section) { if (bio != null) bio.forget(section); }
+
+    @Override protected void onPause() {
+        // a key unwrapped but not yet taken is wiped; a prompt on screen (which can pause the activity) stays up
+        if (bio != null && !bio.prompting) bio.wipe();
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        // out of sight: no prompt stays up and no key material is left on this side
+        if (bio != null) bio.cancel();
+        super.onStop();
     }
 }

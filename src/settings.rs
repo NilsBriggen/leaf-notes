@@ -14,6 +14,8 @@ impl NotesApp {
         let mut compare: Option<(u64, u64)> = None;
         #[allow(unused_mut)]
         let (mut restore, mut import, mut backup_to): (Option<std::path::PathBuf>, Vec<std::path::PathBuf>, Option<std::path::PathBuf>) = (None, vec![], None);
+        // the encrypted backup: where to save one, or which one to restore
+        let mut leafbak: Option<crate::vaultbak::BakMode> = None;
         #[cfg_attr(target_os = "android", allow(unused_mut))]
         let mut pdfs: Vec<std::path::PathBuf> = vec![];
         let before = self.st.p.clone();
@@ -454,6 +456,23 @@ impl NotesApp {
                                 #[cfg(target_os = "android")]
                                 if ui.button(tr("Restore…")).clicked() { let _ = crate::droid::pick(4, "application/json,*/*", false); }
                             });
+                            row(ui, "Encrypted backup", "Everything in one file under a password of its own: notebooks, page history, pictures, PDFs and recordings. Restoring one replaces your notes.", |ui| {
+                                let _ = &ui;
+                                #[cfg(not(target_os = "android"))]
+                                {
+                                    if ui.button(tr("Save an encrypted backup…")).clicked() {
+                                        if let Some(p) = rfd::FileDialog::new().set_file_name(crate::vaultbak::default_name()).add_filter("Leaf Notes encrypted backup", &["leafbak"]).save_file() { leafbak = Some(crate::vaultbak::BakMode::Export(p)); }
+                                    }
+                                    if ui.button(tr("Restore an encrypted backup…")).clicked() {
+                                        if let Some(p) = rfd::FileDialog::new().add_filter("Leaf Notes encrypted backup", &["leafbak"]).pick_file() { leafbak = Some(crate::vaultbak::BakMode::Restore { src: p, temp: false }); }
+                                    }
+                                }
+                                #[cfg(target_os = "android")]
+                                {
+                                    if ui.button(tr("Save an encrypted backup…")).clicked() { let d = data_dir().join("exports"); let _ = std::fs::create_dir_all(&d); leafbak = Some(crate::vaultbak::BakMode::Export(d.join(crate::vaultbak::default_name()))); }
+                                    if ui.button(tr("Restore an encrypted backup…")).clicked() { let _ = crate::droid::pick(6, "application/octet-stream,*/*", false); }
+                                }
+                            });
                             #[cfg(not(target_os = "android"))]
                             row(ui, "Import PDFs", "Each PDF becomes a page of its own, printed on it to write on (lecture slides).", |ui| {
                                 if ui.button(tr("Files…")).clicked() { if let Some(f) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).pick_files() { pdfs = f; } }
@@ -534,6 +553,9 @@ impl NotesApp {
         }
         if let Some(f) = restore {
             self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None });
+        }
+        if let Some(mode) = leafbak {
+            self.st.modals.push(ActiveModal::Leafbak(crate::vaultbak::BackupPrompt::new(mode)));
         }
         if let Some(path) = backup_to {
             let r = self.write_backup(&path);

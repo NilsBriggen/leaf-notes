@@ -1,6 +1,7 @@
 pub mod ai;
 mod app;
 mod audio;
+mod biometric;
 pub(crate) mod canvas;
 mod chrome;
 mod clip;
@@ -21,6 +22,7 @@ pub(crate) mod stylus;
 mod sync_health;
 mod transcribe;
 mod updates;
+mod vaultbak;
 mod vector_pdf;
 mod welcome;
 // the keyboard bridge: the JNI glue is Android-only, the translation is tested everywhere
@@ -34,6 +36,8 @@ mod ime;
 // window insets and the soft keyboard as Android reports them, and when to show/hide it: the JNI glue is Android-only, the logic is tested everywhere
 #[cfg(any(target_os = "android", test))]
 mod insets;
+#[cfg(test)]
+mod manifest_tests;
 #[cfg(test)]
 mod migration_tests;
 // the generator of those fixtures, compiled with the tests so it can't rot (it runs only from freeze.sh)
@@ -60,7 +64,7 @@ pub(crate) mod state;
 // The headless core lives in `leafnotes-core`; these re-exports keep every `crate::model::…` path working.
 pub(crate) use icons::ti;
 pub(crate) use leafnotes_core::i18n::tr;
-pub use leafnotes_core::{attach, diag, i18n, jobs, lru, model, storage, sync, tf, tfi, tiles, vault};
+pub use leafnotes_core::{attach, diag, i18n, jobs, leafbak, lru, model, storage, sync, tf, tfi, tiles, vault};
 mod bg;
 mod touch;
 pub(crate) use bg::{bg, bg_handle, bg_with};

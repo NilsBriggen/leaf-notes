@@ -72,6 +72,10 @@ name = "android.permission.INTERNET"
 [[package.metadata.android.uses_permission]]
 name = "android.permission.RECORD_AUDIO"
 
+# fingerprint (or face) unlock of locked sections: BiometricPrompt (android/java/.../BioVault.java)
+[[package.metadata.android.uses_permission]]
+name = "android.permission.USE_BIOMETRIC"
+
 [package.metadata.android.application]
 has_code = true
 label = "Leaf Notes"
@@ -81,11 +85,18 @@ theme = "@android:style/Theme.DeviceDefault.NoActionBar"
 
 [package.metadata.android.application.activity]
 # Android avoids restarting the screen where it can: rotation, dark mode, language and size changes are handled in place.
+# Samsung DeX and multi-window add their own: a freely resized window (screenSize, smallestScreenSize, screenLayout), a
+# move between the tablet and a DeX monitor (density, touchscreen: finger to mouse and back, colorMode: another panel),
+# a keyboard and mouse plugged in (keyboard, navigation). Handled in place, the app lives on with everything in memory
+# (the note being typed, a stroke under the pen, undo, opened locked sections); a restart would cost all of that
+# (src/headless.rs, "DeX"; src/manifest_tests.rs keeps this list complete).
 # Some changes can't be opted out of (CONFIG_ASSETS_PATHS, 0x80000000: a font/theme overlay, wallpaper or Material You change,
 # an update while the app is open): the activity is destroyed and created again, which now works (see the Destroy handling
 # in vendor/winit's Android backend and `android_main`: it saves, returns, and the next activity starts again in the same process).
-config_changes = "orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+config_changes = "orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|colorMode|fontScale|locale|layoutDirection"
 orientation = "unspecified"
+# freeform windows, split screen and DeX (the default from Android 7 on; said out loud so it can't be lost)
+resizeable_activity = true
 # a small Java subclass (android/java, added by tools/android-java.sh) for the file picker,
 # sharing into the app, opening attachments and the key store
 name = "org.leafnotes.app.LeafActivity"
@@ -102,6 +113,16 @@ data = [{ mime_type = "image/*" }, { mime_type = "application/pdf" }, { mime_typ
 [[package.metadata.android.application.activity.intent_filter]]
 actions = ["android.intent.action.MAIN"]
 categories = ["android.intent.category.LAUNCHER"]
+
+# Samsung DeX: keep the process (and so the open notes) when the window moves between the tablet and a monitor of
+# another density, instead of the system restarting it
+[[package.metadata.android.application.activity.meta_data]]
+name = "com.samsung.android.keepalive.density"
+value = "true"
+
+[[package.metadata.android.application.meta_data]]
+name = "com.samsung.android.multidisplay.keep_process_alive"
+value = "true"
 
 [profile.release]
 opt-level = 2
