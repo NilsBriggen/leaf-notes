@@ -930,6 +930,34 @@ pub(crate) fn open_path(p: &std::path::Path) {
     open_path_named(p, &name);
 }
 
+/// Open an attachment in another app. One of an opened locked section is encrypted on disk: the
+/// other app gets a decrypted copy, which goes again once no locked section is open.
+pub(crate) fn open_attachment(file: &str, display: &str) {
+    let p = crate::model::files_path(file);
+    if !opens_elsewhere(file, true) {
+        return;
+    }
+    let name = if display.trim().is_empty() { crate::attach::plain_name(file) } else { display.to_string() };
+    match crate::attach::for_other_app(&p, &name) {
+        Ok(q) => open_path_named(&q, &name),
+        Err(_) => open_path_named(&p, &name),
+    }
+}
+
+/// Whether "Open" may hand this attachment to another app. Not an encrypted one on Android: Android
+/// opens files through a copy in Downloads, which would leave it there unencrypted for good.
+/// `look`: also read the file's header (a picture turned in a locked section keeps a plain-looking name).
+pub(crate) fn opens_elsewhere(file: &str, look: bool) -> bool {
+    if !cfg!(target_os = "android") {
+        return true;
+    }
+    !(crate::attach::is_sealed_name(file) || look && crate::attach::sealed_with(&crate::model::files_path(file)).is_some())
+}
+
+/// Why "Open" is greyed out for a locked section's file on Android.
+pub(crate) const NO_OPEN_ELSEWHERE: &str =
+    "Files of a locked section stay inside Leaf Notes on Android: opening them elsewhere would leave an unencrypted copy in Downloads.";
+
 pub(crate) fn open_path_named(p: &std::path::Path, name: &str) {
     #[cfg(target_os = "linux")]
     {

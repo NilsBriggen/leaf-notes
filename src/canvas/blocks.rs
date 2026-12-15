@@ -1,7 +1,7 @@
 //! Free-placed note blocks: floating toolbar, menus, text, math, checklists, tables, code, images, files, links.
 
 use super::popup::{apply_popup, popup_items, popup_query, popup_ui, set_cursor};
-use super::{open_path, open_path_named, printout_page_num};
+use super::{open_attachment, opens_elsewhere, printout_page_num, NO_OPEN_ELSEWHERE};
 use crate::*;
 use eframe::egui::{FontId, Rect, RichText, Sense};
 
@@ -287,24 +287,21 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
     }
     match &b.kind {
         Kind::Image { file } => {
-            if ui.button(tr("↗  Open picture")).clicked() {
-                open_path(&files_path(file));
+            if ui.add_enabled(opens_elsewhere(file, true), egui::Button::new(tr("↗  Open picture"))).on_disabled_hover_text(tr(NO_OPEN_ELSEWHERE)).clicked() {
+                open_attachment(file, "");
                 ui.close();
             }
             let printout = printout_page_num(file).is_some();
             if !printout && ui.button(tr("↻  Rotate a quarter turn")).clicked() {
                 let to = format!("{}.png", new_id());
-                let ok = image::ImageReader::open(files_path(file))
-                    .ok()
-                    .and_then(|r| r.with_guessed_format().ok())
-                    .and_then(|r| r.decode().ok())
+                let src = files_path(file);
+                // a picture of an opened locked section stays encrypted when turned
+                let like = crate::attach::sealed_with(&src);
+                let ok = crate::attach::image(&src)
                     .map(|i| {
-                        let dst = files_path(&to);
-                        let saved = i.rotate90().save(&dst).is_ok();
-                        if saved {
-                            crate::storage::set_private_perms(&dst);
-                        }
-                        saved
+                        let mut png = Vec::new();
+                        i.rotate90().write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).is_ok()
+                            && crate::attach::write_like(&files_path(&to), &png, like).is_ok()
                     })
                     .unwrap_or(false);
                 if ok {
@@ -318,8 +315,8 @@ fn block_menu_items(ui: &mut egui::Ui, b: &mut Block, act: &mut BlockAction, rot
             }
         }
         Kind::File { file, name, .. } => {
-            if ui.button(tr("↗  Open file")).clicked() {
-                open_path_named(&files_path(file), name);
+            if ui.add_enabled(opens_elsewhere(file, true), egui::Button::new(tr("↗  Open file"))).on_disabled_hover_text(tr(NO_OPEN_ELSEWHERE)).clicked() {
+                open_attachment(file, name);
                 ui.close();
             }
         }
@@ -1016,7 +1013,7 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                 None if st.canvas.capture.is_some() => {
                     // Synchronous fallback during tile capture so exported PDFs never contain a loading placeholder.
                     let loaded = (|| -> Option<(egui::TextureHandle, usize)> {
-                        let mut img = image::ImageReader::open(files_path(file)).ok()?.with_guessed_format().ok()?.decode().ok()?;
+                        let mut img = crate::attach::image(&files_path(file))?;
                         if img.width().max(img.height()) > 4096 {
                             img = img.resize(4096, 4096, image::imageops::FilterType::Triangle);
                         }
@@ -1071,8 +1068,8 @@ fn block_body(ui: &mut egui::Ui, b: &mut Block, st: &mut St, active: bool, typin
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("📄").size(24.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(tr("Open")).clicked() {
-                            open_path_named(&files_path(file), name);
+                        if ui.add_enabled(opens_elsewhere(file, false), egui::Button::new(tr("Open"))).on_disabled_hover_text(tr(NO_OPEN_ELSEWHERE)).clicked() {
+                            open_attachment(file, name);
                         }
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                             ui.add(egui::Label::new(RichText::new(&*name).strong()).truncate());

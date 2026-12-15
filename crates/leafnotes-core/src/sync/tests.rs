@@ -263,3 +263,67 @@ fn a_cancelled_sync_changes_nothing_and_a_later_one_still_works() {
     assert!(shared.join("LeafNotes/library.json").exists());
     assert!(!is_cancelled("Another device kept syncing"));
 }
+
+/// A locked section's pictures leave the device only encrypted: the shared copy and the other
+/// device get the encrypted file, which opens there once the section is unlocked; the plain original
+/// (left behind until the next save) never goes up.
+#[test]
+fn locked_section_attachments_sync_only_encrypted() {
+    let shared = tmp("enc-shared");
+    let (a, b) = (tmp("enc-a"), tmp("enc-b"));
+    let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), ..Default::default() };
+    std::fs::create_dir_all(a.join("files")).unwrap();
+    std::fs::write(a.join("files/5.png"), b"secret pixels").unwrap();
+    let salt = crate::vault::new_salt().unwrap();
+    let key = crate::vault::key("correct horse", &salt).unwrap();
+    let fkey = crate::attach::file_key(&key, &salt);
+    let ring = new_id();
+    crate::attach::set_keys(ring, [fkey.clone()]);
+    let mut store = sample();
+    let sec = &mut store.notebooks[0].sections[0];
+    let mut pages = vec![Page { blocks: vec![block(0.0, 0.0, 200.0, Kind::Image { file: "5.png".into() })], ..Page::new("Diary") }];
+    let renamed = crate::attach::seal_page_files(&mut pages, &a.join("files"), &fkey, None);
+    let sealed_name = renamed["5.png"].clone();
+    sec.lock = Some(crate::vault::seal(&key, sec.id, &salt, &pages).unwrap());
+    sec.locked_files = collect_page_files(&pages);
+    sec.pages = vec![sec.placeholder()];
+
+    let Ok(Outcome::Synced { store: sa, up: 1, .. }) = run(&cfg, &a, &store, None, false) else { panic!("one file goes up") };
+    let up: Vec<String> = std::fs::read_dir(shared.join("LeafNotes/files")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    assert_eq!(up, std::slice::from_ref(&sealed_name), "only the encrypted copy is shared");
+    let raw = std::fs::read(shared.join("LeafNotes/files").join(&sealed_name)).unwrap();
+    assert!(!raw.windows(6).any(|w| w == b"secret"), "no plain bytes in the shared folder");
+
+    let Ok(Outcome::Synced { store: sb, down: 1, .. }) = run(&cfg, &b, &sample(), Some(First::UseShared), false) else { panic!("join") };
+    assert!(same(&sa, &sb));
+    assert_eq!(crate::attach::read(&b.join("files").join(&sealed_name)).unwrap()[..], b"secret pixels"[..], "opens on the other device with the section's key");
+    crate::attach::set_keys(ring, []);
+    assert!(crate::attach::read(&b.join("files").join(&sealed_name)).is_err(), "and not without it");
+    // once saved, the plain original on the first device goes too
+    assert_eq!(crate::storage::remove_stale_plaintexts(&a, &sa), 1);
+    assert!(!a.join("files/5.png").exists());
+    for d in [shared, a, b] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The folder lease leaves nothing behind after a round, and a sync round is written to the
+/// diagnostics log without the folder's path.
+#[test]
+fn folder_rounds_release_the_lease_and_log_redacted() {
+    let shared = tmp("diag-shared");
+    let a = tmp("diag-a");
+    let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), ..Default::default() };
+    assert!(matches!(run(&cfg, &a, &sample(), None, false), Ok(Outcome::Synced { .. })));
+    assert!(!shared.join("LeafNotes/.sync.lease").exists(), "lease released");
+    let log = std::fs::read_to_string(crate::diag::log_path(&a)).unwrap();
+    assert!(log.contains(" start via=folder") && log.contains(" done up=0"), "{log}");
+    assert!(!log.contains(&shared.display().to_string()) && !log.contains(&a.display().to_string()), "{log}");
+    let missing = SyncSettings { folder: shared.join("nope").display().to_string(), ..cfg.clone() };
+    assert!(run(&missing, &a, &sample(), None, false).is_err());
+    let log = std::fs::read_to_string(crate::diag::log_path(&a)).unwrap();
+    assert!(log.lines().last().unwrap().contains(" error The folder <sync folder> doesn't exist."), "{log}");
+    for d in [shared, a] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

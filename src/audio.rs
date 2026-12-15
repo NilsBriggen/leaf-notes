@@ -309,9 +309,10 @@ impl Recorder {
     }
 }
 
-/// Read one of our WAV files back as samples (used for transcription and tests).
+/// Read one of our WAV files back as samples (used for transcription and tests). Recordings of
+/// opened locked sections are decrypted on the way (attach.rs).
 pub fn load_wav(path: &Path) -> Result<Vec<i16>, String> {
-    let b = std::fs::read(path).map_err(|e| e.to_string())?;
+    let b = crate::attach::read(path).map_err(|e| e.to_string())?;
     if b.len() < 44 || &b[..4] != b"RIFF" {
         return Err(crate::tr("Not a recording file").into());
     }
@@ -321,9 +322,9 @@ pub fn load_wav(path: &Path) -> Result<Vec<i16>, String> {
 /// Inspect a WAV file header without reading its PCM payload into RAM.
 /// Returns `(total_samples, sample_rate)`.
 fn inspect_wav(path: &Path) -> Result<(usize, u32), String> {
-    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let meta = f.metadata().map_err(|e| e.to_string())?;
-    if meta.len() < 44 {
+    let mut f = crate::attach::open(path).map_err(|e| e.to_string())?;
+    let len = f.len().map_err(|e| e.to_string())?;
+    if len < 44 {
         return Err(crate::tr("Not a recording file").into());
     }
     let mut hdr = [0u8; 44];
@@ -332,7 +333,7 @@ fn inspect_wav(path: &Path) -> Result<(usize, u32), String> {
         return Err(crate::tr("Not a recording file").into());
     }
     let rate = u32::from_le_bytes([hdr[24], hdr[25], hdr[26], hdr[27]]).max(1);
-    let total_samples = ((meta.len() - 44) / 2) as usize;
+    let total_samples = ((len - 44) / 2) as usize;
     Ok((total_samples, rate))
 }
 
@@ -352,7 +353,7 @@ fn spawn_wav_reader(
 ) -> Result<(Receiver<AudioChunk>, std::thread::JoinHandle<()>), String> {
     let (tx, rx) = sync_channel::<AudioChunk>(16); // max ~256 KiB buffered
     let handle = crate::jobs::spawn_service("wav-reader", move || {
-        let Ok(mut file) = std::fs::File::open(&path) else {
+        let Ok(mut file) = crate::attach::open(&path) else {
             return;
         };
         let mut cur_gen = 0u64;

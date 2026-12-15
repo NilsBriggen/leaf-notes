@@ -20,12 +20,24 @@ mod transcribe;
 mod updates;
 mod welcome;
 // the keyboard bridge: the JNI glue is Android-only, the translation is tested everywhere
+#[cfg(test)]
+mod backup_tests;
+#[cfg(test)]
+mod crypto_kat_tests;
+pub mod headless;
 #[cfg(any(target_os = "android", test))]
 mod ime;
 // window insets and the soft keyboard as Android reports them, and when to show/hide it: the JNI glue is Android-only, the logic is tested everywhere
-pub mod headless;
 #[cfg(any(target_os = "android", test))]
 mod insets;
+#[cfg(test)]
+mod migration_tests;
+// the generator of those fixtures, compiled with the tests so it can't rot (it runs only from freeze.sh)
+#[cfg(test)]
+#[path = "../tools/fixtures/gen_fixture.rs"]
+mod fixture_gen;
+#[cfg(test)]
+mod fixture_hook;
 /// The Android palm guard is plain logic; the desktop test build runs its unit tests from here.
 #[cfg(test)]
 #[allow(dead_code)]
@@ -43,7 +55,7 @@ pub(crate) mod state;
 
 // The headless core lives in `leafnotes-core`; these re-exports keep every `crate::model::…` path working.
 pub(crate) use leafnotes_core::i18n::tr;
-pub use leafnotes_core::{i18n, jobs, lru, model, storage, sync, tf, tiles, vault};
+pub use leafnotes_core::{attach, diag, i18n, jobs, lru, model, storage, sync, tf, tiles, vault};
 mod bg;
 mod touch;
 pub(crate) use bg::{bg, bg_handle, bg_with};
@@ -665,6 +677,10 @@ impl NotesApp {
         #[cfg(target_os = "android")]
         if persist {
             let _ = std::fs::remove_dir_all(data_dir().join("exports"));
+        }
+        // decrypted copies of locked-section attachments made for other apps never outlive a session
+        if persist && instance.is_ok() {
+            attach::clear_opened();
         }
         let (load_msg, store_ok) = if instance.is_err() {
             (Some(tr("⚠ Leaf Notes is already open in another window. This window shows your notes but doesn't save them.").to_string()), false)

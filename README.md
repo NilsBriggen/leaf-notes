@@ -29,9 +29,20 @@ Every push to `main` builds three files under **Actions ▸ Build ▸ Artifacts*
 
 Push a version tag (`git tag v0.1.0 && git push --tags`) to publish the three files as a GitHub release. Its description comes from that version's section in [CHANGELOG.md](CHANGELOG.md), so add the section first (the release stops if it's missing).
 
+Each release also has a CycloneDX SBOM (`LeafNotes-<version>.cdx.json`: every crate in the app, for all platforms, checked against `Cargo.lock` by `tools/sbom-check.py`) and `SHA256SUMS` for all its files, signed with [Sigstore](https://www.sigstore.dev) by the release workflow itself (no key to keep: the signature names this repository, `build.yml` and the tag). To check a download, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) installed and `SHA256SUMS` and `SHA256SUMS.sigstore.json` next to it:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/NilsBriggen/leaf-notes/.github/workflows/build.yml@refs/tags/v<version> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Upgrades are tested against notes folders written by older releases (`src/fixtures/`, `src/migration_tests.rs`). When a release ships, freeze one for it with `sh tools/fixtures/freeze.sh v<version> v<version>` and add it to the list in `src/migration_tests.rs`; never regenerate an existing one.
+
 ## Build from source
 
-You need [Rust](https://rustup.rs). On Linux, also the ALSA headers (`libasound2-dev` / `alsa-lib-devel`).
+You need [Rust](https://rustup.rs); `rust-toolchain.toml` pins the compiler version, and rustup fetches it on the first build. On Linux, also the ALSA headers (`libasound2-dev` / `alsa-lib-devel`).
 
 ```sh
 cargo run --release
@@ -54,7 +65,11 @@ height and the number of finger targets under 44 dp may not get worse at those s
 mobile-layout cards tighten them toward 70 % in portrait and zero small targets. `layout_report` lists the offenders:
 `cargo test --release layout_report -- --ignored --nocapture`.
 
-Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk`):
+CI builds with `--locked` (exactly the versions in `Cargo.lock`) and runs `cargo audit` on every push and pull request: a known vulnerability rated high or critical (or one that has no rating) fails the build and blocks a release (`tools/audit-gate.py`). It also runs `cargo deny --locked check` (`deny.toml`: advisories, licences, banned duplicates/wildcards, crate sources); an error there fails the build and blocks a release too, and every accepted exception is listed in `deny.toml` with its reason.
+
+Every night (and by hand from the Actions tab), `android-smoke.yml` builds an x86_64 APK, boots Android emulators (API 26 and 34), installs it, starts Leaf Notes, taps around and fails on a crash, a native crash, an ANR or the app not staying in front. Logcat, a screenshot and the verdict are kept as artifacts. The same check against a local emulator: `sh tools/android-smoke.sh LeafNotes.apk` (build with `cargo apk build --release --lib --target x86_64-linux-android`, then `tools/android-java.sh`).
+
+Android (needs the Android SDK, NDK 27 and `cargo install cargo-apk --version 0.10.0 --locked`):
 
 ```sh
 rustup target add aarch64-linux-android
@@ -110,7 +125,7 @@ For Google Drive, the Google Cloud project also needs the **Google Drive API** t
 - `backups/`: a copy of the notes from each of the last 7 days (Settings ▸ Your data ▸ Daily backups)
 - `.lock`: held while Leaf Notes is open, so a second window doesn't save over the first
 
-Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups. The pages of locked sections are stored, synced and backed up only in encrypted form; pictures, PDFs and recordings on them are not encrypted.
+Every file is written safely (a temporary file, then a rename), and a damaged file costs one page, never everything. Older versions stored everything in `notebooks.json`; it is split up on the first start and kept as `notebooks.json.before-split`. Settings ▸ Your data saves and restores backups. The pages of locked sections are stored, synced and backed up only in encrypted form, and so are the pictures, PDFs and recordings on them (`files/<name>_e<key id>.<ext>`, AES-256-GCM in 64 KiB chunks under a key derived from the section's). Settings ▸ Sync ▸ Sync diagnostics keeps a redacted log of sync rounds in `logs/sync.log`.
 
 Your AI key, WebDAV password and Google sign-in are kept in the system keyring: Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring, KWallet). The settings files keep an empty field. On Android they are encrypted with a key held by Android's key store. If no keyring is running on Linux, they stay in the app's own folder.
 

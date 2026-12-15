@@ -1,0 +1,52 @@
+# cargo-deny policy for LeafNotes (GPL-3.0-only): advisories, licences, bans and sources.
+# CI runs `cargo deny --locked check` in the `deny` job of build.yml on every push and pull request,
+# and a release needs it. Any error below fails the run.
+# Every exception says why it is there. Remove it when the reason goes away.
+
+[advisories]
+# Every vulnerability is an error, and so is an unsound crate anywhere in the tree or a yanked crate
+# in Cargo.lock (`cargo update -p <crate>` almost always fixes that).
+# Unmaintained: an error only for our own direct dependencies. The transitive ones (today zvariant,
+# zvariant_derive and zbus_names 4.x, pulled in by keyring's secret-service backend) can't be fixed
+# here; the `audit` job reports them as warnings. Revisit when keyring moves to zbus 5.
+# To accept an advisory, add { id = "RUSTSEC-YYYY-NNNN", reason = "…" } here; also pass the same id
+# to the cargo audit step in build.yml so the two gates agree.
+yanked = "deny"
+unsound = "all"
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# Licences of the dependency tree that a GPL-3.0-only program can link: the common permissive ones,
+# Unicode-3.0 (ICU data), BSL-1.0, CDLA-Permissive-2.0 (webpki-roots' certificate list) and its own.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Zlib",
+    "BSD-3-Clause",
+    "ISC",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "GPL-3.0-only",
+]
+confidence-threshold = 0.8
+exceptions = [
+    # egui's built-in fonts (Ubuntu-Light, Hack, emoji): fonts may be bundled with any program under
+    # OFL-1.1 and the Ubuntu Font Licence; only for this crate, not as a blanket allowance
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
+
+[bans]
+# ~60 crates are in more than one version, all upstream (egui/winit/zbus/hayro and the windows-sys
+# family). Warn, so a new duplicate shows up without blocking on the ones we can't fix.
+multiple-versions = "warn"
+# A `*` version requirement on a crates.io dependency is an error; the vendored winit path patch is fine.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# crates.io only (plus the vendored path patch); another registry or a git dependency fails the check.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

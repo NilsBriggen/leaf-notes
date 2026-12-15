@@ -4,7 +4,7 @@
 // A failed save must report an error, never abort the writer thread: no panicking calls outside tests.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable))]
 use crate::model::{now_secs, Store};
-use leafnotes_core::storage::{write_atomic, Saver};
+use leafnotes_core::storage::{remove_stale_plaintexts, write_atomic, Saver};
 use std::path::PathBuf;
 
 /// Request sent to the background autosave writer thread.
@@ -78,6 +78,7 @@ impl SaveWorker {
                                 let _ = err_tx.send(e.to_string());
                             }
                             Ok(()) => {
+                                remove_stale_plaintexts(&job.dir, &job.store);
                                 if let Some(name) = job.backup_name {
                                     let bdir = job.dir.join("backups");
                                     if let Ok(b) = serde_json::to_vec(&job.store) {

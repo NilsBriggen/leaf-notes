@@ -321,7 +321,7 @@ impl NotesApp {
                             extra = tf!(" (first 60 of {n} pages)", n = n);
                             continue;
                         }
-                        let (w, h) = image::image_dimensions(files_path(name)).unwrap_or((800, 1000));
+                        let (w, h) = crate::attach::image_dimensions(&files_path(name)).unwrap_or((800, 1000));
                         let width = 640.0;
                         let y = {
                             let heights = std::mem::take(&mut self.st.canvas.heights);

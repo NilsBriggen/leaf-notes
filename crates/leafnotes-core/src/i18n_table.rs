@@ -938,7 +938,7 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     // 0.3.2
     ("{name} (deleted page)", "{name} (gelöschte Seite)", "{name} (page supprimée)"),
     ("Couldn't delete this page.", "Diese Seite konnte nicht gelöscht werden.", "Impossible de supprimer cette page."),
-    ("Pictures, PDFs and recordings on these pages are not encrypted.", "Bilder, PDFs und Aufnahmen auf diesen Seiten werden nicht verschlüsselt.", "Les images, PDF et enregistrements de ces pages ne sont pas chiffrés."),
+    ("Pictures, PDFs and recordings on these pages are encrypted with it too.", "Bilder, PDFs und Aufnahmen auf diesen Seiten werden damit ebenfalls verschlüsselt.", "Les images, PDF et enregistrements de ces pages sont aussi chiffrés avec ce mot de passe."),
     ("⚠ Leaf Notes is already open in another window. This window shows your notes but doesn't save them.", "⚠ Leaf Notes ist bereits in einem anderen Fenster geöffnet. Dieses Fenster zeigt deine Notizen, speichert sie aber nicht.", "⚠ Leaf Notes est déjà ouvert dans une autre fenêtre. Cette fenêtre affiche vos notes mais ne les enregistre pas."),
     ("Recovered {n} unfinished recording(s).", "{n} unvollständige Aufnahme(n) wiederhergestellt.", "{n} enregistrement(s) inachevé(s) récupéré(s)."),
     ("⚠ The microphone reported a problem ({e}). The recording may have gaps.", "⚠ Das Mikrofon meldet ein Problem ({e}). Die Aufnahme kann Lücken haben.", "⚠ Le micro signale un problème ({e}). L'enregistrement peut comporter des trous."),
@@ -1177,4 +1177,42 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     ("a new page", "eine neue Seite", "une nouvelle page"),
     ("＋  New page here", "＋  Neue Seite hier", "＋  Nouvelle page ici"),
     ("The old version is now a page of its own, next to the current one.", "Die alte Version ist jetzt eine eigene Seite neben der aktuellen.", "L'ancienne version est maintenant une page à part, à côté de la version actuelle."),
+    // 0.5.0: sync diagnostics
+    ("Sync diagnostics", "Sync-Diagnose", "Diagnostic de synchronisation"),
+    (
+        "A log of what syncing did, without passwords, sign-ins, addresses or note text. Send the report along when syncing misbehaves.",
+        "Ein Protokoll, was die Synchronisierung getan hat – ohne Passwörter, Anmeldungen, Adressen oder Notiztext. Schick den Bericht mit, wenn die Synchronisierung hakt.",
+        "Un journal de ce que la synchronisation a fait, sans mots de passe, connexions, adresses ni texte des notes. Joignez le rapport si la synchronisation fait des siennes.",
+    ),
+    ("Export report…", "Bericht exportieren…", "Exporter le rapport…"),
+    ("Clear log", "Protokoll leeren", "Vider le journal"),
+    ("Sync log cleared.", "Sync-Protokoll geleert.", "Journal de synchronisation vidé."),
+    ("Sync report saved to {path}", "Sync-Bericht gespeichert unter {path}", "Rapport de synchronisation enregistré dans {path}"),
+    ("⚠ Couldn't save the sync report: {e}", "⚠ Der Sync-Bericht konnte nicht gespeichert werden: {e}", "⚠ Impossible d'enregistrer le rapport de synchronisation : {e}"),
+    (
+        "Files of a locked section stay inside Leaf Notes on Android: opening them elsewhere would leave an unencrypted copy in Downloads.",
+        "Dateien eines gesperrten Abschnitts bleiben auf Android in Leaf Notes: In einer anderen App geöffnet, bliebe eine unverschlüsselte Kopie in den Downloads.",
+        "Sur Android, les fichiers d'une section verrouillée restent dans Leaf Notes : les ouvrir ailleurs laisserait une copie non chiffrée dans Téléchargements.",
+    ),
+    // 0.5.0: What's new
+    (
+        "Pictures, PDFs and recordings in locked sections are now encrypted with the section's password too, on this device and wherever they sync.",
+        "Bilder, PDFs und Aufnahmen in gesperrten Abschnitten werden jetzt ebenfalls mit dem Passwort des Abschnitts verschlüsselt – auf diesem Gerät und überall, wohin sie synchronisiert werden.",
+        "Les images, PDF et enregistrements des sections verrouillées sont désormais eux aussi chiffrés avec le mot de passe de la section, sur cet appareil et partout où ils sont synchronisés.",
+    ),
+    (
+        "Safer syncing through Dropbox, Syncthing or a network folder: clock differences between devices can no longer let two syncs collide or block syncing.",
+        "Sichereres Synchronisieren über Dropbox, Syncthing oder einen Netzwerkordner: Abweichende Uhren der Geräte lassen keine zwei Synchronisierungen mehr kollidieren und blockieren sie nicht mehr.",
+        "Synchronisation plus sûre via Dropbox, Syncthing ou un dossier réseau : des horloges décalées entre appareils ne peuvent plus faire se heurter deux synchronisations ni les bloquer.",
+    ),
+    (
+        "Settings ▸ Sync keeps a diagnostics log you can export as a report, without passwords, sign-ins or note text.",
+        "Einstellungen ▸ Synchronisierung führt ein Diagnose-Protokoll, das du als Bericht exportieren kannst – ohne Passwörter, Anmeldungen oder Notiztext.",
+        "Paramètres ▸ Synchronisation tient un journal de diagnostic exportable en rapport, sans mots de passe, connexions ni texte des notes.",
+    ),
+    (
+        "Sharing into Leaf Notes asks which page it goes to; writing mode, palm rejection and a floating toolbar make phones and tablets nicer to write on.",
+        "Beim Teilen in Leaf Notes wählst du die Seite; Schreibmodus, Handballenerkennung und eine schwebende Werkzeugleiste machen das Schreiben auf Handy und Tablet angenehmer.",
+        "Partager vers Leaf Notes demande sur quelle page l'ajouter ; le mode écriture, le rejet de la paume et une barre d'outils flottante rendent l'écriture sur téléphone et tablette plus agréable.",
+    ),
 ];

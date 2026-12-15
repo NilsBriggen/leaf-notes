@@ -83,11 +83,11 @@ pub(super) trait Remote {
     }
 }
 
-/// Connect to the place `s` points at.
-pub(super) fn connect(s: &SyncSettings, quick: bool) -> Result<Box<dyn Remote>, String> {
+/// Connect to the place `s` points at. `device`: this device's id (see lease.rs).
+pub(super) fn connect(s: &SyncSettings, device: &str, quick: bool) -> Result<Box<dyn Remote>, String> {
     match s.via {
         Via::Off => Err(crate::tr("Sync is off.").into()),
-        Via::Folder => Ok(Box::new(FolderRemote::connect(s)?)),
+        Via::Folder => Ok(Box::new(FolderRemote::connect(s, device, quick)?)),
         Via::Google => Ok(Box::new(DriveRemote::connect(s, quick)?)),
         Via::WebDav => Ok(Box::new(DavRemote::connect(s, quick)?)),
     }

@@ -14,6 +14,8 @@
 //! failure in storage, sync or the vault must surface as a typed error, never abort a save.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable))]
 
+pub mod attach;
+pub mod diag;
 pub mod error;
 pub mod i18n;
 mod i18n_table;

@@ -38,6 +38,42 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Saving, syncing and locking no longer contain calls that can abort the app (`unwrap`, `expect`, `panic!`): a failure is a typed error with the same message as before. This is enforced by the build (`clippy` denies them outside tests).
 - New tests for who may hold the sync folder and in which order, for one lock or unlock at a time, and for opening locks written by 0.4.1.
 - `tools/prune-worktrees.sh` clears the build folders of finished task worktrees, and `.worktrees/` is no longer picked up by git.
+**Locked sections: fewer traces in memory and on disk** (security review of `vault.rs`, `attach.rs`, key handling and the sync log)
+- Pictures, PDFs and recordings of a page that was deleted from a locked section with 0.4.1 or older stayed plain files: the page sits in the bin as its own sealed section that is never opened again, so nothing encrypted them. They are now encrypted the first time the section they came from is opened, and the plain copies go with the next save.
+- A section key keeps a single copy of itself in memory, scrubbed when it's dropped: keys used to be copied (and the copies left unscrubbed) whenever the list of open sections or the attachment key ring grew, or a key crossed threads. Keys are derived straight into that copy, never through a temporary.
+- Argon2id runs in working memory that is scrubbed afterwards (19 MiB derived from the password; its last block is one hash away from the key), and the `argon2` crate's own temporaries are scrubbed too (its `zeroize` feature).
+- The plain text of a locked section is turned into JSON for encryption in a buffer of the right size from the start; it used to grow by doubling, leaving unscrubbed partial copies of the text behind. Decrypted attachments read whole (recordings for transcription, PDFs for printing and export) are scrubbed when done with.
+- Sync diagnostics redact more: every `key=value` pair of a query or form string (`grant_type=…&refresh_token=…`), a secret written as `token: value` or `password = value`, text in backticks (how serde quotes what it couldn't read) and the WebDAV sign-in in its `Basic` header form.
+- The AES-256-GCM and HKDF-SHA256 behind locked sections and encrypted attachments now come from RustCrypto (`aes-gcm`, `hkdf`, `sha2`, all with `zeroize`) instead of `ring`, so the AES round keys, the hash key and the keyed HMAC state are scrubbed when they are dropped (`ring` kept them). Nothing on disk changes: every earlier notes folder opens as before, checked against locks and files written by the `ring` build and against the published test vectors.
+
+**Upgrades are tested against real old notes folders**
+- `src/fixtures/` holds notes folders written by 0.4.1 and 0.5.0 themselves (`tools/fixtures/freeze.sh` runs the old release's code): locked sections with attachments, a legacy PBKDF2 lock, the bin, page history, flashcard progress and a backup file. The tests open each with this version, check every page, block, stroke and attachment byte against what the old version had, upgrade it, reload it, and check that nothing of a locked section is readable anywhere in the folder afterwards.
+
+**Releases come with an SBOM and signed checksums**
+- Each release has `LeafNotes-<version>.cdx.json`, a CycloneDX bill of materials of every crate in it (all platforms), checked against `Cargo.lock` before it is published.
+- `SHA256SUMS` covers every file of the release and is signed with Sigstore (keyless, from the release workflow itself; `SHA256SUMS.sigstore.json`). The README says how to check a download.
+- The release no longer picks up the layout pictures CI keeps for pull requests.
+
+## 0.5.0 — 2026-12-14
+
+Sync safety and encrypted attachments, plus the touch, sharing and writing-mode work below.
+
+**Pictures, PDFs and recordings in locked sections are encrypted**
+- A locked section's attachments are now encrypted on disk with the same password as its pages, one level down the same key hierarchy: password → Argon2id section key → HKDF-SHA256 file key. Locking a section encrypts the attachments it already has; anything added while it is open (pasted or imported pictures, PDFs and their printed pages, finished recordings, turned pictures) is encrypted at the next save. Sections locked with an older version get their attachments encrypted the first time they are opened.
+- The format (`LNENC` v1) is AES-256-GCM in 64 KiB chunks, each bound to its place in the file, so multi-hour recordings still stream from disk with seeking, and a changed, swapped or cut-off chunk is refused. Encrypted files carry the key's id in their name (`123_e…png`), so a PDF and its printed pages keep their shared stem.
+- Encrypted attachments sync as they are: the shared folder, WebDAV server or Google Drive never sees their contents. Plain copies left from before the lock are removed once the notes naming the encrypted copies are saved, on every device.
+- While the section is open, pictures show, recordings play and transcribe, PDFs print and export as before. "Open file" hands other apps a decrypted copy in a temporary folder that is emptied when the last locked section closes and at start (on Android, where other apps only get files through a copy in Downloads, Open stays greyed out for them). Taking the lock off a section turns its attachments back into plain files.
+
+**A safe lock for shared-folder sync (Dropbox, Syncthing, SMB)**
+- The `.sync.lock` file, judged stale by its modification time (which on a synced folder comes from another machine's clock), is replaced by a lease: `.sync.lease` with a device id, a random token, a heartbeat counter and a time-to-live. Taking it is an atomic rename followed by a read-back; the holder renews it every 10 s; a waiting device only takes over a lease it has itself watched stay unchanged for the whole 30 s, measured on its own monotonic clock. Clock differences between devices can no longer let two syncs write at once or block syncing for good. The lease is checked again right before `library.json` is written, which stays a compare-and-swap.
+- Update every device that syncs through the same folder: older versions don't know the lease.
+
+**Sync diagnostics**
+- `Settings ▸ Sync ▸ Sync diagnostics` keeps a small log of what each sync round did (provider, files up and down, retries, conflict copies, lease waits and take-overs, errors, timings) and exports it as a report to send along with a question. It rotates at 128 KB (three files at most), and every line is redacted twice: passwords, sign-ins, user names, e-mail addresses, server and folder paths, tokens and anything in quotes are replaced; note titles and text are never written to it.
+
+**Tests**
+- Property tests (`proptest`) of the merge and the sync round: random edits and syncs on two and three devices converge, merging is idempotent, which side is "this device" changes nothing about what survives, and no word anyone wrote is lost — through the merge alone and through real rounds over a shared folder.
+- The code base is formatted with `rustfmt` (`rustfmt.toml`: 160 columns), so `cargo fmt --check` can run in CI.
 
 **Share into Leaf Notes: you choose where it goes**
 - Sharing a link, text, a picture or a file from another app (Chrome, Gallery, Files, …) now opens an **Add to a page** sheet instead of dropping it onto the open page: pick the notebook, then the section, then a page or **New page here**, and tap Add. It starts where your last share went (the first time: the page you have open); Cancel, ✕, Back and Esc add nothing and delete the copy that was made for it.

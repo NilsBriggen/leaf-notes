@@ -124,3 +124,8 @@ winit = { path = "vendor/winit" }
 
 [dev-dependencies]
 leafnotes-core = { path = "crates/leafnotes-core", features = ["test-support"] }
+# known-answer tests (src/crypto_kat_tests.rs) check the RustCrypto code against `ring`, and the other way round
+ring = "0.17"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
+hkdf = "0.13"
+sha2 = "0.11"
