@@ -324,7 +324,12 @@ impl LogRound {
                 if explained {
                     let st = full.state(None);
                     let shown = materialize(&st, id);
-                    if let Some(m) = shown.page.and_then(|v| serde_json::from_value::<Page>(v).ok()).filter(|_| shown.alive) {
+                    if shown.field_conflicts > 0 {
+                        // two devices set the same field (a title, …) to different values at once, and a
+                        // field shows only one: leave the page to the three-way merge, which keeps the
+                        // other device's version as a copy, so neither value is lost
+                        crate::diag::event("oplog-field-conflict", &format!("page={id} fields={}", shown.field_conflicts));
+                    } else if let Some(m) = shown.page.and_then(|v| serde_json::from_value::<Page>(v).ok()).filter(|_| shown.alive) {
                         self.kept_both += shown.siblings;
                         if local_pages.contains_key(&id) {
                             replace_page(&mut local_out, &m);

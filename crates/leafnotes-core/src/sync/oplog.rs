@@ -487,6 +487,9 @@ pub struct Shown {
     pub page: Option<Value>,
     pub alive: bool,
     pub siblings: usize,
+    /// Fields (title, paper, …) that two devices set to different values at once: only one value
+    /// can be shown, so the other is lost unless something keeps it (see logsync.rs).
+    pub field_conflicts: usize,
 }
 
 pub fn materialize(st: &State, note: u64) -> Shown {
@@ -504,6 +507,9 @@ pub fn materialize(st: &State, note: u64) -> Shown {
             continue;
         }
         if let Some(f) = key.strip_prefix("f/") {
+            if distinct(&puts).len() > 1 {
+                shown.field_conflicts += 1;
+            }
             obj.insert(f.to_string(), w.payload.clone());
         } else if let Some(l) = key.strip_prefix("o/") {
             let ids = w.payload.as_array().map(|a| a.iter().filter_map(Value::as_u64).collect::<Vec<u64>>()).unwrap_or_default();

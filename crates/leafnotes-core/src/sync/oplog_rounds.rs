@@ -198,6 +198,33 @@ fn three_offline_devices_merge_one_page_paragraph_by_paragraph() {
 }
 
 #[test]
+fn two_devices_retitling_one_page_offline_keep_both_titles() {
+    // a title is one value: the log shows only the winner, so the other title has to be kept by the
+    // three-way merge, as a copy of the page (regression: proptest seed in proptest-regressions)
+    let shared = tmp("shared");
+    let (s, homes, [mut a, mut b, mut c]) = three(&shared);
+    let p = first_page(&a);
+    page(&mut a, p).title.push_str(" #m1#");
+    page(&mut b, p).title.push_str(" #m2#");
+    for _ in 0..3 {
+        a = sync(&s, &homes[0], &a, None);
+        b = sync(&s, &homes[1], &b, None);
+        c = sync(&s, &homes[2], &c, None);
+    }
+    assert!(same(&a, &b) && same(&b, &c), "the devices differ");
+    let all = titles(&a).join("\n");
+    assert!(all.contains("#m1#") && all.contains("#m2#"), "a title was lost: {all}");
+    // nothing left to do
+    match run(&s, &homes[0], &a, None, false) {
+        Ok(Outcome::Synced { up, changed, .. }) => assert!(up == 0 && !changed),
+        _ => panic!("a quiet round failed"),
+    }
+    for d in [shared, homes[0].clone(), homes[1].clone(), homes[2].clone()] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
 fn notes_synced_before_0_9_migrate_without_a_change_or_a_conflict() {
     let shared = tmp("shared");
     let s = cfg(&shared);
