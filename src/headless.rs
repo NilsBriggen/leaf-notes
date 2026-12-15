@@ -1131,6 +1131,7 @@ mod clickthrough {
         assert_ne!(copy.blocks[0].id, page.blocks[0].id, "the copy has ids of its own");
         assert_eq!((h.app.nb, h.app.sec, h.app.pg), (a, b, c + 1), "and is opened");
         assert!(h.app.st.dirty && h.app.st.full_save, "saved and synced like any edit");
+        assert_eq!(h.app.st.status, "Restored as a new page, next to the original. Nothing else was changed.");
     }
 
     #[test]
@@ -1160,8 +1161,15 @@ mod clickthrough {
         // nothing on disk in a test: the timeline says there is none
         h.run(vec![]);
         assert!(h.texts.values().any(|t| t == "No history for this page."), "{:?}", h.texts.values().collect::<Vec<_>>());
+        // syncing is off in a test: the timeline is only recorded while it is on, and says so
+        assert!(h.texts.values().any(|t| t.starts_with("The timeline is recorded while syncing is on.")), "{:?}", h.texts.values().collect::<Vec<_>>());
+        assert!(!h.texts.values().any(|t| t == "Every change made on this device."), "no promise of a timeline that never comes");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(!h.app.st.modals.has_history() && h.app.st.modals.has_trash(), "Esc goes back to the bin");
+        // a deleted page's copy goes into its old section, and the message names it (no original to be next to)
+        let name = h.app.store.notebooks.iter().flat_map(|n| &n.sections).find(|s| s.id == sec).unwrap().name.clone();
+        assert!(h.app.insert_restored_copy(page.clone()));
+        assert_eq!(h.app.st.status, format!("Restored as a new page in the section “{name}”. Nothing else was changed."));
     }
 
     #[test]
@@ -1186,6 +1194,11 @@ mod clickthrough {
         let t = &h.app.st.sync_st.shared_trash;
         assert!(t.restoring.is_none() && matches!(&t.list, Some(Ok(l)) if l.is_empty()), "and is gone from the list");
         assert!(h.app.st.dirty);
+        assert!(
+            h.app.st.status.starts_with("Restored as a new page in the section “") && !h.app.st.status.contains("next to the original"),
+            "there is no original here: {}",
+            h.app.st.status
+        );
         // a failure says so and changes nothing
         let (tx, rx) = std::sync::mpsc::channel();
         h.app.st.sync_st.shared_trash.restoring = Some((7, rx));
@@ -1871,6 +1884,26 @@ mod clickthrough {
                 d.tab = 1;
                 h.app.st.modals.push(ActiveModal::History(Box::new(d)));
             }),
+            ("timeline-off", |h| {
+                // syncing off and no log: the timeline says it needs syncing
+                let p = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone();
+                let mut d = crate::page_history::PageHistory::new(p.id, vec![], Default::default(), false);
+                d.tab = 1;
+                h.app.st.modals.push(ActiveModal::History(Box::new(d)));
+            }),
+            ("shared-trash-many", |h| {
+                // after a bulk clean-up: 26 pages, idle, the list scrolls
+                (scenes().into_iter().find(|(n, _)| *n == "sync-health").unwrap().1)(h);
+                let now = crate::now_secs();
+                let titles = ["Linear algebra — week 3", "Lab notes: titration", "Reading list", "Exam prep"];
+                h.app.st.sync_st.shared_trash.list = Some(Ok((0..26u64)
+                    .map(|i| crate::sync_health::TrashedPage {
+                        id: (now - (i + 3) * 86_400) * 1_000_000,
+                        title: titles.get(i as usize).map(|t| t.to_string()),
+                        made: Some(now - (i + 3) * 86_400),
+                    })
+                    .collect()));
+            }),
             ("shared-trash", |h| {
                 (scenes().into_iter().find(|(n, _)| *n == "sync-health").unwrap().1)(h);
                 let now = crate::now_secs();
@@ -2128,7 +2161,7 @@ mod clickthrough {
             ("phone", 411.0, 891.0, 2.625, false, "en"),
             ("phone-de", 411.0, 891.0, 2.625, false, "de"),
         ] {
-            for name in ["timeline", "timeline-none", "shared-trash"] {
+            for name in ["timeline", "timeline-none", "timeline-off", "shared-trash", "shared-trash-many"] {
                 let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), true);
                 h.app.st.p.lang = lang.into();
                 h.app.st.p.dark = dark;
@@ -2141,7 +2174,8 @@ mod clickthrough {
                 for _ in 0..10 {
                     h.run(vec![]);
                 }
-                if name == "shared-trash" {
+                if name.starts_with("shared-trash") {
+                    let many = name == "shared-trash-many";
                     let over = egui::pos2(w * 0.5, hgt * 0.6);
                     for _ in 0..30 {
                         h.run(vec![
@@ -2167,6 +2201,29 @@ mod clickthrough {
                             modifiers: egui::Modifiers::NONE,
                         },
                     ]);
+                    // the long list: wheel just under it (where the page around it scrolls) until
+                    // the heading and the count above it are in view
+                    let look_again = crate::tr("Look again").to_string();
+                    for _ in 0..if many { 60 } else { 0 } {
+                        for _ in 0..8 {
+                            h.run(vec![]);
+                        }
+                        let Some(la) = h.nodes.values().find(|(l, _)| *l == look_again).map(|(_, r)| *r) else { break };
+                        if la.bottom() >= hgt * if w < 600.0 { 0.86 } else { 0.8 } {
+                            break;
+                        }
+                        let at = egui::pos2(w * 0.5, (la.bottom() + 40.0).min(hgt * 0.85));
+                        h.run(vec![
+                            egui::Event::PointerMoved(at),
+                            egui::Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Point,
+                                delta: egui::vec2(0.0, 30.0),
+                                phase: egui::TouchPhase::Move,
+                                source: egui::MouseWheelSource::Wheel,
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ]);
+                    }
                 }
                 for _ in 0..30 {
                     h.run(vec![]);

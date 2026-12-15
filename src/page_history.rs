@@ -86,6 +86,8 @@ pub(crate) struct PageHistory {
     pub hist: sync::History,
     pub moments: Vec<Moment>,
     pub tsel: usize,
+    /// A moment was picked by hand (otherwise the newest stays selected when the log grows).
+    pub picked: bool,
     /// The selected moment's page (worked out once per selection).
     pub preview: Option<(u64, Result<Page, String>)>,
     pub source: Source,
@@ -103,6 +105,7 @@ impl PageHistory {
             hist: sync::History::default(),
             moments: vec![],
             tsel: 0,
+            picked: false,
             preview: None,
             source: Source::Here,
         };
@@ -110,13 +113,16 @@ impl PageHistory {
         h
     }
 
-    /// Use `log` from now on, keeping the selected moment (or the one nearest to it).
+    /// Use `log` from now on. The newest moment stays selected unless one was picked; a picked one
+    /// stays picked: the moment that now holds its time (other devices' changes can make a moment
+    /// end later), never an older one.
     pub(crate) fn set_log(&mut self, log: NoteLog) {
-        let was = self.moments.get(self.tsel).map(|m| m.at_ms);
+        let was = self.moments.get(self.tsel).map(|m| m.at_ms).filter(|_| self.picked);
         self.hist = sync::history_in(&log, self.page);
         self.moments = moments(&self.hist.points);
         self.log = log;
-        self.tsel = was.and_then(|t| self.moments.iter().position(|m| m.at_ms <= t)).unwrap_or(0);
+        // newest first: the oldest moment that ends at or after `t` is the last one that does
+        self.tsel = was.and_then(|t| self.moments.iter().rposition(|m| m.at_ms >= t)).unwrap_or(0);
         self.preview = None;
     }
 
@@ -241,15 +247,25 @@ impl NotesApp {
 
     /// Put `page` back as a new page "… (restored)" and go there. The page it was stays as it is.
     pub(crate) fn insert_restored_copy(&mut self, page: Page) -> bool {
+        let original = page.id;
         match sync::insert_restored(&mut self.store, page) {
             Ok(id) => {
                 // saved and synced like any edit
                 self.st.dirty = true;
                 self.st.full_save = true;
-                if let Some((a, b, c)) = self.locate(id) {
-                    self.go_to(a, b, c);
+                let Some((a, b, c)) = self.locate(id) else {
+                    self.st.say("Restored as a new page. Nothing else was changed.");
+                    return true;
+                };
+                let sec = &self.store.notebooks[a].sections[b];
+                // right after the page it was when that is still in the notes; else name where it went
+                if c > 0 && sec.pages[c - 1].id == original {
+                    self.st.say("Restored as a new page, next to the original. Nothing else was changed.");
+                } else {
+                    let name = if sec.name.trim().is_empty() { tr("Untitled section").to_string() } else { sec.name.clone() };
+                    self.st.say(tf!("Restored as a new page in the section “{section}”. Nothing else was changed.", section = name));
                 }
-                self.st.say("Restored as a new page, next to the original. Nothing else was changed.");
+                self.go_to(a, b, c);
                 true
             }
             Err(e) => {
@@ -266,6 +282,7 @@ impl NotesApp {
         let mut fetch = false;
         let here = self.locate(h.page).is_some();
         let narrow = ctx.content_rect().width() < 600.0;
+        let sync_on = self.st.sync_st.settings.on();
         let fit = crate::chrome::sheet::Fit::of(ctx, &self.st);
         let modal = crate::chrome::sheet::modal(
             ctx,
@@ -292,7 +309,7 @@ impl NotesApp {
                         versions_tab(ui, h, here, narrow, max_h, &mut pick);
                     } else {
                         fetch = true;
-                        timeline_tab(ui, h, narrow, max_h, &mut pick);
+                        timeline_tab(ui, h, sync_on, narrow, max_h, &mut pick);
                     }
                 });
             },
@@ -420,15 +437,29 @@ fn versions_tab(ui: &mut egui::Ui, h: &mut PageHistory, here: bool, narrow: bool
     h.sel = sel.get();
 }
 
-fn timeline_tab(ui: &mut egui::Ui, h: &mut PageHistory, narrow: bool, max_h: f32, pick: &mut Option<Pick>) {
+fn timeline_tab(ui: &mut egui::Ui, h: &mut PageHistory, sync_on: bool, narrow: bool, max_h: f32, pick: &mut Option<Pick>) {
     let weak = ui.visuals().weak_text_color();
     if h.locked {
         ui.label(RichText::new(tr("No history for this page.")).strong());
         ui.label(RichText::new(tr("Pages in a locked section keep no timeline, so nothing about them is written down outside the lock.")).weak());
         return;
     }
+    // the timeline is written down in sync rounds: without syncing there is none
+    if !sync_on && h.moments.is_empty() {
+        ui.label(RichText::new(tr("No history for this page.")).strong());
+        ui.label(
+            RichText::new(tr(
+                "The timeline is recorded while syncing is on. Turn it on in Settings › Sync; until then, Saved versions keeps copies of this page.",
+            ))
+            .weak(),
+        );
+        return;
+    }
     // where the timeline comes from
     ui.horizontal_wrapped(|ui| match &h.source {
+        Source::Here if !sync_on => {
+            ui.label(RichText::new(tr("The changes recorded while syncing was on.")).size(12.0).color(weak));
+        }
         Source::Here => {
             ui.label(RichText::new(tr("Every change made on this device.")).size(12.0).color(weak));
         }
@@ -459,6 +490,7 @@ fn timeline_tab(ui: &mut egui::Ui, h: &mut PageHistory, narrow: bool, max_h: f32
     h.tsel = h.tsel.min(h.moments.len() - 1);
     let moments = h.moments.clone();
     let chosen = std::cell::Cell::new(h.tsel);
+    let picked = std::cell::Cell::new(h.picked);
     let earliest = h.hist.earliest_ms;
     split(
         ui,
@@ -472,6 +504,7 @@ fn timeline_tab(ui: &mut egui::Ui, h: &mut PageHistory, narrow: bool, max_h: f32
                     let b = egui::Button::selectable(i == chosen.get(), text).min_size(Vec2::new(ui.available_width(), ROW_H - ui.spacing().item_spacing.y));
                     if ui.add(b).clicked() {
                         chosen.set(i);
+                        picked.set(true);
                     }
                 }
             });
@@ -488,6 +521,7 @@ fn timeline_tab(ui: &mut egui::Ui, h: &mut PageHistory, narrow: bool, max_h: f32
         },
         |ui, ph| {
             h.tsel = chosen.get();
+            h.picked = picked.get();
             let deleted = h.hist.deleted;
             match h.selected() {
                 Some((at, Ok(p))) => {
@@ -575,6 +609,60 @@ mod tests {
         assert!(then.plain_text().contains("first words") && !then.plain_text().contains("added later"), "{}", then.plain_text());
         h.tsel = 0;
         assert!(h.selected().unwrap().1.as_ref().unwrap().plain_text().contains("added later"));
+    }
+
+    #[test]
+    fn the_selection_never_slips_to_an_older_moment_when_other_devices_changes_arrive() {
+        use sync::oplog::{record, Clock};
+        let text = |s: &str, y: f32| block(10.0, y, 300.0, Kind::Text { text: s.into(), heading: 0 });
+        let mut p = Page::new("Lecture");
+        p.blocks.push(text("first words", 10.0));
+        let t0 = 1_800_000_000_000u64;
+        let (mut log, mut clock) = (NoteLog::default(), Clock::default());
+        let mut step = |log: &mut NoteLog, p: &Page, device: &str, at: u64| {
+            for op in record(log, p.id, Some(p), device, &mut clock, at) {
+                log.insert(op);
+            }
+        };
+        // this device: two moments, five minutes apart
+        step(&mut log, &p, "tab", t0);
+        p.blocks.push(text("second note", 60.0));
+        step(&mut log, &p, "tab", t0 + 5 * 60_000);
+        let here = log.clone();
+        // the phone adds a note 20 s later: it joins the newest moment, which now ends later
+        let mut joined = log.clone();
+        let mut q = p.clone();
+        q.blocks.push(text("from the phone", 110.0));
+        step(&mut joined, &q, "phone", t0 + 5 * 60_000 + 20_000);
+        // …or 5 min later: a moment of its own, newer than all
+        let mut newer = log;
+        step(&mut newer, &q, "phone", t0 + 10 * 60_000);
+        let start = |tsel: usize, picked: bool| {
+            let mut h = PageHistory::new(p.id, vec![], here.clone(), false);
+            assert_eq!(h.moments.len(), 2);
+            (h.tsel, h.picked) = (tsel, picked);
+            h
+        };
+        // (log, selected before, picked by hand, selected after)
+        for (log, was, picked, want, what) in [
+            (&joined, 0, false, 0, "nothing picked: the newest, now with the phone's note"),
+            (&joined, 0, true, 0, "the picked newest moment holds the phone's note now"),
+            (&joined, 1, true, 1, "an older picked moment stays"),
+            (&newer, 0, false, 0, "nothing picked: the newest, the phone's moment"),
+            (&newer, 0, true, 1, "the picked moment, now second"),
+            (&newer, 1, true, 2, "the oldest, now third"),
+        ] {
+            let mut h = start(was, picked);
+            let at = h.moments[was].at_ms;
+            h.set_log(log.clone());
+            assert_eq!(h.tsel, want, "{what}: {:?}", h.moments);
+            assert!(h.moments[h.tsel].at_ms >= at, "{what}: never older than the moment that was selected");
+        }
+        let mut h = start(0, false);
+        h.set_log(joined);
+        assert_eq!(h.moments[0].devices, 2);
+        let now = h.selected().unwrap().1.as_ref().unwrap().plain_text();
+        assert!(now.contains("from the phone") && now.contains("second note"), "{now}");
     }
 
     #[test]

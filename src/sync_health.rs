@@ -573,15 +573,23 @@ impl NotesApp {
     }
 }
 
+/// A row of the shared trash list: a title and a date, and a finger's worth.
+const TRASH_ROW_H: f32 = 46.0;
+/// Rows in view before the list scrolls.
+const TRASH_ROWS_SHOWN: usize = 6;
+
 /// Sync health › Pages in the shared copy's trash: what the clean-up moved out of the way (deleted
 /// for good by a later clean-up), each with a Restore that brings it back as a copy.
 fn shared_trash_ui(st: &SyncState, ui: &mut egui::Ui, ask: &mut HealthAsk, busy: bool) {
+    shared_trash_list(&st.shared_trash, st.settings.on(), ui, ask, busy);
+}
+
+fn shared_trash_list(t: &SharedTrash, sync_on: bool, ui: &mut egui::Ui, ask: &mut HealthAsk, busy: bool) {
     let weak = ui.visuals().weak_text_color();
-    let t = &st.shared_trash;
     if t.busy() {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
     }
-    let can = !busy && !t.busy() && st.settings.on();
+    let can = !busy && !t.busy() && sync_on;
     ui.label(RichText::new(tr("Pages in the shared copy's trash")).strong());
     ui.label(
         RichText::new(tr("The clean-up first moves pages no device uses any more to the shared copy's trash, and a later clean-up deletes them for good. Until then you can bring one back as a copy."))
@@ -611,39 +619,138 @@ fn shared_trash_ui(st: &SyncState, ui: &mut egui::Ui, ask: &mut HealthAsk, busy:
             if list.is_empty() {
                 ui.label(RichText::new(tr("The shared copy's trash is empty.")).color(weak));
             }
-            for p in list.iter().take(20) {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if t.restoring.as_ref().is_some_and(|(id, _)| *id == p.id) {
-                            ui.add(egui::Spinner::new().size(18.0));
-                        } else if ui
-                            .add_enabled(can, egui::Button::new(tr("Restore")))
-                            .on_hover_text(tr("Bring it back as a new page “… (restored)”"))
-                            .clicked()
-                        {
-                            ask.trash_restore = Some(p.id);
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.vertical(|ui| {
-                                let title = p.title.as_deref().unwrap_or(tr("A page that isn't on this device"));
-                                ui.add(egui::Label::new(title).truncate());
-                                if let Some(made) = p.made {
-                                    // without the weekday: "December 3, 2026", "3. Dezember 2026"
-                                    let d = crate::chrome::format_date(made, false);
-                                    let d = d.split_once(", ").map_or(d.as_str(), |(_, x)| x);
-                                    ui.label(RichText::new(tf!("Made {date}", date = d)).size(11.0).color(weak));
-                                }
-                            });
+            if list.len() > TRASH_ROWS_SHOWN {
+                ui.label(RichText::new(tf!("{n} pages: scroll the list to see them all.", n = list.len())).size(12.0).color(weak));
+            }
+            // every page can be reached however many a bulk clean-up moved there (rows are laid
+            // out only when in view)
+            let mut row = |ui: &mut egui::Ui, p: &TrashedPage| {
+                ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), TRASH_ROW_H), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.set_min_height(TRASH_ROW_H);
+                    if t.restoring.as_ref().is_some_and(|(id, _)| *id == p.id) {
+                        ui.add(egui::Spinner::new().size(18.0));
+                    } else if ui.add_enabled(can, egui::Button::new(tr("Restore"))).on_hover_text(tr("Bring it back as a new page “… (restored)”")).clicked()
+                    {
+                        ask.trash_restore = Some(p.id);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.vertical(|ui| {
+                            let title = p.title.as_deref().unwrap_or(tr("A page that isn't on this device"));
+                            ui.add(egui::Label::new(title).truncate());
+                            if let Some(made) = p.made {
+                                // without the weekday: "December 3, 2026", "3. Dezember 2026"
+                                let d = crate::chrome::format_date(made, false);
+                                let d = d.split_once(", ").map_or(d.as_str(), |(_, x)| x);
+                                ui.label(RichText::new(tf!("Made {date}", date = d)).size(11.0).color(weak));
+                            }
                         });
                     });
                 });
-            }
-            if list.len() > 20 {
-                ui.label(RichText::new(tf!("…and {n} more.", n = list.len() - 20)).size(12.0).color(weak));
-            }
+            };
+            let list_h = (TRASH_ROWS_SHOWN as f32 + 0.5) * (TRASH_ROW_H + ui.spacing().item_spacing.y);
+            egui::ScrollArea::vertical()
+                .id_salt("shared-trash-list")
+                .max_height(list_h)
+                // inside the Settings page's own scrolling the room below is unbounded: keep the rows in view
+                .min_scrolled_height(list_h)
+                .auto_shrink([false, true])
+                .show_rows(ui, TRASH_ROW_H, list.len(), |ui, rows| {
+                    for p in &list[rows] {
+                        row(ui, p);
+                    }
+                });
             if ui.add_enabled(can, egui::Button::new(tr("Look again"))).clicked() {
                 ask.trash_list = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One frame of the shared trash list on its own: what it asked for, and every labelled node.
+    fn frame(ctx: &egui::Context, t: &SharedTrash, time: f64, events: Vec<egui::Event>, asked: &mut Option<u64>) -> Vec<(String, egui::Rect)> {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 800.0))),
+            time: Some(time),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| {
+            let mut ask = HealthAsk::default();
+            shared_trash_list(t, true, ui, &mut ask, false);
+            if ask.trash_restore.is_some() {
+                *asked = ask.trash_restore;
+            }
+        });
+        out.textures_delta.clear();
+        let Some(u) = out.platform_output.accesskit_update else { return vec![] };
+        u.nodes
+            .into_iter()
+            .filter_map(|(_, n)| {
+                let text = n.label().or(n.value())?.to_string();
+                let b = n.bounds()?;
+                Some((text, egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_page_in_a_long_shared_trash_can_be_restored() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set("en");
+        let n = 26;
+        let t = SharedTrash {
+            list: Some(Ok((1..=n).map(|i| TrashedPage { id: i, title: Some(format!("Page {i}")), made: None }).collect())),
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let (mut time, mut asked) = (0.0, None);
+        let mut step = |events: Vec<egui::Event>, asked: &mut Option<u64>| {
+            time += 1.0 / 60.0;
+            frame(&ctx, &t, time, events, asked)
+        };
+        let mut nodes = step(vec![], &mut asked);
+        nodes = if nodes.is_empty() { step(vec![], &mut asked) } else { nodes };
+        assert!(nodes.iter().any(|(l, _)| l == "26 pages: scroll the list to see them all."), "the count says there are more than in view");
+        assert!(nodes.iter().any(|(l, _)| l == "Page 1") && !nodes.iter().any(|(l, _)| l == "Page 26"), "only the rows in view are laid out");
+        // scroll the list itself (not a page around it) to its end, like a finger would
+        let over = nodes.iter().find(|(l, _)| l == "Page 2").expect("the second row").1.center();
+        for _ in 0..40 {
+            step(
+                vec![
+                    egui::Event::PointerMoved(over),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -200.0),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Wheel,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                &mut asked,
+            );
+        }
+        for _ in 0..60 {
+            nodes = step(vec![], &mut asked);
+        }
+        let last = nodes.iter().find(|(l, _)| l == "Page 26").map(|(_, r)| *r).expect("the 26th page is reachable");
+        let restore = nodes
+            .iter()
+            .filter(|(l, _)| l == "Restore")
+            .map(|(_, r)| *r)
+            .min_by(|a, b| (a.center().y - last.center().y).abs().total_cmp(&(b.center().y - last.center().y).abs()))
+            .expect("its Restore button");
+        assert!((restore.center().y - last.center().y).abs() < TRASH_ROW_H / 2.0, "the button is on the 26th page's row: {restore:?} vs {last:?}");
+        let p = restore.center();
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        step(vec![egui::Event::PointerMoved(p)], &mut asked);
+        step(vec![button(true)], &mut asked);
+        step(vec![button(false)], &mut asked);
+        assert_eq!(asked, Some(n), "the 26th page is asked back");
     }
 }
