@@ -292,6 +292,7 @@ fn a_long_log_is_compacted_once_every_device_acknowledged_it() {
             highlighter: false,
             pen: Default::default(),
             t: 0.0,
+            audio: None,
         });
     }
     a = sync(&s, &homes[0], &a, None);

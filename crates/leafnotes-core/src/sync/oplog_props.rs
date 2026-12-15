@@ -23,7 +23,16 @@ fn text_block(id: u64, text: &str) -> Block {
 }
 
 fn stroke(id: u64) -> Stroke {
-    Stroke { id, points: vec![[1.0, 2.0, 0.5], [3.5, 4.25, 0.75]], color: [0, 0, 0, 255], width: 2.0, highlighter: false, pen: Default::default(), t: 0.0 }
+    Stroke {
+        id,
+        points: vec![[1.0, 2.0, 0.5], [3.5, 4.25, 0.75]],
+        color: [0, 0, 0, 255],
+        width: 2.0,
+        highlighter: false,
+        pen: Default::default(),
+        t: 0.0,
+        audio: None,
+    }
 }
 
 fn base_page() -> Page {

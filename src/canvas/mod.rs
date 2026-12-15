@@ -18,7 +18,7 @@ pub(crate) mod shapes;
 pub(crate) mod split;
 pub(crate) mod taper;
 
-pub(crate) use audio_bar::{audio_bar, jump_to_target, playback_moment};
+pub(crate) use audio_bar::{audio_bar, jump_to, jump_to_target, playback_moment};
 pub(crate) use audio_pill::{audio_pill, recording_pill};
 pub(crate) use blocks::{block_ui, BlockAction};
 pub(crate) use deck::deck_view;

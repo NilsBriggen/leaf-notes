@@ -264,6 +264,7 @@ mod tests {
             highlighter: false,
             pen: PenKind::Ballpoint,
             t,
+            audio: None,
         }
     }
 

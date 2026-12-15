@@ -226,7 +226,16 @@ mod tests {
     }
 
     fn stroke(id: u64, y: f32, t: f64) -> Stroke {
-        Stroke { id, points: vec![[40.0, y, 0.5], [120.0, y + 4.0, 0.5]], color: [30, 41, 59, 255], width: 2.5, highlighter: false, pen: PenKind::Ballpoint, t }
+        Stroke {
+            id,
+            points: vec![[40.0, y, 0.5], [120.0, y + 4.0, 0.5]],
+            color: [30, 41, 59, 255],
+            width: 2.5,
+            highlighter: false,
+            pen: PenKind::Ballpoint,
+            t,
+            audio: None,
+        }
     }
 
     fn lecture() -> Page {

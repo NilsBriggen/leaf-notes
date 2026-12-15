@@ -1548,6 +1548,7 @@ mod clickthrough {
                 highlighter: false,
                 pen: crate::model::PenKind::Ballpoint,
                 t: start + burst + (k / 5) as f64 * 9.0,
+                audio: None,
             });
         }
         for b in page.blocks.iter_mut() {
@@ -5371,6 +5372,7 @@ mod clickthrough {
                 width: 3.0,
                 highlighter: false,
                 pen: crate::model::PenKind::Fountain,
+                audio: None,
                 t: 0.0,
             };
             page.strokes = vec![make(9_001, 2_000.0), make(9_002, 2_600.0)];
