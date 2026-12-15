@@ -167,7 +167,7 @@ impl NotesApp {
                         }
                         if !phone_toast && self.st.persist && self.st.sync_st.settings.on() {
                             let err = !self.st.sync_st.err.is_empty();
-                            let retry = (self.st.sync_st.at + 40.0 - now_f()).max(0.0);
+                            let retry = self.st.sync_st.retry_at.map_or(0.0, |t| (t - now_f()).max(0.0));
                             let (t, tip) = if self.st.sync_st.rx.is_some() {
                                 (tr("🔄 Syncing…").to_string(), tr("Syncing with your other devices").to_string())
                             } else if err {

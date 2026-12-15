@@ -327,7 +327,7 @@ fn real_sync(cfg: &SyncSettings, home: &std::path::Path, notes: &Store, first: O
             Ok(store)
         }
         Ok(Outcome::AskFirst { .. }) => Err(TestCaseError::fail("asked how to join after joining")),
-        Err(e) => Err(TestCaseError::fail(e)),
+        Err(e) => Err(TestCaseError::fail(e.msg)),
     }
 }
 

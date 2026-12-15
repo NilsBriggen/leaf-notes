@@ -1,5 +1,6 @@
 //! Google sign-in (OAuth with a loopback redirect) and access tokens for Drive.
 use super::remote::{agent, offline_hint};
+use super::retry::{ErrKind, SyncError};
 use super::url::{dec, enc};
 use crate::tf;
 use serde_json::Value;
@@ -20,16 +21,21 @@ pub fn google_ready() -> bool {
 }
 
 /// A short-lived access token from the saved sign-in.
-pub(super) fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String, String> {
+pub(super) fn google_access(agent: &ureq::Agent, refresh: &str) -> Result<String, SyncError> {
     let mut resp = agent
         .post(TOKEN_URL)
         .send_form([("client_id", GOOGLE_ID), ("client_secret", GOOGLE_SECRET), ("refresh_token", refresh), ("grant_type", "refresh_token")])
-        .map_err(|e| tf!("Couldn't reach Google: {e}", e = e))?;
-    let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Google sent an unexpected answer: {e}", e = e))?;
+        .map_err(|e| SyncError::new(ErrKind::Offline, tf!("Couldn't reach Google: {e}", e = e) + offline_hint(&e)))?;
+    let v: Value = resp.body_mut().read_json().map_err(|e| SyncError::new(ErrKind::Offline, tf!("Google sent an unexpected answer: {e}", e = e)))?;
     match v["access_token"].as_str() {
         Some(t) => Ok(t.to_string()),
-        None if v["error"] == "invalid_grant" => Err(crate::tr("Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.").into()),
-        None => Err(tf!("Google refused the sign-in: {x}", x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("unknown error"))),
+        None if v["error"] == "invalid_grant" => {
+            Err(SyncError::new(ErrKind::SignIn, crate::tr("Your Google sign-in expired or was removed — sign in again in Settings ▸ Sync.")))
+        }
+        None => Err(SyncError::new(
+            ErrKind::SignIn,
+            tf!("Google refused the sign-in: {x}", x = v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("unknown error")),
+        )),
     }
 }
 

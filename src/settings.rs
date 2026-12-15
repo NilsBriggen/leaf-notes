@@ -11,6 +11,7 @@ impl NotesApp {
         let mut open = true;
         let mut test = false;
         let (mut diag_export, mut diag_clear) = (false, false);
+        let mut compare: Option<(u64, u64)> = None;
         #[allow(unused_mut)]
         let (mut restore, mut import, mut backup_to): (Option<std::path::PathBuf>, Vec<std::path::PathBuf>, Option<std::path::PathBuf>) = (None, vec![], None);
         #[cfg_attr(target_os = "android", allow(unused_mut))]
@@ -347,6 +348,10 @@ impl NotesApp {
                             let on = s.on();
                             if *s != before_s {
                                 self.st.sync_st.err.clear();
+                                self.st.sync_st.kind = None;
+                                self.st.sync_st.fails = 0;
+                                self.st.sync_st.retry_at = None;
+                                self.st.sync_st.health = None;
                                 self.st.sync_st.pending = true;
                                 self.st.sync_st.at = f64::INFINITY;
                                 self.st.dirty = true;
@@ -370,10 +375,15 @@ impl NotesApp {
                                 });
                             }
                             if self.st.sync_st.settings.via != sync::Via::Off || crate::diag::log_path(&data_dir()).exists() {
-                                row_below(ui, "Sync diagnostics", "A log of what syncing did, without passwords, sign-ins, addresses or note text. Send the report along when syncing misbehaves.", |ui| {
-                                    if ui.button(tr("Export report…")).clicked() { diag_export = true; }
-                                    if ui.button(tr("Clear log")).clicked() { diag_clear = true; }
-                                });
+                                let ask = self.sync_health_ui(ui);
+                                diag_export |= ask.export;
+                                diag_clear |= ask.clear;
+                                if ask.compare.is_some() {
+                                    compare = ask.compare;
+                                }
+                                if let Some(m) = ask.maint {
+                                    self.start_maint(m);
+                                }
                             }
                             if g_start {
                                 match sync::google_start() {
@@ -494,6 +504,9 @@ impl NotesApp {
         if diag_clear {
             crate::diag::clear(&data_dir());
             self.st.say("Sync log cleared.");
+        }
+        if let Some((orig, copy)) = compare {
+            self.st.modals.push(ActiveModal::Compare { orig, copy });
         }
         if let Some(f) = restore {
             self.st.modals.push(ActiveModal::RestoreAsk { path: f, parsed: None });

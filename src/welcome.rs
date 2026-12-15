@@ -9,6 +9,23 @@ const ISSUES: &str = "https://github.com/NilsBriggen/leaf-notes/issues/new";
 /// What changed in each version, newest first (shown once after an update).
 const CHANGES: &[(&str, &[&str])] = &[
     (
+        "0.7.0",
+        &[
+            "Exporting a page as PDF now writes crisp vector ink and real, selectable text, and imported PDF pages keep their own text layer instead of becoming pictures.",
+            "Settings ▸ Sync ▸ Sync health can check the shared copy and put back missing or damaged pages and files from this device (Verify & repair).",
+            "Pages and files nothing uses any more are cleaned out of the shared copy a week after they were last needed.",
+        ],
+    ),
+    (
+        "0.6.0",
+        &[
+            "Syncing rides out dropped connections and busy servers by itself, and big recordings and PDFs upload in chunks that carry on where they stopped.",
+            "Settings ▸ Sync ▸ Sync health shows when you last synced, what's waiting to go out, any sync conflicts to compare, and the diagnostics report.",
+            "WebDAV sync (Nextcloud and others) connects again: the app's network library had started refusing WebDAV's own requests.",
+            "Every way a sync can break off half way is now tested automatically, so an interrupted sync never damages your notes here or in the shared copy.",
+        ],
+    ),
+    (
         "0.5.0",
         &[
             "Pictures, PDFs and recordings in locked sections are now encrypted with the section's password too, on this device and wherever they sync.",

@@ -4,6 +4,7 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 
 ## Unreleased
 
+<<<<<<< HEAD
 **A crash, a dead battery or an Android kill can no longer leave a save half done**
 - Saving now goes through a **write-ahead journal** (`journal.wal`). Everything one save changes (the pages that changed, the library, the files of deleted pages) is first written to the journal as one unit and flushed to the disk; only then are the note files written, and the journal is emptied. If the app is stopped anywhere in between, the next start **replays** the journal and finishes the save, or, if the unit never got completely onto the disk, drops it. Your notes are then exactly as before that save or exactly as after it, never half of each.
 - If a start had to put back changes, a notice says how many. Leftover temporary files of cut-off writes are cleaned up. Bytes of a journal that couldn't be used are kept in `journal.wal.discarded`.
@@ -55,6 +56,68 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 - Each release has `LeafNotes-<version>.cdx.json`, a CycloneDX bill of materials of every crate in it (all platforms), checked against `Cargo.lock` before it is published.
 - `SHA256SUMS` covers every file of the release and is signed with Sigstore (keyless, from the release workflow itself; `SHA256SUMS.sigstore.json`). The README says how to check a download.
 - The release no longer picks up the layout pictures CI keeps for pull requests.
+=======
+**Clean-up of the shared copy: no more delete-versus-re-upload race**
+- A device that had been away for more than a week could upload an unused-looking attachment or page and write `library.json` naming it in the instant between the clean-up's last check of `library.json` and its delete. The blob was gone while `library.json` named it, later rounds never uploaded it again (the manifest said it was there) and other devices skipped it as missing.
+- The clean-up now deletes in two phases: due blobs are moved to `LeafNotes/trash/` (same relative path; copy then delete where a server has no move). Right after the moves it reads `library.json` again and puts back at once whatever it names. A later clean-up deletes a trashed blob for good only if it is still unused then; if it is used again it goes back.
+- Check, Verify & repair and every download move a named blob that is missing from its place but sits in the trash back, instead of reporting it missing. The trash is never counted as live or unused (not in the "unknown names are left alone" rule, not in the half-of-everything check). A place that can't keep a trash folder is not cleaned up.
+- `docs/recovery.md` §5 describes the trash phase.
+
+## 0.7.0 — 2026-12-15
+
+Vector PDF export, a clean-up for the shared copy, and Verify & repair with a recovery runbook.
+
+**Vector PDF export**
+- "Export as PDF" / "Export whole page as PDF" no longer take a screenshot of the page. Ink is written as real PDF paths: each stroke is split into runs of nearly the same width (pressure, calligraphy angle) and each run is one smooth curve through the pen's samples (Catmull-Rom, written as cubic Béziers), with round caps and joins. Highlighters blend with Multiply, so text underneath stays sharp. Typed notes are real, selectable and searchable PDF text; pictures are embedded once. The page is cut onto A4 pages at rows where as little as possible crosses the cut; whatever does cross is drawn on both pages, each clipped to its part.
+- Imported PDFs keep their text layer: each printed page goes into the export as a Form XObject built from its own content streams and resources (fonts, images, vector drawings), placed with its rotation, instead of its PNG preview. The source PDF's own page tree is dropped from the result.
+- "Export printout with notes" (the original PDF, page for page) now draws ink with the same smooth paths instead of one straight `m … l S` per pen sample.
+- "Export as picture (PDF)…" keeps the old screenshot export for notes that can't be written with the built-in PDF font (Greek, rendered maths); the export says when that is the case.
+
+**Clean-up of the shared copy** (orphan GC)
+- Sync already removes an attachment in the round that stops using it. The clean-up catches what that can't: pages and files written by a round that broke off before `library.json` named them, deletes that failed, leftovers of older versions. It lists `pages/` and `files/` (shared folder, WebDAV `PROPFIND`, Drive listing) and removes what nothing refers to: not `library.json`, not this device's notes, not this device's last synced state.
+- Safety: a blob is removed only after it was seen unused in two clean-ups at least a week apart (first sightings are kept in `sync-gc.json` on this device; a clock that went back restarts the week), only if `library.json` is still the same version right before the removal, never when the shared copy has a missing or unreadable page, a damaged or newer `library.json`, or an old-style locked section, and never when it would remove more than half of everything. Names this app never writes (`.part` files, anything else) are left alone. A device that uploaded something and stays offline longer than the week is still safe: its next round uploads whatever the shared copy lacks.
+- It runs by itself at most once a day after a successful round (not when closing the app), and from Settings ▸ Sync ▸ Sync health ▸ Clean up.
+
+**Verify & repair** (Settings ▸ Sync ▸ Sync health)
+- "Check" reads `library.json`, every page it names, and the listing of attachments (sizes against this device's copies); it changes nothing. "Verify & repair" also downloads every attachment and compares it byte for byte, then puts back what is missing or damaged from this device: a page in exactly the version `library.json` names (from the notes here or this device's last synced state), otherwise this device's version of it, which unblocks sync without rewriting `library.json` (a device that has the newer version keeps it); attachments from the files folder. What this device doesn't have is reported, to be repaired from a device that has it.
+- A damaged `library.json` (the one thing that stops every device) can be rebuilt from this device's notes after a confirmation; on a shared folder the damaged one is kept as `notes.prev.json`.
+- New runbook: [`docs/recovery.md`](docs/recovery.md) — what each finding means, which device to repair from, and what to do by hand when the app can't.
+
+## 0.6.0 — 2026-12-14
+
+Sync that copes with bad networks, full servers and interrupted rounds, a Sync health panel, and a fix that makes WebDAV sync connect again.
+
+**WebDAV sync connects again**
+- The network library (`ureq` 3.5) refuses request methods outside HTTP's own list unless told otherwise, and WebDAV needs `MKCOL`, `PROPFIND` and `MOVE`: connecting to a WebDAV server (Nextcloud, ownCloud, a NAS…) failed before anything was sent with "MKCOL not valid for HTTP version HTTP/1.1". The sync connection now allows them. Found by the new WebDAV tests, which run the real client against a small WebDAV server.
+
+**Retries with backoff, and failures told apart**
+- Every request to the WebDAV server or Google Drive, and every file operation on a shared folder, is tried again when it fails for a passing reason: a dropped connection, a timeout, `408`/`425`/`429`/`5xx` answers, Drive's `rateLimitExceeded`, a file another program holds for a moment. The waits double each time (0.5 s up to 20 s, five tries; two short ones when closing the app) with jitter, and a server's `Retry-After` is honoured, capped.
+- A refused password or sign-in, a full server (`507`, Drive's `storageQuotaExceeded`, a full disk) or a missing folder is reported at once instead of retried. Each failure now has a kind (offline, busy, sign-in, full, damaged, settings), and the app waits accordingly between rounds: 30 s, 1, 2, 4… up to 15 min for passing ones, 15 min straight away for ones that need you ("Sync now" always tries at once).
+- When the connection goes away during a file, the remaining files wait for the next round instead of each going through its own retries; the notes themselves still get their chance.
+
+**Big attachments go up in chunks and resume**
+- Google Drive: files of 8 MB and more use a resumable upload in 8 MB chunks. The session's address is kept (in `sync-uploads.json`, private to this device), so an upload that broke off asks Drive how much arrived and sends only the rest, in the same round or a later one; a chunk cut off half way is sent again from where Drive stands; an expired session starts over.
+- Nextcloud and ownCloud: files of 10 MB and more use their chunked upload (v2). The upload folder is named after the file, so the next round lists the chunks that already arrived and sends only the missing ones; one `MOVE` puts the file in place. Other WebDAV servers get big files streamed from disk under a temporary name and moved into place when complete. Big files are no longer read into memory whole.
+- Shared folders: attachments are copied through a `.part` file that a later round carries on from (after checking that its end still matches), checked for their full size and flushed before they are moved into place. A cut-off copy an older version left under the real name is replaced.
+- Downloads are checked against the size the server announced; a short one is an error and never lands under the real name.
+
+**Clock skew**
+- Nothing in sync compares this device's clock with another machine's (the folder lease already measured with the local monotonic clock). A `Retry-After` date is read against the server's own `Date` header, not this device's clock. The difference between the server's clock and this device's is measured and shown in Sync health when it is over 2 minutes, never used for a decision.
+
+**Interrupted rounds can't make devices disagree**
+- A round that wrote a page and lost the connection before `library.json` leaves a page newer than the manifest that names it. A device that fetches such a page now takes it under its real hash and writes the manifest again, so every device agrees on what the page is (before, a device that already had the page could keep the older version while a new one got the newer).
+
+**Sync health panel** (Settings ▸ Sync)
+- Status at a glance (working, syncing, offline and when it tries again, another device syncing, sign-in needed, full, can't be read, check the settings), the provider, when you last synced, how the last try went (time taken, network retries, files sent and fetched).
+- What is waiting to go out from this device: pages, attachments and their size, big uploads that will resume, recordings that stay here over the size limit, files that failed last time. Worked out off the window's thread from the last synced state; no network.
+- Sync conflicts: every page kept twice with a Compare button (the side-by-side view where you keep one version), and sections kept twice. After a round that made conflict copies, a message says how many and where to find them.
+- The diagnostics export and clear moved in here, with the last log lines; the exported report also carries the health summary (redacted like the log).
+
+**Fault-injection tests**
+- `src/sync/faults.rs` replays a realistic round (an edit, a new picture and a deleted page on one device, an edit and a picture already synced from the other) once for every call it makes to the shared copy, with that call failing: the connection dropping before it, the answer being lost after it did its work, a write cut off half way under the real name, a full server. After each: a failed round left this device's synced state and files untouched and reported the right kind of failure; no device holds a cut-off attachment; the shared copy still reads; and ordinary rounds afterwards bring both devices to the same notes with every edit, picture and deletion. It runs against an in-memory shared copy without atomic writes and against a real shared folder with its lease, and a whole round goes through a WebDAV server that drops every third request.
+- WebDAV and Drive are tested against small local servers: retries, `Retry-After`, chunked uploads that resume after an outage, a chunk cut off half way, expired sessions, full and refused accounts, a server whose clock is 30 years off.
+- A `library.json` cut off by a provider without atomic writes is still refused by every device and never overwritten (as before): your notes stay safe, but such a shared copy needs a person to put it right.
+>>>>>>> e10d010d61a469db5a236ec977f6efcee164627b
 
 ## 0.5.0 — 2026-12-14
 

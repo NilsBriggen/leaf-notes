@@ -867,6 +867,37 @@ mod clickthrough {
             ("set3", |h| settings(h, 3)),
             ("set4", |h| settings(h, 4)),
             ("set5", |h| settings(h, 5)),
+            ("sync-health", |h| {
+                h.app.st.modals.open_settings(5);
+                let s = &mut h.app.st.sync_st;
+                s.settings.via = crate::sync::Via::WebDav;
+                s.settings.url = "https://cloud.example.org/remote.php/dav/files/nils/".into();
+                s.err = "Couldn't reach the sync server: timeout".into();
+                s.kind = Some(crate::sync::ErrKind::Offline);
+                s.fails = 2;
+                s.retry_at = Some(crate::model::now_f() + 55.0);
+                let now = crate::model::now_f() as u64;
+                let unfinished =
+                    vec![crate::sync::Unfinished { target: String::new(), name: "1.wav".into(), size: 40 << 20, session: String::new(), started: now }];
+                let q = crate::sync::Queue { synced_before: true, pages: 2, library: false, files: 1, bytes: 3_400_000, kept_here: 1, unfinished };
+                let health = crate::sync::Health {
+                    last_ok: now - 300,
+                    last_try: now - 20,
+                    last_ms: 2400,
+                    retries: 3,
+                    up: 1,
+                    skew_secs: Some(-420),
+                    ..Default::default()
+                };
+                s.health = Some((f64::INFINITY, q, health));
+                // a page kept twice by sync
+                let sec = &mut h.app.store.notebooks[0].sections[0];
+                let mut copy = sec.pages[0].clone();
+                copy.other_of = Some(copy.id);
+                copy.id = crate::model::new_id();
+                copy.title = format!("{} (other device)", copy.title);
+                sec.pages.push(copy);
+            }),
             ("google", |h| {
                 h.app.st.modals.open_settings(5);
                 h.app.st.sync_st.settings.via = crate::sync::Via::Google;
@@ -1059,6 +1090,48 @@ mod clickthrough {
     }
 
     // ---- layout checks at the sizes we ship to: Galaxy Tab S11 and a phone, both ways round ----
+
+    /// Pictures of Settings ▸ Sync scrolled down to the Sync health panel, at laptop and phone sizes:
+    /// `LEAFNOTES_SHOTS=dir cargo test sync_health_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn sync_health_shots() {
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir).unwrap();
+        let scene = scenes().into_iter().find(|(n, _)| *n == "sync-health").unwrap().1;
+        for (tag, w, hgt, ppp, touch, lang) in
+            [("lap", 1280.0, 800.0, 1.5, false, "en"), ("ph", 412.0, 880.0, 2.6, true, "en"), ("phde", 412.0, 880.0, 2.6, true, "de")]
+        {
+            let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), touch);
+            h.app.st.p.lang = lang.into();
+            crate::apply_prefs(&h.ctx, &h.app.st.p);
+            crate::i18n::set(lang);
+            h.run(vec![]);
+            scene(&mut h);
+            for _ in 0..8 {
+                h.run(vec![]);
+            }
+            let over = egui::pos2(w * 0.7, hgt * 0.6);
+            for _ in 0..12 {
+                h.run(vec![
+                    egui::Event::PointerMoved(over),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -400.0),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Wheel,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]);
+            }
+            for _ in 0..16 {
+                h.run(vec![]);
+            }
+            h.shot(&dir.join(format!("{tag}-sync-health.png")));
+        }
+        crate::i18n::set("en");
+    }
 
     /// (name, width dp, height dp, pixels per dp): the Tab S11 is 2560x1600 px at 2.0, the phone 1079x2339 px at 2.625.
     const DEVICES: [(&str, f32, f32, f32); 4] =

@@ -576,11 +576,16 @@ impl Default for AudioState {
 pub(crate) struct SyncState {
     pub settings: sync::SyncSettings,
     /// Running sync: the notes as they were sent, and the job that will hold its result.
-    pub rx: Option<(Store, jobs::JobHandle<Result<sync::Outcome, String>>)>,
+    pub rx: Option<(Store, jobs::JobHandle<Result<sync::Outcome, sync::SyncError>>)>,
     /// When the last sync started (or may next retry), wall-clock seconds.
     pub at: f64,
     pub ok: u64,
     pub err: String,
+    /// What kind of failure `err` is (sign-in, full, offline…).
+    pub kind: Option<sync::ErrKind>,
+    /// Failed rounds in a row, and when the next try is due after one (backing off).
+    pub fails: u32,
+    pub retry_at: Option<f64>,
     pub pending: bool,
     pub now: bool,
     pub google_rx: Option<GoogleWait>,
@@ -588,6 +593,31 @@ pub(crate) struct SyncState {
     /// Saves so far, and at the start of the running sync round.
     pub saves: u64,
     pub sync_saves: u64,
+    /// The Sync health panel's figures (when worked out), and where fresh ones arrive.
+    pub health: Option<(f64, sync::Queue, sync::Health)>,
+    pub health_rx: Option<Receiver<(sync::Queue, sync::Health)>>,
+    /// Verify & repair or the clean-up, running (sync waits for it), and the last one's result.
+    pub maint_rx: Option<Receiver<MaintDone>>,
+    pub maint: Option<MaintDone>,
+}
+
+/// Upkeep of the shared copy asked for in Sync health.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MaintAsk {
+    /// Check only (attachment sizes from the listing).
+    Check,
+    /// Check every attachment byte for byte and put back what is missing or damaged.
+    Repair,
+    /// Replace a damaged library.json with one built from this device's notes.
+    Rebuild,
+    /// Remove pages and files nothing uses (after their week of grace).
+    CleanUp,
+}
+
+/// What upkeep of the shared copy came back with.
+pub(crate) enum MaintDone {
+    Verify(Result<sync::VerifyReport, sync::SyncError>),
+    CleanUp(Result<sync::GcReport, sync::SyncError>),
 }
 
 impl SyncState {
@@ -598,12 +628,19 @@ impl SyncState {
             at: 0.0,
             ok: 0,
             err: String::new(),
+            kind: None,
+            fails: 0,
+            retry_at: None,
             pending: false,
             now: false,
             google_rx: None,
             google_paste: String::new(),
             saves: 0,
             sync_saves: 0,
+            health: None,
+            health_rx: None,
+            maint_rx: None,
+            maint: None,
         }
     }
 }

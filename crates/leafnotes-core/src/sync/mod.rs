@@ -10,8 +10,22 @@
 //!
 //! Seamless one-time migration: if a remote only has legacy v1 `LeafNotes/notes.json`, it is read,
 //! merged, and written out in v2 format.
+//!
+//! Hardening (0.6.0): failures carry a kind and passing ones are retried with backoff (retry.rs),
+//! big attachments go up in chunks that resume (resume.rs), the Sync health panel reads what each
+//! round records (health.rs), and faults.rs breaks every call of a round in every way it can fail.
+//!
+//! Upkeep (0.7.0): a clean-up removes pages and files nothing refers to after a week's grace, and
+//! Verify & repair checks every blob the shared copy names and puts back what it can (maint.rs;
+//! the runbook is docs/recovery.md).
 
+#[cfg(test)]
+mod faults;
+mod health;
+mod maint;
 mod merge;
+#[cfg(test)]
+mod mock_http;
 mod oauth;
 #[cfg(test)]
 mod proptests;
@@ -19,6 +33,8 @@ mod remote;
 mod remote_dav;
 mod remote_drive;
 mod remote_folder;
+mod resume;
+mod retry;
 mod run;
 mod settings;
 #[cfg(test)]
@@ -28,10 +44,14 @@ mod url;
 mod lease;
 pub(crate) use lease::device_id;
 
+pub use health::{load as health, summary as health_summary, Health};
+pub use maint::{clean_up, finding_text, verify, verify_summary, Check, Finding, Fix, GcReport, Problem, VerifyReport, GC_GRACE_SECS};
 pub use merge::dedupe;
 pub use merge::merge;
 pub use oauth::{google_finish, google_ready, google_revoke, google_start, SignIn};
-pub use run::{is_cancelled, run, run_cancellable, same, Outcome, PendingBase, CANCELLED};
+pub use resume::Unfinished;
+pub use retry::{next_try_secs, ErrKind, SyncError};
+pub use run::{is_cancelled, queue, run, run_cancellable, same, Outcome, PendingBase, Queue, CANCELLED};
 pub use settings::{First, SyncSettings, Via};
 pub use url::{is_loopback_host, is_private_lan_host, is_unencrypted_lan_url, validate_http_url};
 

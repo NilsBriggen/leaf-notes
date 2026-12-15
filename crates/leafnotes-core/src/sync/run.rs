@@ -1,9 +1,12 @@
 //! One sync round: read the shared copy, merge, upload what changed, report the outcome.
+use super::health::{self, Health};
 use super::merge::{canon, merge, tidy};
 use super::remote::{connect, hash, Got, Put, Remote};
+use super::resume::{unfinished, Unfinished};
+use super::retry::{take_retries, ErrKind, SResult, SyncError};
 use super::settings::{First, SyncSettings};
 use super::{BASE_FILE, FORMAT};
-use crate::error::SyncError;
+use crate::error::SyncError as StateError;
 use crate::jobs::CancelToken;
 use crate::model::*;
 use crate::storage::{self, write_atomic};
@@ -16,35 +19,37 @@ use std::time::Duration;
 
 /// The last state this device and the shared copy agreed on (`tag` identifies that version of `library.json`).
 #[derive(Serialize, Deserialize)]
-struct Base {
-    target: String,
-    tag: String,
+pub(super) struct Base {
+    pub(super) target: String,
+    pub(super) tag: String,
     #[serde(default)]
-    files: Vec<String>,
+    pub(super) files: Vec<String>,
     #[serde(default)]
-    page_hashes: HashMap<u64, String>,
+    pub(super) page_hashes: HashMap<u64, String>,
     #[serde(default)]
     legacy_locked: bool,
-    store: Store,
+    pub(super) store: Store,
 }
 
 /// Remote v2 manifest stored in `LeafNotes/library.json`.
 #[derive(Serialize, Deserialize)]
-struct RemoteManifest {
-    format: u64,
-    library: Store,
+pub(super) struct RemoteManifest {
+    pub(super) format: u64,
+    pub(super) library: Store,
     #[serde(default)]
-    page_hashes: HashMap<u64, String>,
+    pub(super) page_hashes: HashMap<u64, String>,
     #[serde(default)]
-    files: Vec<String>,
+    pub(super) files: Vec<String>,
     #[serde(default)]
-    legacy_locked: bool,
+    pub(super) legacy_locked: bool,
 }
 
 pub enum Outcome {
     /// Done: `store` is now on both sides. Commit `base` once `store` is saved on this device.
     /// `changed`: `store` differs from the notes this round started with (worked out here, off the window's thread).
-    Synced { store: Store, up: usize, down: usize, base: PendingBase, problem: Option<String>, changed: bool },
+    /// `conflicts`: pages and sections this round kept twice ("… (other device)").
+    /// `failed`: attachments that couldn't go up or down this time (`problem` says why).
+    Synced { store: Store, up: usize, down: usize, base: PendingBase, problem: Option<String>, changed: bool, conflicts: usize, failed: Vec<String> },
     /// First sync here and both sides have notes: ask the person how to join (pages in the shared copy).
     AskFirst { pages: usize },
 }
@@ -75,10 +80,10 @@ fn page_stub(p: &Page) -> Page {
     }
 }
 
-type PagePayloads = HashMap<u64, (String, Vec<u8>)>;
+pub(super) type PagePayloads = HashMap<u64, (String, Vec<u8>)>;
 
 /// Split a full `Store` into its manifest library (page stubs) and a map of serialized non-locked pages.
-fn split_store(store: &Store) -> Result<(Store, PagePayloads), String> {
+pub(super) fn split_store(store: &Store) -> Result<(Store, PagePayloads), String> {
     let mut pages = HashMap::new();
     let mut notebooks = Vec::with_capacity(store.notebooks.len());
     for n in &store.notebooks {
@@ -109,13 +114,20 @@ struct SharedState {
     legacy_locked: bool,
     tag: Option<String>,
     from_v1: bool,
+    /// The manifest named an older version of a page than the page file holds (another device was
+    /// in the middle of writing, or stopped there): write the manifest again so every device agrees.
+    stale: bool,
+}
+
+fn damaged() -> SyncError {
+    SyncError::new(ErrKind::Damaged, crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe."))
 }
 
 impl SharedState {
     /// The server says the shared copy is unchanged since `base`, so `base` is what it holds. Without a
     /// saved base that answer can't be right (we sent no tag): an error, not a panic.
-    fn unchanged_since(base: Option<&Base>) -> Result<SharedState, SyncError> {
-        let b = base.ok_or(SyncError::MissingBase)?;
+    fn unchanged_since(base: Option<&Base>) -> Result<SharedState, StateError> {
+        let b = base.ok_or(StateError::MissingBase)?;
         Ok(SharedState {
             store: b.store.clone(),
             files: b.files.clone(),
@@ -123,18 +135,25 @@ impl SharedState {
             legacy_locked: b.legacy_locked,
             tag: Some(b.tag.clone()),
             from_v1: false,
+            stale: false,
         })
     }
 }
 
 /// Reassemble a full `Store` from a v2 `RemoteManifest`, reusing unchanged pages from `base` and
 /// downloading only the pages whose hash changed.
-fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>, tag: String) -> Result<SharedState, String> {
+///
+/// A page file that is missing or can't be read fails the round without changing anything (the
+/// device that was writing it puts it right in its next round). A page file that reads fine but
+/// isn't the version the manifest names is taken as it is, under its real hash.
+fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>, tag: String) -> SResult<SharedState> {
     let base_pages: HashMap<u64, &Page> = base
         .map(|b| b.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).filter(|p| p.kind != PageKind::Locked).map(|p| (p.id, p)).collect())
         .unwrap_or_default();
     let base_hashes = base.map(|b| &b.page_hashes);
     let mut store = manifest.library;
+    let mut page_hashes = manifest.page_hashes;
+    let mut stale = false;
     for n in &mut store.notebooks {
         for s in &mut n.sections {
             if s.sealed() {
@@ -144,23 +163,27 @@ fn hydrate_v2(remote: &dyn Remote, manifest: RemoteManifest, base: Option<&Base>
                 if p.kind == PageKind::Locked {
                     continue;
                 }
-                let remote_h = manifest.page_hashes.get(&p.id);
+                let remote_h = page_hashes.get(&p.id);
                 if let (Some(rh), Some(bh), Some(bp)) = (remote_h, base_hashes.and_then(|m| m.get(&p.id)), base_pages.get(&p.id)) {
                     if rh == bh {
                         *p = (*bp).clone();
                         continue;
                     }
                 }
-                let bytes = remote
-                    .get_page(p.id)?
-                    .ok_or_else(|| crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string())?;
-                let loaded: Page =
-                    serde_json::from_slice(&bytes).map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))?;
+                let bytes = remote.fetch_page(p.id)?.ok_or_else(|| SyncError::new(ErrKind::Other, damaged().msg))?;
+                let loaded: Page = serde_json::from_slice(&bytes)
+                    .map_err(|e| SyncError::new(ErrKind::Other, tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e)))?;
+                let real = hash(&bytes);
+                if remote_h.is_some_and(|h| *h != real) {
+                    crate::diag::event("page-mid-update", &format!("page={}", p.id));
+                    page_hashes.insert(p.id, real);
+                    stale = true;
+                }
                 *p = loaded;
             }
         }
     }
-    Ok(SharedState { store, files: manifest.files, page_hashes: manifest.page_hashes, legacy_locked: manifest.legacy_locked, tag: Some(tag), from_v1: false })
+    Ok(SharedState { store, files: manifest.files, page_hashes, legacy_locked: manifest.legacy_locked, tag: Some(tag), from_v1: false, stale })
 }
 
 /// What a sync that was stopped on purpose reports as its error. The UI checks for it with
@@ -181,18 +204,47 @@ fn stop_if_cancelled(cancel: &CancelToken) -> Result<(), String> {
 }
 
 /// One sync round. `home` is this device's data folder. `quick` uses short timeouts (when closing the app).
-/// What it did goes to the sync diagnostics log (redacted, see diag.rs).
-pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, String> {
+/// What it did goes to the sync diagnostics log (redacted, see diag.rs) and to the Sync health record.
+pub fn run(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, SyncError> {
     run_cancellable(s, home, local, first, quick, &CancelToken::new())
 }
 
 /// [`run`] that stops when `cancel` turns. It looks before each round, each file and each page it
 /// would send, and never after the shared copy was committed, so a cancel leaves the shared notes
 /// and this device's saved state exactly as they were (files and pages already uploaded are
-/// harmless: nothing refers to them until the manifest is written). Returns [`CANCELLED`] as the error.
-pub fn run_cancellable(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool, cancel: &CancelToken) -> Result<Outcome, String> {
+/// harmless: nothing refers to them until the manifest is written). Returns [`CANCELLED`] as the
+/// error message; a cancelled round is not a failure and doesn't count in the Sync health record.
+pub fn run_cancellable(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool, cancel: &CancelToken) -> Result<Outcome, SyncError> {
     let _log = crate::diag::begin(home, s);
-    let started = std::time::Instant::now();
+    let started = begin(s, first, quick);
+    let remote = connect(s, home, &super::device_id(home), quick);
+    let (r, skew) = match &remote {
+        Ok(rm) => {
+            let r = round(rm.as_ref(), s, home, local, first, quick, cancel);
+            // the daily clean-up (not when closing the app: it would hold the window up)
+            if let (false, Ok(Outcome::Synced { store, .. })) = (quick, &r) {
+                super::maint::auto_clean_up(rm.as_ref(), s, home, local, store);
+            }
+            (r, rm.clock_skew())
+        }
+        Err(e) => (Err(e.clone()), None),
+    };
+    finish(s, home, &r, started, skew);
+    r
+}
+
+/// The same round through a given remote (the fault-injection tests wrap one).
+#[cfg(test)]
+pub(super) fn run_on(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool) -> Result<Outcome, SyncError> {
+    let _log = crate::diag::begin(home, s);
+    let started = begin(s, first, quick);
+    let r = round(remote, s, home, local, first, quick, &CancelToken::new());
+    finish(s, home, &r, started, remote.clock_skew());
+    r
+}
+
+fn begin(s: &SyncSettings, first: Option<First>, quick: bool) -> std::time::Instant {
+    take_retries();
     crate::diag::event(
         "start",
         &format!(
@@ -201,20 +253,59 @@ pub fn run_cancellable(s: &SyncSettings, home: &Path, local: &Store, first: Opti
             first.map_or("none", |f| if f == First::Merge { "merge" } else { "use-shared" })
         ),
     );
-    let r = round(s, home, local, first, quick, cancel);
+    std::time::Instant::now()
+}
+
+fn finish(s: &SyncSettings, home: &Path, r: &Result<Outcome, SyncError>, started: std::time::Instant, skew: Option<i64>) {
     let ms = started.elapsed().as_millis();
-    match &r {
-        Ok(Outcome::Synced { up, down, problem, changed, store, .. }) => {
-            let copies = conflict_copies(local, store);
-            crate::diag::event("done", &format!("up={up} down={down} changed={changed} conflict_copies={copies} ms={ms}"));
+    let retries = take_retries();
+    let mut h = health::load(home);
+    h.via = crate::diag::via_name(s.via).into();
+    h.last_try = now_secs();
+    h.last_ms = ms as u64;
+    h.retries = retries;
+    if skew.is_some() {
+        h.skew_secs = skew;
+    }
+    match r {
+        Ok(Outcome::Synced { up, down, problem, changed, conflicts, failed, .. }) => {
+            crate::diag::event("done", &format!("up={up} down={down} changed={changed} conflict_copies={conflicts} retries={retries} ms={ms}"));
             if let Some(p) = problem {
                 crate::diag::event("files-incomplete", p);
             }
+            if let Some(k) = skew.filter(|k| k.abs() > 120) {
+                crate::diag::event("clock-skew", &format!("server_minus_device_s={k}"));
+            }
+            h = Health {
+                last_ok: h.last_try,
+                fails: 0,
+                kind: None,
+                error: String::new(),
+                up: *up,
+                down: *down,
+                failed_files: failed.clone(),
+                conflicts: *conflicts,
+                ..h
+            };
         }
         Ok(Outcome::AskFirst { pages }) => crate::diag::event("ask-first", &format!("shared_pages={pages} ms={ms}")),
-        Err(e) => crate::diag::event("error", &format!("{e} ms={ms}")),
+        // stopped on purpose (closing the app): nothing went wrong, so nothing for the Sync health record
+        Err(e) if is_cancelled(&e.msg) => {
+            crate::diag::event("cancelled", &format!("retries={retries} ms={ms}"));
+            return;
+        }
+        Err(e) => {
+            crate::diag::event("error", &format!("{e} kind={:?} retries={retries} ms={ms}", e.kind));
+            h.fails = h.fails.saturating_add(1);
+            h.kind = Some(e.kind);
+            h.error = e.msg.clone();
+        }
     }
-    r
+    health::save(home, &h);
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Pages and sections kept twice by this round ("… (other device)") that this device didn't have yet.
@@ -225,14 +316,16 @@ fn conflict_copies(local: &Store, merged: &Store) -> usize {
     pages + sections(merged).saturating_sub(sections(local))
 }
 
-fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool, cancel: &CancelToken) -> Result<Outcome, String> {
-    let remote = connect(s, &super::device_id(home), quick)?;
+fn round(remote: &dyn Remote, s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, quick: bool, cancel: &CancelToken) -> SResult<Outcome> {
     // closing the app: the files get about 10 s in all, the rest go next time
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let base: Option<Base> = std::fs::read(home.join(BASE_FILE)).ok().and_then(|b| serde_json::from_slice::<Base>(&b).ok()).filter(|b| b.target == s.target());
     let files = home.join("files");
     // files that wouldn't go up or down this round: tried once, reported, and the notes still sync
-    let mut failed: Vec<(String, String)> = vec![];
+    let mut failed: Vec<(String, SyncError)> = vec![];
+    // the connection went away during a file: no more files this round (each would wait through its
+    // retries), but the notes themselves still get their chance
+    let mut offline = false;
     // sent in an earlier try of this round: not sent again when another device wrote in between
     let mut sent_files: HashSet<String> = HashSet::new();
     let mut sent_pages: HashMap<u64, String> = HashMap::new();
@@ -245,7 +338,7 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
             Got::Same => Some(SharedState::unchanged_since(base.as_ref())?),
             Got::Data(bytes, tag) => {
                 let manifest = parse_manifest_v2(&bytes)?;
-                Some(hydrate_v2(remote.as_ref(), manifest, base.as_ref(), tag)?)
+                Some(hydrate_v2(remote, manifest, base.as_ref(), tag)?)
             }
             Got::Missing => {
                 // Seamless one-time migration from legacy v1 `notes.json` if present.
@@ -262,6 +355,7 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
                             legacy_locked,
                             tag: None, // library.json does not exist yet
                             from_v1: true,
+                            stale: false,
                         })
                     }
                 }
@@ -309,6 +403,10 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
                 have.push(f);
                 continue;
             }
+            if offline {
+                failed.push((f, SyncError::new(ErrKind::Offline, crate::tr("Not sent: the connection went away."))));
+                continue;
+            }
             match remote.put_file(&f, &files.join(&f)) {
                 Ok(()) => {
                     sent_files.insert(f.clone());
@@ -317,7 +415,8 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
                     up += 1;
                 }
                 Err(e) => {
-                    crate::diag::event("upload-failed", &format!("file={f} {e}"));
+                    crate::diag::event("upload-failed", &format!("file={f} kind={:?} {e}", e.kind));
+                    offline |= e.kind == ErrKind::Offline;
                     failed.push((f, e))
                 }
             }
@@ -327,7 +426,7 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
         }
 
         // Download missing attachments (skip during quick exit sync).
-        for f in have.iter().filter(|_| !quick) {
+        for f in have.iter().filter(|_| !quick && !offline) {
             stop_if_cancelled(cancel)?;
             if !safe_name(f) || files.join(f).exists() || failed.iter().any(|(n, _)| n == f) {
                 continue;
@@ -336,8 +435,13 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
                 Ok(true) => down += 1,
                 Ok(false) => {}
                 Err(e) => {
-                    crate::diag::event("download-failed", &format!("file={f} {e}"));
-                    failed.push((f.clone(), e))
+                    crate::diag::event("download-failed", &format!("file={f} kind={:?} {e}", e.kind));
+                    let gone = e.kind == ErrKind::Offline;
+                    failed.push((f.clone(), e));
+                    if gone {
+                        offline = true;
+                        break;
+                    }
                 }
             }
         }
@@ -368,6 +472,7 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
 
         let need_write = shared.as_ref().is_none_or(|sh| {
             sh.from_v1
+                || sh.stale
                 || sh.files != have
                 || sh.page_hashes != merged_page_hashes
                 || sh.legacy_locked != merged_legacy_locked
@@ -425,28 +530,29 @@ fn round(s: &SyncSettings, home: &Path, local: &Store, first: Option<First>, qui
         .map_err(|e| e.to_string())?;
         let problem = failed.first().map(|(f, e)| tf!("{n} file(s) couldn't be synced this time (first: {f}: {e}).", n = failed.len(), f = f, e = e));
         let changed = canon(&merged) != canon(local);
-        return Ok(Outcome::Synced { store: merged, up, down, base: PendingBase(b), problem, changed });
+        let conflicts = conflict_copies(local, &merged);
+        let failed = failed.into_iter().map(|(f, _)| f).collect();
+        return Ok(Outcome::Synced { store: merged, up, down, base: PendingBase(b), problem, changed, conflicts, failed });
     }
-    Err(crate::tr("Another device kept syncing at the same moment — trying again shortly.").into())
+    Err(SyncError::new(ErrKind::Busy, crate::tr("Another device kept syncing at the same moment — trying again shortly.")))
 }
 
-fn parse_manifest_v2(bytes: &[u8]) -> Result<RemoteManifest, String> {
-    let v: Value = serde_json::from_slice(bytes)
-        .map_err(|_| crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string())?;
+pub(super) fn parse_manifest_v2(bytes: &[u8]) -> SResult<RemoteManifest> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| damaged())?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
-        return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
+        return Err(SyncError::new(ErrKind::Damaged, crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.")));
     }
-    serde_json::from_value::<RemoteManifest>(v).map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))
+    serde_json::from_value::<RemoteManifest>(v)
+        .map_err(|e| SyncError::new(ErrKind::Damaged, tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e)))
 }
 
-fn parse_shared_v1(bytes: &[u8]) -> Result<(Store, Vec<String>), String> {
-    let v: Value = serde_json::from_slice(bytes)
-        .map_err(|_| crate::tr("The synced notes file is damaged, so nothing was changed. Your notes on this device are safe.").to_string())?;
+fn parse_shared_v1(bytes: &[u8]) -> SResult<(Store, Vec<String>)> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| damaged())?;
     if v.get("format").and_then(Value::as_u64).unwrap_or(0) > FORMAT {
-        return Err(crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.").into());
+        return Err(SyncError::new(ErrKind::Damaged, crate::tr("The synced notes come from a newer Leaf Notes — update this app to keep syncing.")));
     }
     let store: Store = serde_json::from_value(v.get("store").cloned().unwrap_or(Value::Null))
-        .map_err(|e| tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e))?;
+        .map_err(|e| SyncError::new(ErrKind::Damaged, tf!("The synced notes couldn't be read ({e}), so nothing was changed.", e = e)))?;
     let files = v.get("files").and_then(Value::as_array).map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default();
     Ok((store, files))
 }
@@ -471,7 +577,7 @@ fn has_notes(s: &Store) -> bool {
     })
 }
 
-fn list_files(dir: &Path) -> Vec<String> {
+pub(super) fn list_files(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -488,14 +594,61 @@ pub fn same(a: &Store, b: &Store) -> bool {
     canon(a) == canon(b)
 }
 
+/// What is waiting to go out from this device (for the Sync health panel).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Queue {
+    /// This device has synced with the place in the settings before.
+    pub synced_before: bool,
+    /// Pages changed, added or removed here since the last sync.
+    pub pages: usize,
+    /// Notebooks, sections, Recently deleted or study progress changed.
+    pub library: bool,
+    /// Attachments not in the shared copy yet, and their size.
+    pub files: usize,
+    pub bytes: u64,
+    /// Recordings that stay on this device (over the size limit in the settings).
+    pub kept_here: usize,
+    /// Big uploads that stopped part way and will carry on.
+    pub unfinished: Vec<Unfinished>,
+}
+
+/// Compare the notes here (`local`, as they would be synced: locked sections sealed) with the
+/// last state this device and the shared copy agreed on. Reads the data folder only; no network.
+pub fn queue(s: &SyncSettings, home: &Path, local: &Store) -> Queue {
+    let base: Option<Base> = std::fs::read(home.join(BASE_FILE)).ok().and_then(|b| serde_json::from_slice::<Base>(&b).ok()).filter(|b| b.target == s.target());
+    let target = s.target();
+    let unfinished: Vec<Unfinished> = unfinished(home).into_iter().filter(|u| u.target == target).collect();
+    let Ok((library, pages)) = split_store(local) else { return Queue { unfinished, ..Default::default() } };
+    let referenced = storage::store_files(local);
+    let have: HashSet<&str> = base.as_ref().map(|b| b.files.iter().map(String::as_str).collect()).unwrap_or_default();
+    let dir = home.join("files");
+    let (mut files, mut bytes, mut kept_here) = (0, 0, 0);
+    for f in list_files(&dir).into_iter().filter(|f| referenced.contains(f) && !have.contains(f.as_str())) {
+        let len = std::fs::metadata(dir.join(&f)).map(|m| m.len()).unwrap_or(0);
+        if s.max_recording_mb > 0 && f.ends_with(".wav") && len > s.max_recording_mb as u64 * 1_000_000 {
+            kept_here += 1;
+        } else {
+            files += 1;
+            bytes += len;
+        }
+    }
+    let Some(b) = base else {
+        return Queue { synced_before: false, pages: pages.len(), library: true, files, bytes, kept_here, unfinished };
+    };
+    let changed = pages.iter().filter(|(id, (h, _))| b.page_hashes.get(id) != Some(h)).count();
+    let removed = b.page_hashes.keys().filter(|id| !pages.contains_key(id)).count();
+    let base_library = split_store(&b.store).map(|(l, _)| canon(&l)).ok();
+    Queue { synced_before: true, pages: changed + removed, library: base_library != Some(canon(&library)), files, bytes, kept_here, unfinished }
+}
+
 #[cfg(test)]
 mod shared_state_tests {
     use super::*;
 
     #[test]
     fn unchanged_without_a_base_is_a_typed_error() {
-        assert!(matches!(SharedState::unchanged_since(None), Err(SyncError::MissingBase)));
-        let e = String::from(SyncError::MissingBase);
+        assert!(matches!(SharedState::unchanged_since(None), Err(StateError::MissingBase)));
+        let e = String::from(StateError::MissingBase);
         assert!(e.contains("Your notes on this device are safe"), "{e}");
     }
 

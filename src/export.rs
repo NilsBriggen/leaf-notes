@@ -33,12 +33,12 @@ pub fn printout_source(page: &Page, heights: &dyn Fn(u64) -> Option<f32>) -> Opt
     found
 }
 
-fn num(o: &Object) -> f32 {
+pub(crate) fn num(o: &Object) -> f32 {
     o.as_float().ok().or_else(|| o.as_i64().ok().map(|v| v as f32)).unwrap_or(0.0)
 }
 
 /// A page attribute, looked up through the page tree if the page inherits it.
-fn inherited<'a>(doc: &'a Document, mut id: ObjectId, key: &[u8]) -> Option<&'a Object> {
+pub(crate) fn inherited<'a>(doc: &'a Document, mut id: ObjectId, key: &[u8]) -> Option<&'a Object> {
     for _ in 0..32 {
         let d = doc.get_dictionary(id).ok()?;
         if let Ok(v) = d.get(key) {
@@ -50,7 +50,7 @@ fn inherited<'a>(doc: &'a Document, mut id: ObjectId, key: &[u8]) -> Option<&'a 
 }
 
 /// Characters → WinAnsi bytes for the built-in Helvetica (anything else becomes '?').
-fn winansi(s: &str) -> Vec<u8> {
+pub(crate) fn winansi(s: &str) -> Vec<u8> {
     s.chars()
         .map(|c| match c {
             ' '..='~' => c as u8,
@@ -173,7 +173,7 @@ pub fn unprintable(page: &Page) -> usize {
 }
 
 /// Plain text of a note for printing over a printout (Markdown markers removed, full Code & Table preserved).
-fn note_text(k: &Kind) -> String {
+pub(crate) fn note_text(k: &Kind) -> String {
     match k {
         Kind::Text { text, .. } => text
             .lines()
@@ -262,41 +262,14 @@ pub fn export_printout(page: &Page, files: &Path, heights: &dyn Fn(u64) -> Optio
             }
         };
         let scale = if rot == 90 || rot == 270 { h } else { w } / area.width();
-        let mut ops = String::from("Q q 1 J 1 j\n");
-        let mut alphas: Vec<u8> = vec![];
-        let mut hl_alphas: Vec<u8> = vec![];
-        let mut used = false;
-
-        // Draw highlighters first with Multiply blend mode so underlying PDF text stays sharp.
-        for s in page.strokes.iter().filter(|s| s.highlighter).chain(page.strokes.iter().filter(|s| !s.highlighter)) {
-            if s.points.is_empty() || !s.points.iter().any(|p| area.contains(Pos2::new(p[0], p[1]))) {
-                continue;
-            }
-            used = true;
-            let a = s.color[3];
-            if s.highlighter {
-                if !hl_alphas.contains(&a) {
-                    hl_alphas.push(a);
-                }
-                ops += &format!("/LNm{a} gs\n");
-            } else if a < 250 {
-                if !alphas.contains(&a) {
-                    alphas.push(a);
-                }
-                ops += &format!("/LNa{a} gs\n");
-            } else {
-                if !alphas.contains(&255) {
-                    alphas.push(255);
-                }
-                ops += "/LNa255 gs\n";
-            }
-            ops += &format!("{:.3} {:.3} {:.3} RG\n", s.color[0] as f32 / 255.0, s.color[1] as f32 / 255.0, s.color[2] as f32 / 255.0);
-            let pts: Vec<[f32; 3]> = if s.points.len() == 1 { vec![s.points[0], s.points[0]] } else { s.points.clone() };
-            for seg in pts.windows(2) {
-                let wdt = crate::canvas::seg_width(s, (seg[0][2] + seg[1][2]) * 0.5, seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]) * scale;
-                let ((ax, ay), (bx, by)) = (map(seg[0][0], seg[0][1]), map(seg[1][0], seg[1][1]));
-                ops += &format!("{wdt:.2} w {ax:.2} {ay:.2} m {bx:.2} {by:.2} l S\n");
-            }
+        // Vector ink: smooth Bézier paths per run of similar width, highlighters first with the
+        // Multiply blend mode so the printed text underneath stays sharp (see vector_pdf.rs).
+        let mut gs = crate::vector_pdf::GStates::default();
+        let on_page = page.strokes.iter().filter(|s| s.points.iter().any(|p| area.contains(Pos2::new(p[0], p[1]))));
+        let mut used = on_page.clone().next().is_some();
+        let mut ops = String::from("Q q\n");
+        if used {
+            ops += &crate::vector_pdf::ink_ops(on_page, &map, scale, &mut gs);
         }
 
         // Typed notes sitting on this printed page (reset opaque Normal graphics state first!).
@@ -328,10 +301,7 @@ pub fn export_printout(page: &Page, files: &Path, heights: &dyn Fn(u64) -> Optio
                 used = true;
             }
             if text_ops.is_empty() {
-                if !alphas.contains(&255) {
-                    alphas.push(255);
-                }
-                text_ops.extend_from_slice(b"/LNa255 gs\n");
+                text_ops.extend_from_slice(gs.normal(255).as_bytes());
             }
             let size = note_size * scale;
             let per_line = ((b.width / (note_size * 0.5)) as usize).max(8);
@@ -366,14 +336,7 @@ pub fn export_printout(page: &Page, files: &Path, heights: &dyn Fn(u64) -> Optio
         // Clone page resources (including indirect Font / ExtGState dicts) before inserting LeafNotes entries.
         let (mut res, mut fonts, mut gstates) = clone_page_resources(&doc, pid);
         fonts.set("LNf", Object::Reference(font));
-        for a in &alphas {
-            let f = *a as f32 / 255.0;
-            gstates.set(format!("LNa{a}"), Object::Dictionary(dictionary! { "Type" => "ExtGState", "CA" => f, "ca" => f, "BM" => "Normal" }));
-        }
-        for a in &hl_alphas {
-            let f = *a as f32 / 255.0;
-            gstates.set(format!("LNm{a}"), Object::Dictionary(dictionary! { "Type" => "ExtGState", "CA" => f, "ca" => f, "BM" => "Multiply" }));
-        }
+        gs.install(&mut gstates);
         res.set("Font", Object::Dictionary(fonts));
         res.set("ExtGState", Object::Dictionary(gstates));
         let open = doc.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
@@ -674,6 +637,42 @@ pub(crate) mod tests {
         let s = String::from_utf8_lossy(&tail.content);
         assert!(s.contains("0 1 -1 0"), "rotated Tm matrix emitted: {s}");
         assert!(s.contains("1  |  2"), "all table rows exported: {s}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn printout_ink_is_vector_and_keeps_the_pdf_text_layer() {
+        let dir = std::env::temp_dir().join(format!("leafnotes-export-text-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let f = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Courier", "Encoding" => "WinAnsiEncoding" });
+        let c = doc.add_object(Stream::new(dictionary! {}, b"BT /F0 18 Tf 40 300 Td (Theorem 4.2 holds) Tj ET\n".to_vec()));
+        let p = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => c,
+            "Resources" => dictionary! { "Font" => dictionary! { "F0" => f } },
+            "MediaBox" => vec![0.into(), 0.into(), 400.into(), 400.into()]
+        });
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![p.into()], "Count" => 1 }));
+        let cat = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", cat);
+        doc.save(dir.join("66.pdf")).unwrap();
+
+        let mut page = Page::new("p");
+        page.blocks.push(block(0.0, 0.0, 400.0, Kind::Image { file: "66-page1.png".into() }));
+        let curve: Vec<[f32; 3]> = (0..25).map(|i| [20.0 + i as f32 * 12.0, 200.0 + (i as f32 * 0.5).sin() * 20.0, 0.4 + (i % 5) as f32 * 0.12]).collect();
+        page.strokes.push(Stroke { id: 9, points: curve, color: [30, 30, 200, 255], width: 3.0, highlighter: false, pen: PenKind::Fountain, t: 0.0 });
+        let out = dir.join("out.pdf");
+        assert_eq!(export_printout(&page, &dir, &|_| Some(400.0), 15.0, &out).unwrap(), 1);
+        let re = Document::load(&out).unwrap();
+        assert!(re.extract_text(&[1]).unwrap().contains("Theorem 4.2 holds"), "original text layer still extractable");
+        let ops: Vec<String> =
+            lopdf::content::Content::decode(&re.get_page_content(re.get_pages()[&1])).unwrap().operations.into_iter().map(|o| o.operator).collect();
+        assert!(ops.iter().filter(|o| *o == "c").count() >= 10, "ink drawn as Bézier paths: {ops:?}");
+        assert!(ops.iter().any(|o| o == "Tj"), "original text operators kept");
+        let images =
+            re.objects.values().filter(|o| o.as_stream().is_ok_and(|s| s.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Image"))).count();
+        assert_eq!(images, 0, "nothing rasterized");
         let _ = std::fs::remove_dir_all(dir);
     }
 

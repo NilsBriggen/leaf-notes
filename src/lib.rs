@@ -16,8 +16,10 @@ mod pointers;
 pub mod rich;
 mod settings;
 mod share;
+mod sync_health;
 mod transcribe;
 mod updates;
+mod vector_pdf;
 mod welcome;
 // the keyboard bridge: the JNI glue is Android-only, the translation is tested everywhere
 #[cfg(test)]
