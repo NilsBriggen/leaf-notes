@@ -210,7 +210,7 @@ impl NotesApp {
             let g = ui.painter().layout_no_wrap(text.to_string(), font.clone(), col);
             let content = 16.0 + 6.0 + g.size().x;
             let x0 = seg.center().x - content / 2.0;
-            ui.painter().text(Pos2::new(x0 + 8.0, seg.center().y), Align2::CENTER_CENTER, *icon, FontId::proportional(16.0), col);
+            crate::icons::icon_at(ui.painter(), Pos2::new(x0 + 8.0, seg.center().y), icon, 16.0, col);
             ui.painter().galley(Pos2::new(x0 + 22.0, seg.center().y - g.size().y / 2.0), g, col);
             super::focus_ring(ui, &r, seg, 16.0);
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, text));
@@ -296,7 +296,7 @@ impl NotesApp {
         let (rect, r) = ui.allocate_exact_size(Vec2::splat(CAP_H), Sense::click());
         // an icon, not a dot: a red dot next to the microphone would read as "recording"
         let icon = if sync_err || !self.st.persist { icons::WARNING } else { icons::SYNC };
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(17.0), col);
+        crate::icons::icon_at(ui.painter(), rect.center(), icon, 17.0, col);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
         if r.on_hover_text(&words).clicked() {
             if sync_err {

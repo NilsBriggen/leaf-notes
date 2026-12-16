@@ -4,7 +4,7 @@ use super::pen_slots::{self, Press, RadialHit, SlotPress, SLOTS};
 use super::{cap_w, pal, CAP_DISC, CAP_H};
 use crate::canvas::ink_style;
 use crate::*;
-use eframe::egui::{Align2, FontId, Rect, Sense};
+use eframe::egui::{Rect, Sense};
 
 /// The icon a pen kind shows on its slot.
 fn kind_icon(k: PenKind) -> &'static str {
@@ -30,7 +30,7 @@ pub(crate) fn paint_slot(ui: &egui::Ui, center: Pos2, slot: Option<&Pen>, on: bo
                 painter.circle_stroke(center, r, EStroke::new(1.0, Color32::from_white_alpha(120)));
             }
             let glyph = if lum > 150.0 { Color32::from_rgb(20, 28, 24) } else { Color32::WHITE };
-            painter.text(center - Vec2::new(0.0, r * 0.12), Align2::CENTER_CENTER, kind_icon(pen.kind), FontId::proportional(r * 0.95), glyph);
+            crate::icons::icon_at(painter, center - Vec2::new(0.0, r * 0.12), kind_icon(pen.kind), r * 0.95, glyph);
             // the width: a short bar along the bottom of the disc
             let t = (pen.width * 0.55).clamp(1.0, 3.5);
             let y = center.y + r * 0.55;
@@ -50,7 +50,7 @@ pub(crate) fn paint_slot(ui: &egui::Ui, center: Pos2, slot: Option<&Pen>, on: bo
                     painter.line_segment([q(a0), q(a1)], EStroke::new(1.5, p.text2));
                 }
             }
-            painter.text(center, Align2::CENTER_CENTER, icons::PLUS, FontId::proportional(r * 0.9), p.text2);
+            crate::icons::icon_at(painter, center, icons::PLUS, r * 0.9, p.text2);
         }
     }
 }
@@ -244,7 +244,7 @@ impl NotesApp {
             let r = ui.interact(hub, ui.scope_id().with("radial-hub"), Sense::click());
             ui.painter().circle_filled(c, pen_slots::RADIAL_HUB, if r.hovered() { p.hover } else { p.pane });
             ui.painter().circle_stroke(c, pen_slots::RADIAL_HUB, EStroke::new(1.0, p.div));
-            ui.painter().text(c, Align2::CENTER_CENTER, icons::CLOSE, FontId::proportional(18.0), p.text);
+            crate::icons::icon_at(ui.painter(), c, icons::CLOSE, 18.0, p.text);
             super::focus_ring(ui, &r, hub, pen_slots::RADIAL_HUB);
             let label = tr("Close the quick palette");
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));

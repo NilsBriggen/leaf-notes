@@ -82,7 +82,7 @@ pub(crate) fn rbtn(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -
     } else {
         v.text_color()
     };
-    ui.painter().text(rect.center_top() + Vec2::new(0.0, 17.0), Align2::CENTER_CENTER, icon, FontId::proportional(18.0), col);
+    crate::icons::icon_at(ui.painter(), rect.center_top() + Vec2::new(0.0, 17.0), icon, 18.0, col);
     ui.painter().text(
         rect.center_bottom() - Vec2::new(0.0, 10.0),
         Align2::CENTER_CENTER,
@@ -236,7 +236,7 @@ pub(crate) fn cap_btn(ui: &mut egui::Ui, icon: &str, tip: &str, on: bool) -> egu
     } else {
         p.text
     };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(20.0), col);
+    crate::icons::icon_at(ui.painter(), rect.center(), icon, 20.0, col);
     focus_ring(ui, &r, rect.shrink(2.0), rect.width() / 2.0);
     let label = tr(tip);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, label));
@@ -268,7 +268,7 @@ pub(crate) fn cap_pill(ui: &mut egui::Ui, icon: Option<&str>, label: &str, on: b
     };
     let mut x = pill.left() + 12.0;
     if let Some(i) = icon {
-        ui.painter().text(Pos2::new(x + 8.0, pill.center().y), Align2::CENTER_CENTER, i, FontId::proportional(16.0), col);
+        crate::icons::icon_at(ui.painter(), Pos2::new(x + 8.0, pill.center().y), i, 16.0, col);
         x += icon_w;
     }
     ui.painter().galley(Pos2::new(x, pill.center().y - g.size().y / 2.0), g, col);
@@ -375,7 +375,7 @@ pub(crate) fn icon_btn(ui: &mut egui::Ui, icon: &str, tip: &str, selected: bool)
     } else {
         v.text_color()
     };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(20.0), col);
+    crate::icons::icon_at(ui.painter(), rect.center(), icon, 20.0, col);
     focus_ring(ui, &r, rect, 12.0);
     let label = tr(tip);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label));

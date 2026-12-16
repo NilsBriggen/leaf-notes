@@ -7,7 +7,7 @@
 use super::{danger_color, focus_ring, glass, icon_btn, nav_item, one_line, warn_color, DragPage};
 use crate::state::ActiveModal;
 use crate::*;
-use eframe::egui::{Align, Align2, FontId, Layout, RichText, Sense};
+use eframe::egui::{Align, FontId, Layout, RichText, Sense};
 
 /// Width of the rail panel when folded down to icons: a 44 px button, its padding and the margins.
 pub(crate) const RAIL_ICONS_W: f32 = 84.0;
@@ -637,7 +637,7 @@ fn icon_btn_small(ui: &mut egui::Ui, icon: &str, tip: &str) -> egui::Response {
     if r.hovered() {
         ui.painter().circle_filled(rect.center(), 16.0, v.widgets.hovered.weak_bg_fill);
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, FontId::proportional(16.0), accent(ui));
+    crate::icons::icon_at(ui.painter(), rect.center(), icon, 16.0, accent(ui));
     focus_ring(ui, &r, rect, 16.0);
     let label = tr(tip);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));

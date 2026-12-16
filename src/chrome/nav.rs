@@ -58,7 +58,10 @@ impl NotesApp {
             let text_w = (rect.right() - 24.0 - text_left).max(16.0);
             let g = one_line(&p, &name, FontId::proportional(14.5), v.strong_text_color(), text_w);
             p.galley(Pos2::new(text_left, rect.center().y - g.size().y / 2.0), g, v.strong_text_color());
-            p.text(Pos2::new(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, icons::CARET_DOWN, FontId::proportional(12.0), v.weak_text_color());
+            // the caret's ink ends 10 pt from the right edge, centred on the pixel like every other icon
+            let caret = p.layout_no_wrap(icons::CARET_DOWN.to_owned(), FontId::proportional(12.0), v.weak_text_color());
+            let half = icons::ink_rect(&caret, p.pixels_per_point()).map_or(caret.size().x, |r| r.width()) / 2.0;
+            icons::icon_at(&p, Pos2::new(rect.right() - 10.0 - half, rect.center().y), icons::CARET_DOWN, 12.0, v.weak_text_color());
         }
         focus_ring(ui, &r, rect, 10.0);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));

@@ -168,13 +168,7 @@ impl NotesApp {
                                 if focused { EStroke::new(1.5, acc) } else { v.widgets.noninteractive.bg_stroke },
                                 egui::StrokeKind::Inside,
                             );
-                            ui.painter().text(
-                                Pos2::new(pill.left() + 16.0, pill.center().y),
-                                Align2::CENTER_CENTER,
-                                icons::SEARCH,
-                                FontId::proportional(13.0),
-                                v.weak_text_color(),
-                            );
+                            icons::icon_at(ui.painter(), Pos2::new(pill.left() + 16.0, pill.center().y), icons::SEARCH, 13.0, v.weak_text_color());
                             let key_w = if self.st.nav.search.is_empty() && !focused && w > 170.0 && !self.st.nav.touch_ui {
                                 let g = ui.painter().layout_no_wrap(tr("Ctrl F").into(), FontId::proportional(11.0), v.weak_text_color());
                                 let key = Rect::from_center_size(

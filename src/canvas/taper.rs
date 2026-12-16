@@ -137,9 +137,23 @@ fn grain(s: f32) -> f32 {
     0.55 + 0.45 * (a + (b - a) * smoothstep(f))
 }
 
-/// The tapered ribbon of `s` (page → screen by `o`) as one anti-aliased mesh with round ends. `None`
-/// when there is nothing to draw as a ribbon.
-pub(crate) fn ribbon(s: &Stroke, pts: &[[f32; 3]], o: Pos2, col: Color32) -> Option<Mesh> {
+/// How far a pencil's graphite sheen moves the ink towards mid grey at the lightest grain.
+const GRAPHITE_SHEEN: f32 = 0.22;
+
+/// Pencil ink at grain `g` (0.55..1): the same opacity as the ink, its tone a touch towards mid grey where
+/// the grain is light, the sheen of graphite. Never see-through: translucent pencil looked like watercolour.
+pub(crate) fn graphite(col: Color32, g: f32) -> Color32 {
+    let k = (1.0 - g.clamp(0.0, 1.0)) / 0.45 * GRAPHITE_SHEEN;
+    let [r, gr, b, a] = col.to_srgba_unmultiplied();
+    let mix = |v: u8| (v as f32 + (128.0 - v as f32) * k).round() as u8;
+    Color32::from_rgba_unmultiplied(mix(r), mix(gr), mix(b), a)
+}
+
+/// The tapered ribbon of `s` (page → screen by `o`) as one anti-aliased mesh with round ends. `px` is
+/// the size of one device pixel in the units the mesh is drawn in (page units on a zoomed page): the
+/// soft edge is one device pixel wide at every zoom, so the ink stays solid and crisp. `None` when
+/// there is nothing to draw as a ribbon.
+pub(crate) fn ribbon(s: &Stroke, pts: &[[f32; 3]], o: Pos2, col: Color32, px: f32) -> Option<Mesh> {
     if pts.len() < 2 {
         return None;
     }
@@ -147,14 +161,8 @@ pub(crate) fn ribbon(s: &Stroke, pts: &[[f32; 3]], o: Pos2, col: Color32) -> Opt
     let at = arc(pts);
     let spine: Vec<Pos2> = pts.iter().map(|p| Pos2::new(o.x + p[0], o.y + p[1])).collect();
     let half: Vec<f32> = w.iter().map(|w| (w * 0.5).max(0.15)).collect();
-    let color = |i: usize| {
-        if s.pen == PenKind::Pencil {
-            col.gamma_multiply(grain(at[i]) * 0.9)
-        } else {
-            col
-        }
-    };
-    Some(strip(&spine, &half, &color))
+    let color = |i: usize| if s.pen == PenKind::Pencil { graphite(col, grain(at[i])) } else { col };
+    Some(strip(&spine, &half, &color, px))
 }
 
 /// Unit direction of the curve at each point.
@@ -178,9 +186,11 @@ fn tangents(spine: &[Pos2]) -> Vec<Vec2> {
     t
 }
 
-/// Triangle strip along `spine` with half-width `half[i]`, a one-pixel soft edge on both sides and
-/// round caps. `color(i)` is the ink at point `i`.
-fn strip(spine: &[Pos2], half: &[f32], color: &dyn Fn(usize) -> Color32) -> Mesh {
+/// Triangle strip along `spine` with half-width `half[i]`, a soft edge one device pixel (`px`) wide on
+/// both sides and round caps. `color(i)` is the ink at point `i`.
+fn strip(spine: &[Pos2], half: &[f32], color: &dyn Fn(usize) -> Color32, px: f32) -> Mesh {
+    let px = px.clamp(0.01, 1.0);
+    let feather = px * 0.5;
     let dir = tangents(spine);
     let n = spine.len();
     // (centre, direction, half-width, colour): the points plus the cap points beyond each end
@@ -197,9 +207,9 @@ fn strip(spine: &[Pos2], half: &[f32], color: &dyn Fn(usize) -> Color32) -> Mesh
     let mut mesh = Mesh::default();
     for (c, d, h, col) in &rings {
         let nrm = Vec2::new(-d.y, d.x);
-        let (inner, outer) = ((h - 0.5).max(0.0), h + 0.5);
-        // lines thinner than a pixel fade instead of widening
-        let col = if *h < 0.5 { col.gamma_multiply((h / 0.5).max(0.2)) } else { *col };
+        let (inner, outer) = ((h - feather).max(0.0), h + feather);
+        // lines thinner than a device pixel fade instead of widening
+        let col = if *h < feather { col.gamma_multiply((h / feather).max(0.2)) } else { *col };
         for (off, vc) in [(-outer, Color32::TRANSPARENT), (-inner, col), (inner, col), (outer, Color32::TRANSPARENT)] {
             mesh.vertices.push(Vertex { pos: *c + nrm * off, uv: eframe::egui::epaint::WHITE_UV, color: vc });
         }
@@ -400,7 +410,7 @@ mod tests {
     fn the_ribbon_is_a_valid_mesh_that_covers_the_line() {
         let s = stroke(PenKind::Fountain, 4.0, scribble(15));
         let curve = subdivide(&s.points, STEP);
-        let mesh = ribbon(&s, &curve, Pos2::new(100.0, 50.0), Color32::BLACK).unwrap();
+        let mesh = ribbon(&s, &curve, Pos2::new(100.0, 50.0), Color32::BLACK, 1.0).unwrap();
         assert!(mesh.indices.iter().all(|i| (*i as usize) < mesh.vertices.len()), "indices in range");
         assert_eq!(mesh.indices.len() % 3, 0);
         assert!(mesh.vertices.iter().all(|v| v.pos.x.is_finite() && v.pos.y.is_finite()));
@@ -414,14 +424,14 @@ mod tests {
             .vertices
             .chunks(4)
             .all(|q| q[0].color == Color32::TRANSPARENT && q[3].color == Color32::TRANSPARENT && q[1].color != Color32::TRANSPARENT));
-        assert!(ribbon(&s, &curve[..1], Pos2::ZERO, Color32::BLACK).is_none());
+        assert!(ribbon(&s, &curve[..1], Pos2::ZERO, Color32::BLACK, 1.0).is_none());
     }
 
     #[test]
     fn repeated_points_do_not_break_the_ribbon() {
         let pts = vec![[5.0, 5.0, 0.5], [5.0, 5.0, 0.5], [5.0, 5.0, 0.5], [20.0, 5.0, 0.5], [20.0, 5.0, 0.5]];
         let s = stroke(PenKind::Fountain, 3.0, pts.clone());
-        let mesh = ribbon(&s, &subdivide(&pts, STEP), Pos2::ZERO, Color32::BLACK).unwrap();
+        let mesh = ribbon(&s, &subdivide(&pts, STEP), Pos2::ZERO, Color32::BLACK, 1.0).unwrap();
         assert!(mesh.vertices.iter().all(|v| v.pos.x.is_finite() && v.pos.y.is_finite()));
     }
 
@@ -431,5 +441,43 @@ mod tests {
         assert!(g.iter().all(|g| (0.55..=1.0).contains(g)));
         assert!(g.windows(2).all(|w| (w[1] - w[0]).abs() < 0.12), "changes gradually from point to point");
         assert!(g.iter().cloned().fold(0.0, f32::max) - g.iter().cloned().fold(1.0, f32::min) > 0.1, "but there is grain");
+    }
+
+    /// Real-device feedback (Tab S11, 0.8.0): "all pens feel like writing with watercolour". The soft edge
+    /// was one page unit, which the page zoom and the screen density blew up to several device pixels of
+    /// half-transparent fringe. It is now one device pixel at every zoom, and the line's body is solid.
+    #[test]
+    fn the_soft_edge_is_one_device_pixel_at_every_zoom() {
+        let s = stroke(PenKind::Fountain, 3.0, scribble(15));
+        let curve = subdivide(&s.points, STEP);
+        for px in [1.0, 0.5, 0.2, 0.1] {
+            let mesh = ribbon(&s, &curve, Pos2::ZERO, Color32::BLACK, px).unwrap();
+            for q in mesh.vertices.chunks(4) {
+                let fringe = (q[0].pos - q[1].pos).length();
+                assert!((fringe - px).abs() < 1e-3 || q[1].color != Color32::BLACK, "fringe {fringe} at px {px}");
+            }
+            // mid-stroke, the solid body is wider than the fringe as soon as a page unit spans 2+ device pixels
+            let mid = &mesh.vertices[mesh.vertices.len() / 8 * 4..][..4];
+            assert!((mid[1].pos - mid[2].pos).length() > px || px >= 1.0, "solid body at px {px}");
+        }
+    }
+
+    #[test]
+    fn pens_are_fully_opaque_and_only_the_highlighter_shows_through() {
+        for pen in [PenKind::Fountain, PenKind::Ballpoint, PenKind::Pencil] {
+            let s = stroke(pen, 3.0, scribble(20));
+            let mesh = ribbon(&s, &subdivide(&s.points, STEP), Pos2::ZERO, Color32::from_rgb(30, 41, 59), 0.25).unwrap();
+            // every ring wider than a device pixel (the cap's last sliver fades, as anti-aliasing should)
+            let body: Vec<_> = mesh.vertices.chunks(4).filter(|q| (q[1].pos - q[2].pos).length() > 1e-3).map(|q| q[1].color).collect();
+            assert!(body.len() > 20 && body.iter().all(|c| c.a() == 255), "{pen:?}: the ink itself is solid");
+        }
+        // the pencil keeps its grain as a tone, not as transparency
+        let a = graphite(Color32::from_rgb(20, 20, 20), 0.55);
+        let b = graphite(Color32::from_rgb(20, 20, 20), 1.0);
+        assert_eq!((a.a(), b.a()), (255, 255));
+        assert!(a.r() > b.r() && a.r() < 70, "lighter graphite at the light grain, still dark: {a:?}");
+        assert_eq!(b, Color32::from_rgb(20, 20, 20));
+        // a faded stroke (replay) keeps its own transparency
+        assert_eq!(graphite(Color32::from_rgba_unmultiplied(20, 20, 20, 30), 0.7).a(), 30);
     }
 }

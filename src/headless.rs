@@ -249,7 +249,9 @@ fn paint(px: &mut [[f32; 4]], w: usize, h: usize, ppp: f32, p: &epaint::ClippedP
         let y1 = (q.iter().map(|p| p[1]).fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(cy1);
         for y in y0..y1 {
             for x in x0..x1 {
-                let c = [x as f32 + 0.5, y as f32 + 0.5];
+                // a pixel centre exactly on an edge two triangles share is drawn by one of them only (as a GPU's
+                // fill rule does): nudged off the edge, or see-through ink showed a darker seam at every edge
+                let c = [x as f32 + 0.5 + 1.0e-3, y as f32 + 0.5 + 0.7e-3];
                 let (b0, b1) = (edge(q[1], q[2], c) / area, edge(q[2], q[0], c) / area);
                 let b2 = 1.0 - b0 - b1;
                 if b0 < 0.0 || b1 < 0.0 || b2 < 0.0 {
@@ -1645,6 +1647,57 @@ mod clickthrough {
 
     type Scene = (&'static str, fn(&mut Harness));
 
+    /// A line of loops in every pen (fountain, ballpoint, pencil, calligraphy, marker) and a highlighter band
+    /// over them, black and blue: to judge ink on the page (solid, crisp, no watercolour fringe).
+    fn every_pen_ink(h: &mut Harness) {
+        use crate::model::PenKind;
+        let hand = |y0: f32, seed: f32| -> Vec<[f32; 3]> {
+            (0..64)
+                .map(|i| {
+                    let t = i as f32;
+                    let x = 60.0 + t * 7.5 + (t * 0.9 + seed).sin() * 8.0;
+                    let y = y0 + (t * 0.55 + seed).sin() * 16.0 + (t * 1.9).cos() * 3.0;
+                    [x, y, 0.3 + 0.65 * ((t * 0.17 + seed).sin() * 0.5 + 0.5)]
+                })
+                .collect()
+        };
+        let rows = [
+            (PenKind::Fountain, 3.0, [20, 24, 30, 255]),
+            (PenKind::Ballpoint, 2.4, [37, 99, 235, 255]),
+            // the real default pencil colour, so the dark shots show what a new notebook draws
+            (PenKind::Pencil, 2.6, crate::model::default_pens().iter().find(|p| p.kind == PenKind::Pencil).unwrap().color),
+            (PenKind::Calligraphy, 2.6, [20, 24, 30, 255]),
+            (PenKind::Marker, 4.0, [220, 38, 38, 255]),
+            (PenKind::Fountain, 1.4, [30, 41, 59, 255]),
+        ];
+        let page = h.app.page();
+        page.blocks.clear();
+        page.strokes = rows
+            .iter()
+            .enumerate()
+            .map(|(i, (pen, width, color))| crate::model::Stroke {
+                audio: None,
+                id: 1 + i as u64,
+                points: hand(110.0 + i as f32 * 62.0, i as f32),
+                color: *color,
+                width: *width,
+                highlighter: false,
+                pen: *pen,
+                t: 0.0,
+            })
+            .collect();
+        page.strokes.push(crate::model::Stroke {
+            audio: None,
+            id: 99,
+            points: (0..40).map(|i| [70.0 + i as f32 * 9.0, 172.0, 1.0]).collect(),
+            color: [253, 224, 71, 120],
+            width: 16.0,
+            highlighter: true,
+            pen: PenKind::Fountain,
+            t: 0.0,
+        });
+    }
+
     /// The first page as a recorded lecture: a 25-minute recording, ink written at known moments through it, two
     /// star flags (a starred note and a "Mark this moment" note) and a `term :: meaning` card.
     fn lecture_page(h: &mut Harness) {
@@ -1693,6 +1746,15 @@ mod clickthrough {
             ("pen", |h| {
                 sample_ink(h);
                 h.app.st.canvas.tool = crate::Tool::Pen;
+            }),
+            ("pens", |h| {
+                every_pen_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+            }),
+            ("pens-focus", |h| {
+                every_pen_ink(h);
+                h.app.st.canvas.tool = crate::Tool::Pen;
+                h.app.st.p.show_nav = false;
             }),
             ("pen-focus", |h| {
                 sample_ink(h);
@@ -2164,6 +2226,10 @@ mod clickthrough {
             ("v2", 1280.0, 800.0, 1.0, false, true, false, "en"),
             ("v2d", 1280.0, 800.0, 1.0, true, true, false, "en"),
             ("v2p", 800.0, 1280.0, 1.0, false, true, false, "en"),
+            // the same at the tablet's real density (2560 x 1600 pixels, 2 per point): ink edges and icon
+            // placement as the device shows them
+            ("v2x2", 1280.0, 800.0, 2.0, false, true, false, "en"),
+            ("v2x2d", 1280.0, 800.0, 2.0, true, true, false, "en"),
             ("lap", 1280.0, 800.0, 1.5, false, false, false, "en"),
             ("lapd", 1280.0, 800.0, 1.5, true, false, false, "en"),
             ("lapde", 1280.0, 800.0, 1.5, false, false, false, "de"),

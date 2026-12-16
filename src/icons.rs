@@ -33,6 +33,35 @@ pub(crate) fn install(defs: &mut egui::FontDefinitions) {
     }
 }
 
+/// Paint `icon` (`size` points) with the ink it draws centred on `center`, to the device pixel. Centring the
+/// text line instead (`Align2::CENTER_CENTER`) is off by the line height of the UI font around the icon, each
+/// glyph's own placement in its box and the rounding of both; on a 48 dp button that showed. Returns the
+/// rect of the ink.
+pub(crate) fn icon_at(painter: &egui::Painter, center: egui::Pos2, icon: &str, size: f32, color: egui::Color32) -> egui::Rect {
+    let galley = painter.layout_no_wrap(icon.to_owned(), egui::FontId::proportional(size), color);
+    let ppp = painter.pixels_per_point();
+    let ink = ink_rect(&galley, ppp).unwrap_or(galley.rect);
+    let pos = egui::Pos2::ZERO + ((center - ink.center()) * ppp).round() / ppp;
+    painter.galley(pos, galley, color);
+    ink.translate(pos.to_vec2())
+}
+
+/// Where a galley's glyphs put ink, relative to the galley (as the text is tessellated: each glyph picture is
+/// snapped to the pixel grid). `None` for a galley that draws nothing.
+pub(crate) fn ink_rect(galley: &egui::Galley, ppp: f32) -> Option<egui::Rect> {
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    galley
+        .rows
+        .iter()
+        .flat_map(|row| {
+            row.row.glyphs.iter().filter(|g| !g.uv_rect.is_nothing()).map(move |g| {
+                let lt = g.pos + g.uv_rect.offset;
+                egui::Rect::from_min_size(egui::pos2(snap(lt.x), snap(lt.y)) + row.pos.to_vec2(), g.uv_rect.size)
+            })
+        })
+        .reduce(|a, b| a.union(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +116,65 @@ mod tests {
                     }
                 });
             });
+        }
+    }
+
+    /// Real-device feedback (Tab S11, 0.8.0): "there are still uncentred icons". The icon font said 0 for
+    /// every glyph's left side bearing, so egui 0.37 (skrifa places outlines by the bearing) drew each icon
+    /// shifted left by its xMin: a plus 2.5 points, a caret 6 points off the middle of its button. Every
+    /// glyph's ink now sits in the middle of its advance (Phosphor's own optical nudges stay: under 2.5 pt).
+    #[test]
+    fn every_icon_sits_in_the_middle_of_its_box() {
+        let ctx = egui::Context::default();
+        let mut defs = egui::FontDefinitions::default();
+        install(&mut defs);
+        ctx.set_fonts(defs);
+        for ppp in [1.0f32, 2.0, 2.25, 2.625] {
+            ctx.set_pixels_per_point(ppp);
+            let mut out = ctx.run_ui(Default::default(), |_| {});
+            out.textures_delta.clear();
+            for (name, icon) in ALL {
+                let g = ctx.fonts_mut(|f| f.layout_no_wrap(icon.to_string(), egui::FontId::proportional(20.0), egui::Color32::WHITE));
+                let ink = ink_rect(&g, ppp).unwrap();
+                let d = ink.center() - g.rect.center();
+                assert!(d.x.abs() <= 2.5 && d.y.abs() <= 2.0, "{name} at {ppp}x is {d:?} off the middle of its box");
+            }
+        }
+    }
+
+    /// `icon_at` puts the ink itself on the button's centre, to the device pixel, measured on the picture.
+    #[test]
+    fn icon_at_centres_the_ink_to_the_pixel() {
+        const ICONS: [&str; 10] = [PLUS, MORE, STAR, STAR_FILL, SIDEBAR, MENU, CARET_LEFT, CARET_RIGHT, SEARCH, CLOSE];
+        for ppp in [1.0f32, 2.0, 2.625] {
+            let path = std::env::temp_dir().join(format!("leafnotes-icon-at-{}-{ppp}.png", std::process::id()));
+            let mut boxes = vec![];
+            crate::headless::paint_ui(&path, egui::vec2(600.0, 64.0), ppp, false, |ui| {
+                let o = ui.min_rect().min;
+                boxes.clear();
+                for (i, icon) in ICONS.iter().enumerate() {
+                    // odd and fractional button positions, like rows laid out by egui
+                    let r = egui::Rect::from_min_size(o + egui::vec2(6.3 + i as f32 * 57.7, 7.6), egui::vec2(48.0, 48.0));
+                    icon_at(ui.painter(), r.center(), icon, 20.0, egui::Color32::BLACK);
+                    boxes.push(r);
+                }
+            });
+            let img = image::open(&path).unwrap().to_rgba8();
+            let _ = std::fs::remove_file(&path);
+            for (r, icon) in boxes.iter().zip(ICONS) {
+                let (mut lo, mut hi) = ([u32::MAX; 2], [0u32; 2]);
+                for y in (r.top() * ppp) as u32..(r.bottom() * ppp) as u32 {
+                    for x in (r.left() * ppp) as u32..(r.right() * ppp) as u32 {
+                        if img.get_pixel(x, y)[0] < 150 {
+                            lo = [lo[0].min(x), lo[1].min(y)];
+                            hi = [hi[0].max(x + 1), hi[1].max(y + 1)];
+                        }
+                    }
+                }
+                let ink = egui::pos2((lo[0] + hi[0]) as f32 / 2.0, (lo[1] + hi[1]) as f32 / 2.0);
+                let d = ink - egui::pos2(r.center().x * ppp, r.center().y * ppp);
+                assert!(d.x.abs() <= 1.0 && d.y.abs() <= 1.0, "icon {:?} at {ppp}x: ink is {d:?} device px off centre", icon.chars().next());
+            }
         }
     }
 

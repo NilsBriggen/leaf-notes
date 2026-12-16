@@ -4,7 +4,7 @@
 //! below.
 
 use crate::*;
-use eframe::egui::{Align2, FontId, Rect};
+use eframe::egui::{FontId, Rect};
 
 /// Length and thickness of the ruler (page units: 96 to the inch).
 pub(crate) const LENGTH: f32 = 560.0;
@@ -319,7 +319,7 @@ pub(crate) fn paint(ui: &egui::Ui, painter: &egui::Painter, o: Pos2, st: &St) {
     for (p, glyph, on) in [(r.knob(), icons::ROTATE, r.grab == Some(Grab::Knob)), (r.close(), icons::CLOSE, false)] {
         let c = at(p);
         painter.circle(c, radius, if on { acc } else { v.extreme_bg_color }, EStroke::new(px(1.2), if on { acc } else { rim }));
-        painter.text(c, Align2::CENTER_CENTER, glyph, FontId::proportional(px(17.0)), if on { Color32::WHITE } else { v.text_color() });
+        crate::icons::icon_at(painter, c, glyph, px(17.0), if on { Color32::WHITE } else { v.text_color() });
     }
 }
 

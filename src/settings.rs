@@ -81,7 +81,7 @@ impl NotesApp {
                                 ui.painter().rect_filled(rect, 8.0, if sel { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.hovered.weak_bg_fill });
                             }
                             let col = if sel { accent(ui) } else { ui.visuals().text_color() };
-                            ui.painter().text(rect.left_center() + Vec2::new(18.0, 0.0), egui::Align2::CENTER_CENTER, *icon, egui::FontId::proportional(14.0), col);
+                            crate::icons::icon_at(ui.painter(), rect.left_center() + Vec2::new(18.0, 0.0), icon, 14.0, col);
                             if !narrow {
                                 let label_left = rect.left() + 38.0;
                                 let room = (rect.right() - 6.0 - label_left).max(20.0);

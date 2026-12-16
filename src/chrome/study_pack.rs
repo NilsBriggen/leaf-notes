@@ -241,7 +241,7 @@ impl NotesApp {
                                     ui.painter().rect_filled(thumb, 8.0, p.hover);
                                     let (icon, col) =
                                         if c.flag.is_some() { (icons::STAR_FILL, Color32::from_rgb(202, 138, 4)) } else { (icons::CARDS, p.text2) };
-                                    ui.painter().text(thumb.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(22.0), col);
+                                    crate::icons::icon_at(ui.painter(), thumb.center(), icon, 22.0, col);
                                 }
                             }
                             ui.vertical(|ui| {

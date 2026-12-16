@@ -96,7 +96,7 @@ pub(crate) fn replay_strip(ui: &mut egui::Ui, rect: Rect, page: &Page, st: &mut 
     } else {
         icons::PLAY
     };
-    painter.text(btn.center(), Align2::CENTER_CENTER, icon, FontId::proportional(18.0), if has_rec { p.text } else { p.text2 });
+    crate::icons::icon_at(&painter, btn.center(), icon, 18.0, if has_rec { p.text } else { p.text2 });
     let label = if !has_rec {
         tr("Ink timeline")
     } else if playing {
@@ -199,7 +199,7 @@ pub(crate) fn replay_strip(ui: &mut egui::Ui, rect: Rect, page: &Page, st: &mut 
             painter.circle_filled(Pos2::new(x, track.top() + 8.0), 12.0, p.hover);
         }
         let pin = Pos2::new(x, track.top() + 8.0);
-        painter.text(pin, Align2::CENTER_CENTER, icons::STAR_FILL, FontId::proportional(14.0), star);
+        crate::icons::icon_at(&painter, pin, icons::STAR_FILL, 14.0, star);
         let text: String = page
             .blocks
             .iter()
