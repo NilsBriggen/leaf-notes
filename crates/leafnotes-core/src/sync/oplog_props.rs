@@ -6,7 +6,8 @@
 //! - idempotence: merging something with itself, or reading the same file again, changes nothing;
 //! - zero data loss: every word anyone wrote is still on the page at the end (edits only add a
 //!   unique marker `#m<n>#`; a device only deletes a paragraph without markers in its own view,
-//!   so a paragraph another device wrote in meanwhile must come back);
+//!   so a paragraph another device wrote in meanwhile must come back; edits to the title add a
+//!   marker too, so a title two devices changed at once must keep both);
 //! - compaction never changes what the page shows, before or after the raw ops are dropped;
 //! - point-in-time restore gives back exactly the page as it was at each moment.
 use super::merge::canon;
@@ -43,6 +44,11 @@ fn base_page() -> Page {
         strokes: vec![stroke(50)],
         ..Page::new("Lecture")
     }
+}
+
+/// The title and every paragraph: where each word anyone wrote must be at the end.
+fn words(p: &Page) -> String {
+    format!("{}\n{}", p.title, texts(p))
 }
 
 fn texts(p: &Page) -> String {
@@ -198,8 +204,11 @@ impl World {
                 self.commit(dev);
             }
             Act::Retitle { dev } => {
-                let n = self.tick();
-                self.devices[dev].page.title = format!("Lecture {n}");
+                // a title is words a person typed: two devices renaming the page both keep theirs
+                self.marker += 1;
+                let m = format!("#m{}#", self.marker);
+                self.devices[dev].page.title.push_str(&m);
+                self.written.insert(m);
                 self.commit(dev);
             }
             Act::Sync { dev } => self.sync(dev),
@@ -247,7 +256,7 @@ proptest! {
             prop_assert_eq!(&canon(&d.page), &first, "device {} differs", d.name);
         }
         // zero data loss
-        let all = texts(&w.devices[0].page);
+        let all = words(&w.devices[0].page);
         for m in &w.written {
             prop_assert!(all.contains(m.as_str()), "{} was lost: {}", m, all);
         }
@@ -262,7 +271,7 @@ proptest! {
             let more = record(&d.log, NOTE, Some(&d.page), d.name, &mut d.clock.clone(), 1);
             prop_assert!(more.is_empty(), "{} still records {:?}", d.name, more);
         }
-        let again = texts(&w.devices[0].page);
+        let again = words(&w.devices[0].page);
         for m in &w.written {
             prop_assert!(again.contains(m.as_str()), "{} was lost while settling", m);
         }

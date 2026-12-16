@@ -53,7 +53,12 @@ impl NotesApp {
     }
 
     pub(crate) fn start_sync(&mut self, first: Option<sync::First>) {
-        if self.st.sync_st.rx.is_some() || self.st.sync_st.maint_rx.is_some() || !self.st.persist || !self.st.sync_st.settings.on() {
+        if self.st.sync_st.rx.is_some()
+            || self.st.sync_st.maint_rx.is_some()
+            || self.st.sync_st.shared_trash.busy()
+            || !self.st.persist
+            || !self.st.sync_st.settings.on()
+        {
             return;
         }
         let sent = self.sealed().unwrap_or_else(|| self.store.clone());
@@ -175,7 +180,7 @@ impl NotesApp {
                         }
                         if conflicts > 0 {
                             self.st.warn(tf!(
-                                "{n} page(s) were changed on two devices at once. Both versions are kept (the other device's is marked “(other device)”): open Sync conflicts in the sidebar to compare them and keep one.",
+                                "{n} change(s) were made on two devices at once. Both versions are kept: a page as “… (other device)” (open Sync conflicts in the sidebar to compare them and keep one), a paragraph, stroke or page title twice on its page (the other title as a heading at the bottom, on a flashcard deck as a card at the end).",
                                 n = conflicts
                             ));
                         }

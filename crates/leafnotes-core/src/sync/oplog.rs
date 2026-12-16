@@ -11,7 +11,13 @@
 //! often each arrived (convergence, commutativity, idempotence). Per key:
 //!
 //! - the heads are the ops no other op replaces;
-//! - a field or an order takes the head with the greatest `(hlc, deviceId)`;
+//! - a field or an order takes the head with the greatest `(hlc, deviceId)`; for a field a person
+//!   types ([`TEXT_FIELDS`]: the title), every other head with a *different* value is kept on the
+//!   page as a heading block of its own below everything else (on a flashcard deck, which shows
+//!   only its cards: as a card at the end of the deck, empty back), so two devices that renamed the
+//!   page offline both keep their title; the next device that records the page settles the field and
+//!   turns the copy into an ordinary block or card. The other fields (paper, level, kind, created,
+//!   `other_of`) are settings, not words, and the greatest head wins;
 //! - a list item takes that head too, and every other head with a *different* value is kept beside
 //!   it as its own item with an id derived from the op (two devices that wrote the same paragraph
 //!   offline both keep their text: nothing written is lost); the next device that records the page
@@ -30,7 +36,7 @@
 //! **History.** Without the ops after a moment `t`, the same function gives the page as it was at
 //! `t`: point-in-time restore (see history.rs).
 use super::merge::canon;
-use crate::model::Page;
+use crate::model::{Block, DeckCard, Kind, Page, PageKind, Tag};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -41,6 +47,11 @@ pub const LISTS: [&str; 4] = ["blocks", "strokes", "cards", "recordings"];
 pub const PAGE_KEY: &str = "page";
 /// A sibling block (kept beside the one that won) sits this far below it.
 const SIBLING_DROP: f32 = 40.0;
+/// The fields of a page that hold words a person typed: a value that lost is kept on the page.
+pub const TEXT_FIELDS: [&str; 1] = ["title"];
+/// Where a kept field value goes: this far from the left, as wide as this.
+const FIELD_COPY_X: f32 = 24.0;
+const FIELD_COPY_WIDTH: f32 = 336.0;
 
 /// Hybrid logical clock: (wall clock in ms, counter). Ordered by wall time, then counter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -500,6 +511,8 @@ pub fn materialize(st: &State, note: u64) -> Shown {
     type Group = (usize, Option<OpId>, u64, Vec<Value>);
     let mut groups: HashMap<&str, Vec<Group>> = HashMap::new();
     let real: BTreeSet<&str> = st.keys.iter().filter(|(_, h)| h.iter().any(|o| o.is_put())).map(|(k, _)| k.as_str()).collect();
+    // values of text fields that lost: (block id, text), kept as blocks below everything
+    let mut field_copies: Vec<(u64, String)> = vec![];
     for (key, heads) in &st.keys {
         let puts: Vec<&Op> = heads.iter().filter(|o| o.is_put()).collect();
         let Some(w) = puts.first() else { continue };
@@ -511,6 +524,19 @@ pub fn materialize(st: &State, note: u64) -> Shown {
                 shown.field_conflicts += 1;
             }
             obj.insert(f.to_string(), w.payload.clone());
+            if TEXT_FIELDS.contains(&f) {
+                for (oid, v) in distinct(&puts).into_iter().skip(1) {
+                    let sid = sibling_id(key, &oid);
+                    // already settled into a block (or, on a deck, a card) of its own
+                    if ["blocks", "cards"].iter().any(|l| real.contains(list_key(l, sid).as_str())) {
+                        continue;
+                    }
+                    if let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) {
+                        shown.siblings += 1;
+                        field_copies.push((sid, s.to_string()));
+                    }
+                }
+            }
         } else if let Some(l) = key.strip_prefix("o/") {
             let ids = w.payload.as_array().map(|a| a.iter().filter_map(Value::as_u64).collect::<Vec<u64>>()).unwrap_or_default();
             let l = LISTS.iter().copied().find(|x| *x == l).unwrap_or("");
@@ -550,9 +576,43 @@ pub fn materialize(st: &State, note: u64) -> Shown {
         gs.sort_by(|a, b| (a.0, &a.1, a.2).cmp(&(b.0, &b.1, b.2)));
         obj.insert(l.to_string(), Value::Array(gs.into_iter().flat_map(|g| g.3).collect()));
     }
+    if !field_copies.is_empty() {
+        let deck = obj.get("kind").and_then(|k| serde_json::from_value::<PageKind>(k.clone()).ok()) == Some(PageKind::Deck);
+        let mut y = lowest(&obj);
+        if deck {
+            // a deck page shows only its cards: the copy is a card at the end of the deck, with an
+            // empty back so it isn't studied until someone gives it one
+            if let Some(Value::Array(cards)) = obj.get_mut("cards") {
+                for (sid, text) in field_copies {
+                    cards.push(canon(&DeckCard { id: sid, front: text, back: String::new() }));
+                }
+            }
+        } else if let Some(Value::Array(blocks)) = obj.get_mut("blocks") {
+            for (sid, text) in field_copies {
+                y += SIBLING_DROP;
+                let b = Block { id: sid, pos: [FIELD_COPY_X, y], width: FIELD_COPY_WIDTH, tag: Tag::None, kind: Kind::Text { text, heading: 1 }, t: 0.0 };
+                blocks.push(canon(&b));
+            }
+        }
+    }
     obj.insert("id".into(), note.into());
     shown.page = Some(Value::Object(obj));
     shown
+}
+
+/// The greatest y any block or stroke of the page (as JSON) starts at (0: none).
+fn lowest(page: &Map<String, Value>) -> f32 {
+    let items = |l: &str| page.get(l).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut y = 0.0f64;
+    for b in items("blocks") {
+        y = y.max(b.get("pos").and_then(|p| p.get(1)).and_then(Value::as_f64).unwrap_or(0.0));
+    }
+    for s in items("strokes") {
+        for p in s.get("points").and_then(Value::as_array).into_iter().flatten() {
+            y = y.max(p.get(1).and_then(Value::as_f64).unwrap_or(0.0));
+        }
+    }
+    y as f32
 }
 
 fn with_id(mut v: Value, id: u64, drop_y: Option<f32>) -> Value {
@@ -613,9 +673,12 @@ pub fn record(log: &NoteLog, note: u64, target: Option<&Page>, device: &str, clo
     names.extend(st.keys.keys().filter_map(|k| k.strip_prefix("f/").map(String::from)));
     for n in names {
         let key = format!("f/{n}");
-        let won = st.puts(&key).first().map(|o| o.payload.clone());
+        let puts = st.puts(&key);
+        let won = puts.first().map(|o| o.payload.clone());
+        // a text field two devices changed at once: settle it (its copy is a block of the target now)
+        let settle = TEXT_FIELDS.contains(&n.as_str()) && distinct(&puts).len() > 1;
         match (fields.get(&n), won) {
-            (Some(t), Some(w)) if *t == w => {}
+            (Some(t), Some(w)) if *t == w && !settle => {}
             (Some(t), _) => mk(&mut ops, OpType::Put, key.clone(), t.clone(), st.heads(&key)),
             (None, Some(_)) => mk(&mut ops, OpType::Remove, key.clone(), Value::Null, st.heads(&key)),
             (None, None) => {}
@@ -765,6 +828,63 @@ mod tests {
         assert_eq!(materialize(&settled.state(None), 1).siblings, 0);
         assert_eq!(canon(&shown(&settled, 1).unwrap()), canon(&x));
         assert!(record(&settled, 1, Some(&x), "aa", &mut ca, 40).is_empty());
+    }
+
+    #[test]
+    fn two_devices_renaming_the_same_page_offline_both_keep_their_title() {
+        let mut p = Page::new("page 101");
+        p.id = 4;
+        text(&mut p, "base");
+        let mut log = NoteLog::default();
+        let mut ca = Clock::default();
+        for op in record(&log, 4, Some(&p), "aa", &mut ca, 10) {
+            log.insert(op);
+        }
+        let (mut a, mut bl) = (log.clone(), log.clone());
+        let mut pa = p.clone();
+        pa.title.push_str(" WORD-FROM-A");
+        let mut pb = p.clone();
+        pb.title.push_str(" WORD-FROM-B");
+        let mut cb = Clock::default();
+        for op in record(&a.clone(), 4, Some(&pa), "aa", &mut ca, 20) {
+            a.insert(op);
+        }
+        for op in record(&bl.clone(), 4, Some(&pb), "bb", &mut cb, 20) {
+            bl.insert(op);
+        }
+        let mut ab = a.clone();
+        ab.merge(&bl);
+        let mut ba = bl.clone();
+        ba.merge(&a);
+        let (x, y) = (shown(&ab, 4).unwrap(), shown(&ba, 4).unwrap());
+        assert_eq!(canon(&x), canon(&y));
+        // the greatest (hlc, device) is the title; the other title is a heading below everything
+        assert_eq!(x.title, "page 101 WORD-FROM-B");
+        let copy = x.blocks.last().unwrap();
+        assert!(matches!(&copy.kind, Kind::Text { text, heading: 1 } if text == "page 101 WORD-FROM-A"), "{:?}", x.plain_text());
+        assert!(copy.pos[1] > x.blocks[0].pos[1]);
+        assert_eq!(x.blocks.len(), 2);
+        assert_eq!(materialize(&ab.state(None), 4).siblings, 1);
+        // settling: recording the merged page turns the copy into an ordinary block, and stays put
+        let mut settled = ab.clone();
+        for op in record(&ab, 4, Some(&x), "aa", &mut ca, 30) {
+            settled.insert(op);
+        }
+        assert_eq!(materialize(&settled.state(None), 4).siblings, 0);
+        assert_eq!(canon(&shown(&settled, 4).unwrap()), canon(&x));
+        assert!(record(&settled, 4, Some(&x), "aa", &mut ca, 40).is_empty());
+        // B, which hasn't seen the settling yet, settles too: both agree, the copy isn't doubled
+        let mut other = ba.clone();
+        for op in record(&ba, 4, Some(&y), "bb", &mut cb, 31) {
+            other.insert(op);
+        }
+        other.merge(&settled);
+        settled.merge(&other);
+        let (s1, s2) = (shown(&settled, 4).unwrap(), shown(&other, 4).unwrap());
+        assert_eq!(canon(&s1), canon(&s2));
+        assert_eq!(s1.title, "page 101 WORD-FROM-B");
+        assert_eq!(s1.blocks.iter().filter(|b| matches!(&b.kind, Kind::Text { text, .. } if text == "page 101 WORD-FROM-A")).count(), 1);
+        assert_eq!(materialize(&settled.state(None), 4).siblings, 0);
     }
 
     #[test]

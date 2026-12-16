@@ -407,6 +407,12 @@ impl NotesApp {
                                 if let Some(m) = ask.maint {
                                     self.start_maint(m);
                                 }
+                                if ask.trash_list {
+                                    self.start_shared_trash();
+                                }
+                                if let Some(id) = ask.trash_restore {
+                                    self.restore_from_shared_trash(id);
+                                }
                             }
                             if g_start {
                                 match sync::google_start() {

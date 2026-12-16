@@ -128,7 +128,13 @@ Removing files by hand from `LeafNotes/files` or `LeafNotes/pages` is never need
 Since 0.9 every device keeps a history log of each page it writes, `LeafNotes/logs/{page}.{device}.json`,
 and `library.json` names each with a hash. Two devices that changed the same page offline are merged
 paragraph by paragraph from these logs (a paragraph changed on both is kept twice on the page, not as an
-"(other device)" page). **Check** and **Verify & repair** look after them too:
+"(other device)" page). A page title changed on both: the change with the later clock stays the title,
+the other title is kept as a heading block at the bottom of the same page, so search finds both. A
+flashcard deck shows only its cards, so there the other title becomes a card at the end of the deck
+(the title on the front, the back empty: it isn't studied until you give it an answer). The
+next sync turns that heading or card into an ordinary one you can edit or delete. The page's other fields
+(paper, page or subpage, kind) are settings, not text, and the later change wins. **Check** and
+**Verify & repair** look after them too:
 
 | Finding | Meaning | Repair |
 | --- | --- | --- |
@@ -136,8 +142,8 @@ paragraph by paragraph from these logs (a paragraph changed on both is kept twic
 | the shared copy lost changes this device made to page N | this device's log there is an older version (a folder sync tool rolled it back) | this device's log is sent again |
 | the history of page N doesn't match the page | an older Leaf Notes wrote the page, or a log is gone | the page as the shared copy holds it is recorded from this device, so every device merges from the same start |
 
-Not problems: pages whose history another device is writing right now (checked next time), paragraphs kept
-twice (the next sync settles them), and an older Leaf Notes having written `library.json` last (the next
+Not problems: pages whose history another device is writing right now (checked next time), paragraphs or
+titles kept twice (the next sync settles them), and an older Leaf Notes having written `library.json` last (the next
 sync from 0.9 names the logs again). A device that hasn't synced for two months is listed: until it does,
 the other devices keep the old history uncompacted (a device's log is compacted into a snapshot only once
 every device that keeps a log of the page has acknowledged it).

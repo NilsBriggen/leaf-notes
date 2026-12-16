@@ -1091,6 +1091,126 @@ mod clickthrough {
         assert!(!h.app.st.modals.has_settings());
     }
 
+    // ---- 0.9.0 point-in-time restore: the page timeline and the shared copy's trash ----
+
+    /// The current page with two typed notes, so an earlier moment (only the first) differs from now.
+    fn two_notes(h: &mut Harness) -> crate::Page {
+        let p = &mut h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg];
+        p.blocks.clear();
+        p.strokes.clear();
+        p.title = "Lecture 4".into();
+        for (y, t) in [(10.0, "first words of the lecture"), (60.0, "added in the second hour")] {
+            p.blocks.push(crate::model::block(10.0, y, 300.0, crate::model::Kind::Text { text: t.into(), heading: 0 }));
+        }
+        p.clone()
+    }
+
+    fn pages(h: &Harness) -> Vec<&crate::Page> {
+        h.app.store.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).collect()
+    }
+
+    #[test]
+    fn a_moment_of_the_timeline_comes_back_as_a_copy_next_to_the_page() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let page = two_notes(&mut h);
+        let before = pages(&h).len();
+        h.app.st.modals.push(ActiveModal::History(Box::new(crate::page_history::demo(&page))));
+        for _ in 0..4 {
+            h.run(vec![]);
+        }
+        // the oldest moment: three hours ago, only the first note
+        h.click("3 h ago");
+        h.click(&crate::icons::ti(crate::icons::RESTORE, "Restore as copy"));
+        h.run(vec![]);
+        assert!(!h.app.st.modals.has_history(), "the dialog closes after restoring");
+        assert_eq!(pages(&h).len(), before + 1, "one page more, none replaced");
+        let (a, b, c) = h.app.locate(page.id).expect("the page itself is still there");
+        let sec = &h.app.store.notebooks[a].sections[b];
+        assert_eq!(sec.pages[c].plain_text(), page.plain_text(), "the page itself is untouched");
+        let copy = &sec.pages[c + 1];
+        assert_eq!(copy.title, format!("{} (restored)", page.title), "the copy goes right after the page");
+        assert!(copy.plain_text().contains("first words") && !copy.plain_text().contains("second hour"), "{}", copy.plain_text());
+        assert_ne!(copy.blocks[0].id, page.blocks[0].id, "the copy has ids of its own");
+        assert_eq!((h.app.nb, h.app.sec, h.app.pg), (a, b, c + 1), "and is opened");
+        assert!(h.app.st.dirty && h.app.st.full_save, "saved and synced like any edit");
+        assert_eq!(h.app.st.status, "Restored as a new page, next to the original. Nothing else was changed.");
+    }
+
+    #[test]
+    fn the_bin_opens_a_deleted_pages_timeline_on_top_of_itself() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let page = two_notes(&mut h);
+        let (nb, sec) = (h.app.store.notebooks[h.app.nb].id, h.app.store.notebooks[h.app.nb].sections[h.app.sec].id);
+        h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages.retain(|p| p.id != page.id);
+        h.app.store.trash.push(crate::model::Trashed {
+            label: page.title.clone(),
+            deleted: crate::now_secs(),
+            item: crate::model::TrashItem::Page { notebook: nb, section: sec, page: page.clone() },
+            at: None,
+        });
+        h.app.st.modals.push(ActiveModal::Trash);
+        h.run(vec![]);
+        h.run(vec![]);
+        h.click(crate::icons::CLOCK_HISTORY);
+        for _ in 0..3 {
+            h.run(vec![]);
+        }
+        assert!(h.app.st.modals.has_history() && h.app.st.modals.has_trash(), "the history opens over the bin");
+        let Some(ActiveModal::History(hist)) = h.app.st.modals.pop() else { unreachable!() };
+        assert_eq!((hist.page, hist.tab), (page.id, 1), "on the timeline: a saved version can't go back into a deleted page");
+        h.app.st.modals.push(ActiveModal::History(hist));
+        // nothing on disk in a test: the timeline says there is none
+        h.run(vec![]);
+        assert!(h.texts.values().any(|t| t == "No history for this page."), "{:?}", h.texts.values().collect::<Vec<_>>());
+        // syncing is off in a test: the timeline is only recorded while it is on, and says so
+        assert!(h.texts.values().any(|t| t.starts_with("The timeline is recorded while syncing is on.")), "{:?}", h.texts.values().collect::<Vec<_>>());
+        assert!(!h.texts.values().any(|t| t == "Every change made on this device."), "no promise of a timeline that never comes");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!h.app.st.modals.has_history() && h.app.st.modals.has_trash(), "Esc goes back to the bin");
+        // a deleted page's copy goes into its old section, and the message names it (no original to be next to)
+        let name = h.app.store.notebooks.iter().flat_map(|n| &n.sections).find(|s| s.id == sec).unwrap().name.clone();
+        assert!(h.app.insert_restored_copy(page.clone()));
+        assert_eq!(h.app.st.status, format!("Restored as a new page in the section “{name}”. Nothing else was changed."));
+    }
+
+    #[test]
+    fn a_page_from_the_shared_copys_trash_comes_back_as_a_copy() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Harness::new();
+        let before = pages(&h).len();
+        let mut gone = crate::Page::new("Lab notes");
+        gone.blocks.push(crate::model::block(10.0, 10.0, 300.0, crate::model::Kind::Text { text: "titration results".into(), heading: 0 }));
+        let t = &mut h.app.st.sync_st.shared_trash;
+        t.list = Some(Ok(vec![crate::sync_health::TrashedPage { id: gone.id, title: Some("Lab notes".into()), made: None }]));
+        let (tx, rx) = std::sync::mpsc::channel();
+        t.restoring = Some((gone.id, rx));
+        assert!(t.busy(), "no sync round starts while it is fetched");
+        h.run(vec![]);
+        assert_eq!(pages(&h).len(), before, "nothing yet");
+        tx.send(Ok(gone.clone())).unwrap();
+        h.run(vec![]);
+        assert_eq!(pages(&h).len(), before + 1);
+        let copy = pages(&h).into_iter().find(|p| p.title == "Lab notes (restored)").expect("the copy is in the notes").clone();
+        assert!(copy.plain_text().contains("titration") && copy.id != gone.id);
+        let t = &h.app.st.sync_st.shared_trash;
+        assert!(t.restoring.is_none() && matches!(&t.list, Some(Ok(l)) if l.is_empty()), "and is gone from the list");
+        assert!(h.app.st.dirty);
+        assert!(
+            h.app.st.status.starts_with("Restored as a new page in the section “") && !h.app.st.status.contains("next to the original"),
+            "there is no original here: {}",
+            h.app.st.status
+        );
+        // a failure says so and changes nothing
+        let (tx, rx) = std::sync::mpsc::channel();
+        h.app.st.sync_st.shared_trash.restoring = Some((7, rx));
+        tx.send(Err(crate::sync::SyncError::new(crate::sync::ErrKind::Offline, "offline"))).unwrap();
+        h.run(vec![]);
+        assert_eq!(pages(&h).len(), before + 1);
+        assert!(h.app.st.status.contains("offline"), "{}", h.app.st.status);
+    }
+
     #[test]
     fn undo_after_a_nudge_keeps_the_typing() {
         let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1849,15 +1969,66 @@ mod clickthrough {
             ("bin", |h| {
                 h.app.st.modals.push(ActiveModal::Trash);
             }),
+            ("bin-page", |h| {
+                let id = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].id;
+                h.app.delete(id);
+                h.app.st.modals.push(ActiveModal::Trash);
+            }),
             ("history", |h| {
                 let p = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone();
                 let mut older = p.clone();
                 older.title = format!("{} (earlier)", p.title);
-                h.app.st.modals.push(ActiveModal::History {
-                    page: p.id,
-                    versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)],
-                    sel: 0,
-                });
+                let versions = vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p.clone())];
+                h.app.st.modals.push(ActiveModal::History(Box::new(crate::page_history::PageHistory::new(p.id, versions, Default::default(), false))));
+            }),
+            ("timeline", |h| {
+                let p = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone();
+                h.app.st.modals.push(ActiveModal::History(Box::new(crate::page_history::demo(&p))));
+            }),
+            ("timeline-none", |h| {
+                let p = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone();
+                let mut d = crate::page_history::PageHistory::new(p.id, vec![], Default::default(), true);
+                d.tab = 1;
+                h.app.st.modals.push(ActiveModal::History(Box::new(d)));
+            }),
+            ("timeline-off", |h| {
+                // syncing off and no log: the timeline says it needs syncing
+                let p = h.app.store.notebooks[h.app.nb].sections[h.app.sec].pages[h.app.pg].clone();
+                let mut d = crate::page_history::PageHistory::new(p.id, vec![], Default::default(), false);
+                d.tab = 1;
+                h.app.st.modals.push(ActiveModal::History(Box::new(d)));
+            }),
+            ("shared-trash-many", |h| {
+                // after a bulk clean-up: 26 pages, idle, the list scrolls
+                (scenes().into_iter().find(|(n, _)| *n == "sync-health").unwrap().1)(h);
+                let now = crate::now_secs();
+                let titles = ["Linear algebra — week 3", "Lab notes: titration", "Reading list", "Exam prep"];
+                h.app.st.sync_st.shared_trash.list = Some(Ok((0..26u64)
+                    .map(|i| crate::sync_health::TrashedPage {
+                        id: (now - (i + 3) * 86_400) * 1_000_000,
+                        title: titles.get(i as usize).map(|t| t.to_string()),
+                        made: Some(now - (i + 3) * 86_400),
+                    })
+                    .collect()));
+            }),
+            ("shared-trash", |h| {
+                (scenes().into_iter().find(|(n, _)| *n == "sync-health").unwrap().1)(h);
+                let now = crate::now_secs();
+                let page = |days: u64, title: Option<&str>| crate::sync_health::TrashedPage {
+                    id: (now - days * 86_400) * 1_000_000,
+                    title: title.map(String::from),
+                    made: Some(now - days * 86_400),
+                };
+                let t = &mut h.app.st.sync_st.shared_trash;
+                t.list = Some(Ok(vec![
+                    page(12, Some("Linear algebra — week 3")),
+                    page(40, None),
+                    page(75, Some("Lab notes: titration and a rather long title that has to wrap or cut")),
+                ]));
+                // the second one is being fetched back
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::mem::forget(tx);
+                t.restoring = Some(((now - 40 * 86_400) * 1_000_000, rx));
             }),
             ("table", |h| {
                 h.app.st.tab = crate::Tab::Insert;
@@ -2075,6 +2246,97 @@ mod clickthrough {
                 h.run(vec![]);
             }
             h.shot(&dir.join(format!("{tag}-sync-health.png")));
+        }
+        crate::i18n::set("en");
+    }
+
+    /// Pictures of the 0.9.0 restore UI (the page timeline, a page with none, the shared copy's
+    /// trash in Sync health) on the Tab S11 both ways round and on a phone, light, plus the tablet in
+    /// dark and the phone in German: `LEAFNOTES_SHOTS=dir cargo test --lib pitr_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn pitr_shots() {
+        let Some(dir) = std::env::var_os("LEAFNOTES_SHOTS").map(std::path::PathBuf::from) else { return };
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(&dir).unwrap();
+        let all = scenes();
+        let scene = |n: &str| all.iter().find(|(x, _)| *x == n).unwrap().1;
+        for (tag, w, hgt, ppp, dark, lang) in [
+            ("tab-land", 1280.0, 800.0, 1.5, false, "en"),
+            ("tab-land-dark", 1280.0, 800.0, 1.5, true, "en"),
+            ("tab-port", 800.0, 1280.0, 1.5, false, "en"),
+            ("phone", 411.0, 891.0, 2.625, false, "en"),
+            ("phone-de", 411.0, 891.0, 2.625, false, "de"),
+        ] {
+            for name in ["timeline", "timeline-none", "timeline-off", "shared-trash", "shared-trash-many"] {
+                let mut h = Harness::sized(egui::vec2(w, hgt), Some(ppp), true);
+                h.app.st.p.lang = lang.into();
+                h.app.st.p.dark = dark;
+                crate::apply_prefs(&h.ctx, &h.app.st.p);
+                crate::i18n::set(lang);
+                for _ in 0..20 {
+                    h.run(vec![]);
+                }
+                scene(name)(&mut h);
+                for _ in 0..10 {
+                    h.run(vec![]);
+                }
+                if name.starts_with("shared-trash") {
+                    let many = name == "shared-trash-many";
+                    let over = egui::pos2(w * 0.5, hgt * 0.6);
+                    for _ in 0..30 {
+                        h.run(vec![
+                            egui::Event::PointerMoved(over),
+                            egui::Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Point,
+                                delta: egui::vec2(0.0, -400.0),
+                                phase: egui::TouchPhase::Move,
+                                source: egui::MouseWheelSource::Wheel,
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ]);
+                    }
+                    // up again, to where the trash list sits above the diagnostics
+                    let up = if w < 600.0 { 520.0 } else { 260.0 };
+                    h.run(vec![
+                        egui::Event::PointerMoved(over),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, up),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Wheel,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ]);
+                    // the long list: wheel just under it (where the page around it scrolls) until
+                    // the heading and the count above it are in view
+                    let look_again = crate::tr("Look again").to_string();
+                    for _ in 0..if many { 60 } else { 0 } {
+                        for _ in 0..8 {
+                            h.run(vec![]);
+                        }
+                        let Some(la) = h.nodes.values().find(|(l, _)| *l == look_again).map(|(_, r)| *r) else { break };
+                        if la.bottom() >= hgt * if w < 600.0 { 0.86 } else { 0.8 } {
+                            break;
+                        }
+                        let at = egui::pos2(w * 0.5, (la.bottom() + 40.0).min(hgt * 0.85));
+                        h.run(vec![
+                            egui::Event::PointerMoved(at),
+                            egui::Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Point,
+                                delta: egui::vec2(0.0, 30.0),
+                                phase: egui::TouchPhase::Move,
+                                source: egui::MouseWheelSource::Wheel,
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ]);
+                    }
+                }
+                for _ in 0..30 {
+                    h.run(vec![]);
+                }
+                h.shot(&dir.join(format!("{tag}-{name}.png")));
+            }
         }
         crate::i18n::set("en");
     }
@@ -3238,11 +3500,12 @@ mod clickthrough {
                 let p = page(h);
                 let mut older = p.clone();
                 older.title = format!("{} (earlier)", p.title);
-                h.app.st.modals.push(ActiveModal::History {
-                    page: p.id,
-                    versions: vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p)],
-                    sel: 0,
-                });
+                let versions = vec![(crate::now_secs() - 3600, older), (crate::now_secs() - 600, p.clone())];
+                h.app.st.modals.push(ActiveModal::History(Box::new(crate::page_history::PageHistory::new(p.id, versions, Default::default(), false))));
+            }),
+            ("timeline", "history", |h| {
+                let p = page(h);
+                h.app.st.modals.push(ActiveModal::History(Box::new(crate::page_history::demo(&p))));
             }),
             ("compare", "compare", |h| {
                 let id = page(h).id;

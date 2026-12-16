@@ -18,6 +18,62 @@ pub(crate) struct HealthAsk {
     pub compare: Option<(u64, u64)>,
     /// Upkeep of the shared copy.
     pub maint: Option<MaintAsk>,
+    /// List the pages in the shared copy's trash.
+    pub trash_list: bool,
+    /// Bring this page back from the shared copy's trash as a copy.
+    pub trash_restore: Option<u64>,
+}
+
+/// A page in the shared copy's trash as the list shows it: its id, its title when this device
+/// still knows it, and when it was made (from its id).
+#[derive(Clone, Debug)]
+pub(crate) struct TrashedPage {
+    pub id: u64,
+    pub title: Option<String>,
+    pub made: Option<u64>,
+}
+
+/// Sync health › Pages in the shared copy's trash (0.9.0): what the clean-up moved there (the first
+/// half of its two-phase delete), listed and brought back on the I/O lane.
+#[derive(Default)]
+pub(crate) struct SharedTrash {
+    pub rx: Option<Receiver<Result<Vec<TrashedPage>, sync::SyncError>>>,
+    pub list: Option<Result<Vec<TrashedPage>, String>>,
+    /// The page being fetched back, and where it arrives.
+    pub restoring: Option<(u64, Receiver<Result<Page, sync::SyncError>>)>,
+}
+
+impl SharedTrash {
+    /// Talking to the shared copy (no sync round or upkeep starts meanwhile).
+    pub(crate) fn busy(&self) -> bool {
+        self.rx.is_some() || self.restoring.is_some()
+    }
+}
+
+/// When a page was made, from its id (micro-seconds then, plus up to ~70 min of randomness), if the
+/// id looks like one.
+fn made_secs(id: u64) -> Option<u64> {
+    let secs = id / 1_000_000;
+    (1_600_000_000..=now_secs() + 86_400).contains(&secs).then_some(secs)
+}
+
+/// The title this device still knows for page `id`: in the notes, in Recently deleted, in its saved
+/// versions or in its timeline.
+fn known_title(home: &std::path::Path, local: &Store, id: u64) -> Option<String> {
+    let live = local.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).find(|p| p.id == id).map(|p| p.title.clone());
+    let binned = || {
+        local.trash.iter().find_map(|t| match &t.item {
+            TrashItem::Page { page, .. } if page.id == id => Some(page.title.clone()),
+            _ => None,
+        })
+    };
+    let saved = || storage::history(home, id).into_iter().next().map(|(_, p)| p.title);
+    let logged = || {
+        let log = sync::local_log(home, id);
+        let h = sync::history_in(&log, id);
+        h.points.iter().rev().take(4).find_map(|pt| sync::page_in(&log, id, pt.at_ms).ok()).map(|p| p.title)
+    };
+    live.or_else(binned).or_else(saved).or_else(logged).filter(|t| !t.trim().is_empty())
 }
 
 /// `12 KB`, `3.4 MB`.
@@ -61,7 +117,7 @@ impl NotesApp {
     /// round starts until it is done).
     pub(crate) fn start_maint(&mut self, m: MaintAsk) {
         let st = &self.st.sync_st;
-        if st.maint_rx.is_some() || st.rx.is_some() || !self.st.persist || !st.settings.on() {
+        if st.maint_rx.is_some() || st.rx.is_some() || st.shared_trash.busy() || !self.st.persist || !st.settings.on() {
             return;
         }
         let (s, home, local) = (st.settings.clone(), data_dir(), self.sealed().unwrap_or_else(|| self.store.clone()));
@@ -82,6 +138,7 @@ impl NotesApp {
 
     /// Take the upkeep's result when it is there.
     pub(crate) fn poll_maint(&mut self) {
+        self.poll_shared_trash();
         let Some(rx) = &self.st.sync_st.maint_rx else { return };
         let done = match rx.try_recv() {
             Ok(d) => d,
@@ -104,6 +161,76 @@ impl NotesApp {
         self.st.say(say);
         self.st.sync_st.maint = Some(done);
         self.st.sync_st.health = None;
+        // a clean-up changes what is in the shared copy's trash
+        self.st.sync_st.shared_trash.list = None;
+    }
+
+    /// List the pages in the shared copy's trash on the I/O lane (not while a round or upkeep runs).
+    pub(crate) fn start_shared_trash(&mut self) {
+        let st = &self.st.sync_st;
+        if st.shared_trash.busy() || st.maint_rx.is_some() || st.rx.is_some() || !self.st.persist || !st.settings.on() {
+            return;
+        }
+        let local = self.sealed().unwrap_or_else(|| self.store.clone());
+        let (s, home) = (self.st.sync_st.settings.clone(), data_dir());
+        let (tx, rx) = channel();
+        bg(jobs::Lane::Io, jobs::Priority::Normal, move |_| {
+            let got = sync::shared_trash(&s, &home)
+                .map(|ids| ids.into_iter().rev().map(|id| TrashedPage { id, title: known_title(&home, &local, id), made: made_secs(id) }).collect::<Vec<_>>());
+            let _ = tx.send(got);
+        });
+        self.st.sync_st.shared_trash.rx = Some(rx);
+    }
+
+    /// Fetch page `id` back from the shared copy's trash; it goes into the notes as a copy when it comes.
+    pub(crate) fn restore_from_shared_trash(&mut self, id: u64) {
+        let st = &self.st.sync_st;
+        if st.shared_trash.busy() || st.maint_rx.is_some() || st.rx.is_some() || !self.st.persist || !st.settings.on() {
+            return;
+        }
+        let (s, home) = (st.settings.clone(), data_dir());
+        let (tx, rx) = channel();
+        bg(jobs::Lane::Io, jobs::Priority::Normal, move |_| {
+            let _ = tx.send(sync::from_shared_trash(&s, &home, id));
+        });
+        self.st.sync_st.shared_trash.restoring = Some((id, rx));
+    }
+
+    /// Take the list or the restored page when they are there.
+    fn poll_shared_trash(&mut self) {
+        let lost = || tr("Sync stopped unexpectedly — trying again shortly.").to_string();
+        let t = &mut self.st.sync_st.shared_trash;
+        if let Some(rx) = &t.rx {
+            match rx.try_recv() {
+                Ok(r) => {
+                    t.list = Some(r.map_err(|e| e.msg));
+                    t.rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(_) => {
+                    t.list = Some(Err(lost()));
+                    t.rx = None;
+                }
+            }
+        }
+        let Some((id, rx)) = &t.restoring else { return };
+        let id = *id;
+        let got = match rx.try_recv() {
+            Ok(r) => r.map_err(|e| e.msg),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(_) => Err(lost()),
+        };
+        t.restoring = None;
+        match got {
+            Ok(page) => {
+                if self.insert_restored_copy(page) {
+                    if let Some(Ok(list)) = &mut self.st.sync_st.shared_trash.list {
+                        list.retain(|p| p.id != id);
+                    }
+                }
+            }
+            Err(e) => self.st.warn(tf!("The page couldn't be brought back from the shared copy's trash: {e}", e = e)),
+        }
     }
 
     /// Work the figures out again when they are a few seconds old (and no round is running).
@@ -348,7 +475,7 @@ impl NotesApp {
                     }
                     if r.kept_both > 0 {
                         ui.label(
-                            RichText::new(tf!("{n} paragraph(s) or stroke(s) changed on two devices at once are kept twice; the next sync settles them.", n = r.kept_both))
+                            RichText::new(tf!("{n} paragraph(s), stroke(s) or page title(s) changed on two devices at once are kept twice on their page (the other title as a heading at the bottom, on a flashcard deck as a card at the end); the next sync settles them.", n = r.kept_both))
                                 .size(12.0)
                                 .color(weak),
                         );
@@ -411,6 +538,10 @@ impl NotesApp {
                     .color(weak),
             );
 
+            // pages the clean-up moved to the shared copy's trash
+            ui.separator();
+            shared_trash_ui(st, ui, &mut ask, busy);
+
             // diagnostics
             ui.separator();
             ui.horizontal_wrapped(|ui| {
@@ -439,5 +570,187 @@ impl NotesApp {
             });
         });
         ask
+    }
+}
+
+/// A row of the shared trash list: a title and a date, and a finger's worth.
+const TRASH_ROW_H: f32 = 46.0;
+/// Rows in view before the list scrolls.
+const TRASH_ROWS_SHOWN: usize = 6;
+
+/// Sync health › Pages in the shared copy's trash: what the clean-up moved out of the way (deleted
+/// for good by a later clean-up), each with a Restore that brings it back as a copy.
+fn shared_trash_ui(st: &SyncState, ui: &mut egui::Ui, ask: &mut HealthAsk, busy: bool) {
+    shared_trash_list(&st.shared_trash, st.settings.on(), ui, ask, busy);
+}
+
+fn shared_trash_list(t: &SharedTrash, sync_on: bool, ui: &mut egui::Ui, ask: &mut HealthAsk, busy: bool) {
+    let weak = ui.visuals().weak_text_color();
+    if t.busy() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+    }
+    let can = !busy && !t.busy() && sync_on;
+    ui.label(RichText::new(tr("Pages in the shared copy's trash")).strong());
+    ui.label(
+        RichText::new(tr("The clean-up first moves pages no device uses any more to the shared copy's trash, and a later clean-up deletes them for good. Until then you can bring one back as a copy."))
+            .size(11.5)
+            .color(weak),
+    );
+    if t.rx.is_some() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(tr("Looking in the shared copy's trash…")).size(12.0).color(weak));
+        });
+        return;
+    }
+    match &t.list {
+        None => {
+            if ui.add_enabled(can, egui::Button::new(ti(icons::TRASH, "Show pages in the trash"))).clicked() {
+                ask.trash_list = true;
+            }
+        }
+        Some(Err(e)) => {
+            ui.label(RichText::new(tfi!(icons::WARNING, "The shared copy's trash couldn't be read: {e}", e = e)).size(12.0).color(warn_color(ui)));
+            if ui.add_enabled(can, egui::Button::new(tr("Try again"))).clicked() {
+                ask.trash_list = true;
+            }
+        }
+        Some(Ok(list)) => {
+            if list.is_empty() {
+                ui.label(RichText::new(tr("The shared copy's trash is empty.")).color(weak));
+            }
+            if list.len() > TRASH_ROWS_SHOWN {
+                ui.label(RichText::new(tf!("{n} pages: scroll the list to see them all.", n = list.len())).size(12.0).color(weak));
+            }
+            // every page can be reached however many a bulk clean-up moved there (rows are laid
+            // out only when in view)
+            let mut row = |ui: &mut egui::Ui, p: &TrashedPage| {
+                ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), TRASH_ROW_H), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.set_min_height(TRASH_ROW_H);
+                    if t.restoring.as_ref().is_some_and(|(id, _)| *id == p.id) {
+                        ui.add(egui::Spinner::new().size(18.0));
+                    } else if ui.add_enabled(can, egui::Button::new(tr("Restore"))).on_hover_text(tr("Bring it back as a new page “… (restored)”")).clicked()
+                    {
+                        ask.trash_restore = Some(p.id);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.vertical(|ui| {
+                            let title = p.title.as_deref().unwrap_or(tr("A page that isn't on this device"));
+                            ui.add(egui::Label::new(title).truncate());
+                            if let Some(made) = p.made {
+                                // without the weekday: "December 3, 2026", "3. Dezember 2026"
+                                let d = crate::chrome::format_date(made, false);
+                                let d = d.split_once(", ").map_or(d.as_str(), |(_, x)| x);
+                                ui.label(RichText::new(tf!("Made {date}", date = d)).size(11.0).color(weak));
+                            }
+                        });
+                    });
+                });
+            };
+            let list_h = (TRASH_ROWS_SHOWN as f32 + 0.5) * (TRASH_ROW_H + ui.spacing().item_spacing.y);
+            egui::ScrollArea::vertical()
+                .id_salt("shared-trash-list")
+                .max_height(list_h)
+                // inside the Settings page's own scrolling the room below is unbounded: keep the rows in view
+                .min_scrolled_height(list_h)
+                .auto_shrink([false, true])
+                .show_rows(ui, TRASH_ROW_H, list.len(), |ui, rows| {
+                    for p in &list[rows] {
+                        row(ui, p);
+                    }
+                });
+            if ui.add_enabled(can, egui::Button::new(tr("Look again"))).clicked() {
+                ask.trash_list = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One frame of the shared trash list on its own: what it asked for, and every labelled node.
+    fn frame(ctx: &egui::Context, t: &SharedTrash, time: f64, events: Vec<egui::Event>, asked: &mut Option<u64>) -> Vec<(String, egui::Rect)> {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 800.0))),
+            time: Some(time),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| {
+            let mut ask = HealthAsk::default();
+            shared_trash_list(t, true, ui, &mut ask, false);
+            if ask.trash_restore.is_some() {
+                *asked = ask.trash_restore;
+            }
+        });
+        out.textures_delta.clear();
+        let Some(u) = out.platform_output.accesskit_update else { return vec![] };
+        u.nodes
+            .into_iter()
+            .filter_map(|(_, n)| {
+                let text = n.label().or(n.value())?.to_string();
+                let b = n.bounds()?;
+                Some((text, egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_page_in_a_long_shared_trash_can_be_restored() {
+        let _turn = crate::i18n::LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set("en");
+        let n = 26;
+        let t = SharedTrash {
+            list: Some(Ok((1..=n).map(|i| TrashedPage { id: i, title: Some(format!("Page {i}")), made: None }).collect())),
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let (mut time, mut asked) = (0.0, None);
+        let mut step = |events: Vec<egui::Event>, asked: &mut Option<u64>| {
+            time += 1.0 / 60.0;
+            frame(&ctx, &t, time, events, asked)
+        };
+        let mut nodes = step(vec![], &mut asked);
+        nodes = if nodes.is_empty() { step(vec![], &mut asked) } else { nodes };
+        assert!(nodes.iter().any(|(l, _)| l == "26 pages: scroll the list to see them all."), "the count says there are more than in view");
+        assert!(nodes.iter().any(|(l, _)| l == "Page 1") && !nodes.iter().any(|(l, _)| l == "Page 26"), "only the rows in view are laid out");
+        // scroll the list itself (not a page around it) to its end, like a finger would
+        let over = nodes.iter().find(|(l, _)| l == "Page 2").expect("the second row").1.center();
+        for _ in 0..40 {
+            step(
+                vec![
+                    egui::Event::PointerMoved(over),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -200.0),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Wheel,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                &mut asked,
+            );
+        }
+        for _ in 0..60 {
+            nodes = step(vec![], &mut asked);
+        }
+        let last = nodes.iter().find(|(l, _)| l == "Page 26").map(|(_, r)| *r).expect("the 26th page is reachable");
+        let restore = nodes
+            .iter()
+            .filter(|(l, _)| l == "Restore")
+            .map(|(_, r)| *r)
+            .min_by(|a, b| (a.center().y - last.center().y).abs().total_cmp(&(b.center().y - last.center().y).abs()))
+            .expect("its Restore button");
+        assert!((restore.center().y - last.center().y).abs() < TRASH_ROW_H / 2.0, "the button is on the 26th page's row: {restore:?} vs {last:?}");
+        let p = restore.center();
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        step(vec![egui::Event::PointerMoved(p)], &mut asked);
+        step(vec![button(true)], &mut asked);
+        step(vec![button(false)], &mut asked);
+        assert_eq!(asked, Some(n), "the 26th page is asked back");
     }
 }

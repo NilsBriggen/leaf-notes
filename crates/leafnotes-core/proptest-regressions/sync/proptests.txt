@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 17f4268369f4ee38942f223ef6e71ec0c021ad5bfbde2226f6ea0bee7a96a212 # shrinks to steps = [(1, Some(Retitle { page: 186 })), (0, Some(Retitle { page: 122 }))]
+cc 06628ac774d53d0536cef6b4c03517fb5cbf0f71fef58214178a7c0922fef389 # shrinks to steps = [(0, Some(AddSection)), (1, Some(Retitle { page: 57 })), (0, Some(Retitle { page: 236 }))]

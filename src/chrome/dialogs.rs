@@ -90,9 +90,9 @@ impl NotesApp {
                     self.st.modals.push(ActiveModal::SyncAsk { pages });
                 }
             }
-            ActiveModal::History { page, versions, mut sel } => {
-                if self.history_window(ctx, page, &versions, &mut sel) {
-                    self.st.modals.push(ActiveModal::History { page, versions, sel });
+            ActiveModal::History(mut h) => {
+                if self.history_window(ctx, &mut h) {
+                    self.st.modals.push(ActiveModal::History(h));
                 }
             }
             ActiveModal::Compare { orig, copy } => {
@@ -171,7 +171,12 @@ impl NotesApp {
             }
             ActiveModal::Trash => {
                 if self.trash_window(ctx) {
+                    // under the page history the bin may have opened this frame
+                    let opened = self.st.modals.has_history().then(|| self.st.modals.pop()).flatten();
                     self.st.modals.push(ActiveModal::Trash);
+                    if let Some(h) = opened {
+                        self.st.modals.push(h);
+                    }
                 }
             }
             ActiveModal::Shortcuts => {
@@ -753,6 +758,7 @@ impl NotesApp {
         let mut close = false;
         let mut restore = None;
         let mut purge = None;
+        let mut history = None;
         let fit = sheet::Fit::of(ctx, &self.st);
         let m = sheet::modal(ctx, fit, egui::Id::unique("trash"), sheet::Spec::new(460.0).margin(20), |ui, room_h| {
             // the list takes what the title and the "Empty the bin" row leave; the whole dialog scrolls if even that is too much
@@ -793,6 +799,11 @@ impl NotesApp {
                                     restore = Some(i);
                                     ui.data_mut(|d| d.remove::<usize>(sure_id));
                                 }
+                                if let TrashItem::Page { page, .. } = &t.item {
+                                    if sheet::action(ui, &fit, icons::CLOCK_HISTORY).tip("Page history: bring back an earlier state as a copy").clicked() {
+                                        history = Some(page.id);
+                                    }
+                                }
                             }
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                 ui.vertical(|ui| {
@@ -829,6 +840,9 @@ impl NotesApp {
         });
         if let Some(i) = restore {
             self.restore(i);
+        }
+        if let Some(id) = history {
+            self.open_history(id);
         }
         match purge {
             Some(usize::MAX) => {
