@@ -332,17 +332,25 @@ fn real_sync(cfg: &SyncSettings, home: &std::path::Path, notes: &Store, first: O
 }
 
 /// Two devices in sync each rename the same page, then both sync (through a real shared folder,
-/// with and without other changes in the same round): both titles are still on both devices, the
-/// devices agree, and syncing again settles the copy without losing or doubling it.
+/// with and without other changes in the same round, on a notes page and on a flashcard deck):
+/// both titles are still on both devices where the app shows them, the devices agree, and syncing
+/// again settles the copy without losing or doubling it.
 #[test]
 fn two_devices_retitling_the_same_page_keep_both_titles() {
-    for add_section in [false, true] {
+    for (add_section, deck) in [(false, false), (true, false), (false, true), (true, true)] {
         let shared = tmp("shared");
         let homes = [tmp("a"), tmp("b")];
         let cfg = SyncSettings { via: Via::Folder, folder: shared.display().to_string(), ..Default::default() };
         let sync = |i: usize, n: &Store, first: Option<First>| real_sync(&cfg, &homes[i], n, first).unwrap();
-        let mut a = sync(0, &base_store(), None);
-        let mut b = sync(1, &base_store(), Some(First::UseShared));
+        let mut start = base_store();
+        if deck {
+            let p = pages_mut(&mut start).into_iter().find(|p| p.id == 101).unwrap();
+            p.kind = PageKind::Deck;
+            p.blocks.clear();
+            p.cards = vec![DeckCard { id: 7, front: "q".into(), back: "a".into() }];
+        }
+        let mut a = sync(0, &start, None);
+        let mut b = sync(1, &start, Some(First::UseShared));
         if add_section {
             a.notebooks[0].sections.push(section(5_000, "new section", vec![page(5_001, "first", vec![text_block(5_002, "hello")])]));
         }
@@ -358,13 +366,20 @@ fn two_devices_retitling_the_same_page_keep_both_titles() {
             assert_eq!(count(s, "WORD-FROM-A"), 1, "A's title (add_section={add_section})");
             assert_eq!(count(s, "WORD-FROM-B"), 1, "B's title (add_section={add_section})");
             let p = s.notebooks.iter().flat_map(|n| &n.sections).flat_map(|s| &s.pages).find(|p| p.id == 101).unwrap();
-            let blocks = serde_json::to_string(&p.blocks).unwrap();
-            // one title is the page's, the other a block on the same page (not some other page)
+            // what the app draws of the page: a deck only its cards, a notes page its blocks
+            let drawn = if deck { serde_json::to_string(&p.cards).unwrap() } else { serde_json::to_string(&p.blocks).unwrap() };
+            // one title is the page's, the other on the same page where it is drawn (not some other page)
             assert!(
-                p.title.contains("WORD-FROM-") && blocks.contains("WORD-FROM-") && !blocks.contains(p.title.as_str()),
-                "both on page 101: {:?} / {blocks}",
+                p.title.contains("WORD-FROM-") && drawn.contains("WORD-FROM-") && !drawn.contains(p.title.as_str()),
+                "both on page 101 (deck={deck}): {:?} / {drawn}",
                 p.title
             );
+            if deck {
+                assert_eq!(p.kind, PageKind::Deck);
+                assert!(p.blocks.is_empty(), "nothing hidden in a deck's blocks: {}", serde_json::to_string(&p.blocks).unwrap());
+                // the copy is not studied until it has a back
+                assert_eq!(p.deck().len(), 1);
+            }
         }
         // once more each: settled, still both titles once, and then nothing left to do
         for _ in 0..2 {
@@ -373,6 +388,10 @@ fn two_devices_retitling_the_same_page_keep_both_titles() {
         }
         assert!(same(&a, &b));
         assert_eq!((count(&a, "WORD-FROM-A"), count(&a, "WORD-FROM-B")), (1, 1));
+        if deck {
+            let p = pages_mut(&mut a).into_iter().find(|p| p.id == 101).unwrap();
+            assert_eq!((p.cards.len(), p.blocks.len()), (2, 0), "settled copy stays a card");
+        }
         match run(&cfg, &homes[0], &a, None, false) {
             Ok(Outcome::Synced { up, changed, .. }) => assert!(up == 0 && !changed),
             _ => panic!("a quiet sync failed"),

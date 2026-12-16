@@ -475,7 +475,7 @@ impl NotesApp {
                     }
                     if r.kept_both > 0 {
                         ui.label(
-                            RichText::new(tf!("{n} paragraph(s), stroke(s) or page title(s) changed on two devices at once are kept twice on their page (the other title as a heading at the bottom); the next sync settles them.", n = r.kept_both))
+                            RichText::new(tf!("{n} paragraph(s), stroke(s) or page title(s) changed on two devices at once are kept twice on their page (the other title as a heading at the bottom, on a flashcard deck as a card at the end); the next sync settles them.", n = r.kept_both))
                                 .size(12.0)
                                 .color(weak),
                         );

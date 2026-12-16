@@ -13,9 +13,10 @@
 //! - the heads are the ops no other op replaces;
 //! - a field or an order takes the head with the greatest `(hlc, deviceId)`; for a field a person
 //!   types ([`TEXT_FIELDS`]: the title), every other head with a *different* value is kept on the
-//!   page as a heading block of its own below everything else (two devices that renamed the page
-//!   offline both keep their title); the next device that records the page settles the field and
-//!   turns the copy into an ordinary block. The other fields (paper, level, kind, created,
+//!   page as a heading block of its own below everything else (on a flashcard deck, which shows
+//!   only its cards: as a card at the end of the deck, empty back), so two devices that renamed the
+//!   page offline both keep their title; the next device that records the page settles the field and
+//!   turns the copy into an ordinary block or card. The other fields (paper, level, kind, created,
 //!   `other_of`) are settings, not words, and the greatest head wins;
 //! - a list item takes that head too, and every other head with a *different* value is kept beside
 //!   it as its own item with an id derived from the op (two devices that wrote the same paragraph
@@ -35,7 +36,7 @@
 //! **History.** Without the ops after a moment `t`, the same function gives the page as it was at
 //! `t`: point-in-time restore (see history.rs).
 use super::merge::canon;
-use crate::model::{Block, Kind, Page, Tag};
+use crate::model::{Block, DeckCard, Kind, Page, PageKind, Tag};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -520,8 +521,8 @@ pub fn materialize(st: &State, note: u64) -> Shown {
             if TEXT_FIELDS.contains(&f) {
                 for (oid, v) in distinct(&puts).into_iter().skip(1) {
                     let sid = sibling_id(key, &oid);
-                    // already settled into a block of its own (by a device that saw this one)
-                    if real.contains(list_key("blocks", sid).as_str()) {
+                    // already settled into a block (or, on a deck, a card) of its own
+                    if ["blocks", "cards"].iter().any(|l| real.contains(list_key(l, sid).as_str())) {
                         continue;
                     }
                     if let Some(s) = v.as_str().filter(|s| !s.trim().is_empty()) {
@@ -570,8 +571,17 @@ pub fn materialize(st: &State, note: u64) -> Shown {
         obj.insert(l.to_string(), Value::Array(gs.into_iter().flat_map(|g| g.3).collect()));
     }
     if !field_copies.is_empty() {
+        let deck = obj.get("kind").and_then(|k| serde_json::from_value::<PageKind>(k.clone()).ok()) == Some(PageKind::Deck);
         let mut y = lowest(&obj);
-        if let Some(Value::Array(blocks)) = obj.get_mut("blocks") {
+        if deck {
+            // a deck page shows only its cards: the copy is a card at the end of the deck, with an
+            // empty back so it isn't studied until someone gives it one
+            if let Some(Value::Array(cards)) = obj.get_mut("cards") {
+                for (sid, text) in field_copies {
+                    cards.push(canon(&DeckCard { id: sid, front: text, back: String::new() }));
+                }
+            }
+        } else if let Some(Value::Array(blocks)) = obj.get_mut("blocks") {
             for (sid, text) in field_copies {
                 y += SIBLING_DROP;
                 let b = Block { id: sid, pos: [FIELD_COPY_X, y], width: FIELD_COPY_WIDTH, tag: Tag::None, kind: Kind::Text { text, heading: 1 }, t: 0.0 };

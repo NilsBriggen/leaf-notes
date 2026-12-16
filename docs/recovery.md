@@ -129,8 +129,10 @@ Since 0.9 every device keeps a history log of each page it writes, `LeafNotes/lo
 and `library.json` names each with a hash. Two devices that changed the same page offline are merged
 paragraph by paragraph from these logs (a paragraph changed on both is kept twice on the page, not as an
 "(other device)" page). A page title changed on both: the change with the later clock stays the title,
-the other title is kept as a heading block at the bottom of the same page, so search finds both. The
-next sync turns that heading into an ordinary block you can edit or delete. The page's other fields
+the other title is kept as a heading block at the bottom of the same page, so search finds both. A
+flashcard deck shows only its cards, so there the other title becomes a card at the end of the deck
+(the title on the front, the back empty: it isn't studied until you give it an answer). The
+next sync turns that heading or card into an ordinary one you can edit or delete. The page's other fields
 (paper, page or subpage, kind) are settings, not text, and the later change wins. **Check** and
 **Verify & repair** look after them too:
 
