@@ -136,6 +136,15 @@ def main(src: Path) -> None:
     glyf.glyphOrder = order
     font["post"].formatType = 3.0
     font["maxp"].numGlyphs = len(order)
+    # The left side bearing must equal the outline's xMin (the TrueType rule). Phosphor ships 0 for every
+    # glyph; renderers that place outlines by their phantom points (egui 0.37's skrifa, FreeType) then
+    # draw each icon shifted left by its xMin, up to a quarter of its width: icons off centre in buttons.
+    for name in order:
+        g = glyf[name]
+        if g.numberOfContours != 0:
+            g.recalcBounds(glyf)
+            hmtx.metrics[name] = (hmtx.metrics[name][0], g.xMin)
+    font.recalcTimestamp = False  # same input, same bytes
     out = root / "assets" / "leaf-icons.ttf"
     font.save(out)
     (root / "assets" / "PHOSPHOR-LICENSE.txt").write_text((src / "LICENSE").read_text())

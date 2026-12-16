@@ -9,6 +9,14 @@ Each release on GitHub shows its section from this file. Downloads are on the [r
 ### Ink that remembers the lecture
 - While a recording runs, every stroke is stamped with the **audio clock**: which recording and how many milliseconds into it the pen went down, counted from the samples that reached the file (not from the wall clock, which jumps and drifts). Tapping a stroke seeks the player to exactly that sample. Ink from before 0.9.0 still seeks, by its wall-clock time, with the old two seconds of lead-in. Older apps ignore the new `audio` field.
 
+### Solid ink and centred icons (feedback from the Galaxy Tab S11)
+- **Pens write solid ink again.** The anti-aliased edge of a pen line was one *page* unit wide, so the page zoom and the tablet's density turned it into several pixels of half-transparent fringe on each side: every pen looked like watercolour. The edge is now one screen pixel at any zoom, and the body of the line is fully opaque, with the same pressure and taper as before.
+- **The pencil is no longer see-through.** Its grain used to make the ink 10 to 50 % transparent (grey and blotchy); it is now opaque graphite whose tone varies a little along the line. The default pencil is a darker slate and the default marker fully opaque: only the highlighter shows the page through.
+- **Icons sit in the middle of their buttons.** The icon font gave every icon a left side bearing of 0, and egui 0.37 places a glyph by it, so each icon was drawn shifted left by its own margin (a plus 2.5 points, a caret 6 points on a 48 dp button). The font now carries the real bearings (`tools/build-icons.py` sets them), and the drawn icons on the bars, panes, dock, pen ring and buttons are centred by their ink to the screen pixel.
+
+### Security
+- **SQLite updated** (rusqlite 0.41, bundled SQLite 3.54.1 via libsqlite3-sys 0.39.1) for RUSTSEC-2026-0459; `cargo deny check` is clean again.
+
 ### Continuous scroll engine (`leafnotes_core::scroll`)
 - Pages stacked into one canvas with a gap, found by binary search (thousands of pages cost nothing per frame). A stroke that runs over a seam is cut in the middle of the gap, each piece in its own page's coordinates and meeting at the exact crossing point. A page measured late no longer moves what you are reading. Prefetch follows your scroll speed: visible tiles first, then as far ahead as the next 0.6 s of scrolling, then a thin margin behind; tiles you flicked past are cancelled.
 

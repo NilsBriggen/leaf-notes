@@ -110,7 +110,7 @@ pub(crate) fn backlinks_panel(ui: &mut egui::Ui, links: &[Backlink], here_title:
             if rb.hovered() {
                 ui.painter().circle_filled(beside.center(), super::CAP_DISC, p.sel);
             }
-            ui.painter().text(beside.center(), Align2::CENTER_CENTER, icons::COLUMNS, FontId::proportional(18.0), if rb.hovered() { p.ink } else { p.text2 });
+            crate::icons::icon_at(ui.painter(), beside.center(), icons::COLUMNS, 18.0, if rb.hovered() { p.ink } else { p.text2 });
             let open = tf!("Open “{title}”", title = title);
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &open));
             let side = tr("Open it beside this page (split view)");

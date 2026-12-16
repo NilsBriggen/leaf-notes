@@ -63,7 +63,7 @@ pub(crate) fn recording_pill(ctx: &egui::Context, area: Rect, st: &mut St) -> Re
                     });
                     ui.painter().text(rect.center() + Vec2::new(4.0, 0.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), Color32::WHITE);
                     let mark = zone(ui, HIT, "Mark this moment").tip("Mark this moment (a note linked to it)");
-                    ui.painter().text(mark.rect.center(), Align2::CENTER_CENTER, icons::FLAG, FontId::proportional(17.0), Color32::WHITE);
+                    crate::icons::icon_at(ui.painter(), mark.rect.center(), icons::FLAG, 17.0, Color32::WHITE);
                     let stop = zone(ui, HIT, "Stop recording").tip("Stop recording");
                     ui.painter().rect_filled(Rect::from_center_size(stop.rect.center(), Vec2::splat(11.0)), 2.0, Color32::WHITE);
                     out.mark = mark.clicked();

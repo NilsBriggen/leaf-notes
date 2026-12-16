@@ -2,7 +2,7 @@
 
 use super::{brush, ink_style, lasso, shapes, taper};
 use crate::*;
-use eframe::egui::{Align2, FontId, Rect, Sense};
+use eframe::egui::{Rect, Sense};
 
 /// Where the Delete and Duplicate buttons sit under a selection box `r` (page coordinates).
 pub(crate) fn sel_buttons(r: Rect) -> [Rect; 2] {
@@ -48,7 +48,7 @@ pub(crate) fn selection_handles(ui: &mut egui::Ui, o: Pos2, page: &mut Page, st:
     for (b, icon) in sel_buttons(r).into_iter().zip([icons::TRASH, icons::COPY]) {
         let b = b.translate(o.to_vec2());
         painter.rect(b, 8.0, ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
-        painter.text(b.center(), Align2::CENTER_CENTER, icon, FontId::proportional(15.0), ui.visuals().text_color());
+        crate::icons::icon_at(painter, b.center(), icon, 15.0, ui.visuals().text_color());
     }
     painter.line_segment([o + r.center_top().to_vec2(), o + knob.to_vec2()], EStroke::new(1.2, acc));
     for (c, round) in [(corner, false), (knob, true)] {
@@ -171,9 +171,17 @@ pub(crate) fn paint_stroke_as(painter: &egui::Painter, s: &Stroke, o: Pos2, colo
         painter.add(egui::Shape::line(pts, EStroke::new(w, col)));
         return;
     }
-    if let Some(mesh) = taper::ribbon(s, &curve, o, col) {
+    if let Some(mesh) = taper::ribbon(s, &curve, o, col, device_pixel(painter)) {
         painter.add(egui::Shape::mesh(mesh));
     }
+}
+
+/// One device pixel in the painter's own units. On the page these are page units, and the page is zoomed by
+/// its layer transform, which scales a mesh after it is built: a soft edge of one *page* unit turns into
+/// several device pixels of half-transparent fringe on a zoomed tablet page (ink that looked watercolour).
+pub(crate) fn device_pixel(painter: &egui::Painter) -> f32 {
+    let zoom = painter.ctx().layer_transform_to_global(painter.layer_id()).map_or(1.0, |t| t.scaling);
+    1.0 / (painter.pixels_per_point() * zoom).max(0.01)
 }
 
 /// The newest bit of the line, drawn again with the points that came in since the ink was painted, and

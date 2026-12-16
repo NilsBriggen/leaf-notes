@@ -212,7 +212,7 @@ fn tool_btn(ui: &mut egui::Ui, btn: f32, glyph: &str, tip: &str, selected: bool,
         None => v.text_color(),
     };
     let up = if ink.is_some() { 4.0 } else { 0.0 };
-    ui.painter().text(rect.center() - Vec2::new(0.0, up), Align2::CENTER_CENTER, glyph, FontId::proportional(20.0), glyph_col);
+    crate::icons::icon_at(ui.painter(), rect.center() - Vec2::new(0.0, up), glyph, 20.0, glyph_col);
     if let Some((c, w)) = ink {
         let h = w.clamp(1.5, 5.0);
         let at = rect.center() + Vec2::new(0.0, 12.0);

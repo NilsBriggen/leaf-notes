@@ -77,7 +77,7 @@ impl NotesApp {
         if r.hovered() {
             ui.painter().circle_filled(plus.center(), CAP_H / 2.0 - 4.0, p.hover);
         }
-        ui.painter().text(plus.center(), Align2::CENTER_CENTER, icons::PLUS, FontId::proportional(18.0), p.text);
+        crate::icons::icon_at(ui.painter(), plus.center(), icons::PLUS, 18.0, p.text);
         focus_ring(ui, &r, plus.shrink(4.0), CAP_H / 2.0);
         let label = tr(tip);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -406,7 +406,7 @@ impl NotesApp {
         if pr.hovered() {
             ui.painter().circle_filled(plus.center(), CAP_H / 2.0 - 4.0, p.hover);
         }
-        ui.painter().text(plus.center(), Align2::CENTER_CENTER, icons::PLUS, FontId::proportional(18.0), p.text);
+        crate::icons::icon_at(ui.painter(), plus.center(), icons::PLUS, 18.0, p.text);
         focus_ring(ui, &pr, plus.shrink(4.0), CAP_H / 2.0);
         let l = tr("New page (Ctrl+N)");
         pr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, l));
@@ -456,7 +456,7 @@ pub(super) fn side_row(ui: &mut egui::Ui, row: Row) -> egui::Response {
     let icon_col = if row.selected { p.ink } else { row.icon_col.unwrap_or(p.text2) };
     let first_line = rect.top() + 11.0 + g.rows.first().map_or(g.size().y, |r| r.rect().height()) / 2.0;
     let cy = if g.rows.len() > 1 { first_line } else { rect.center().y };
-    ui.painter().text(Pos2::new(rect.left() + left + 10.0, cy), Align2::CENTER_CENTER, row.icon, FontId::proportional(19.0), icon_col);
+    crate::icons::icon_at(ui.painter(), Pos2::new(rect.left() + left + 10.0, cy), row.icon, 19.0, icon_col);
     ui.painter().galley(Pos2::new(rect.left() + text_x, rect.center().y - g.size().y / 2.0), g, col);
     let mut x = rect.right() - 12.0;
     if let Some(t) = row.trailing {

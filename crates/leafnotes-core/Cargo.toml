@@ -27,7 +27,7 @@ zeroize = { version = "1", features = ["derive"] }
 # zeroize: scrubs the AES key schedule and the GHASH key on drop (the `ring` AEAD keeps both unscrubbed)
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
 hkdf = "0.13"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 crc32fast = "1.5"
 
 [target.'cfg(windows)'.dependencies]

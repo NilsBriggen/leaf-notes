@@ -439,9 +439,9 @@ pub fn default_pens() -> Vec<Pen> {
         Pen { kind: PenKind::Fountain, color: [30, 41, 59, 255], width: 2.5 },
         Pen { kind: PenKind::Ballpoint, color: [37, 99, 235, 255], width: 2.0 },
         Pen { kind: PenKind::Ballpoint, color: [220, 38, 38, 255], width: 2.0 },
-        Pen { kind: PenKind::Pencil, color: [75, 85, 99, 255], width: 2.0 },
+        Pen { kind: PenKind::Pencil, color: [51, 65, 85, 255], width: 2.0 },
         Pen { kind: PenKind::Calligraphy, color: [15, 118, 110, 255], width: 4.0 },
-        Pen { kind: PenKind::Marker, color: [22, 163, 74, 235], width: 5.0 },
+        Pen { kind: PenKind::Marker, color: [22, 163, 74, 255], width: 5.0 },
     ]
 }
 

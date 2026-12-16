@@ -235,7 +235,7 @@ fn head_buttons(ui: &mut egui::Ui, page: &mut Page, st: &mut St, backlinks: &[(S
         if v2 {
             let r = crate::chrome::cap_btn(ui, if col.is_some() { "" } else { icon }, tip, false);
             if let Some(c) = col {
-                ui.painter().text(r.rect.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(20.0), c);
+                crate::icons::icon_at(ui.painter(), r.rect.center(), icon, 20.0, c);
             }
             r
         } else {

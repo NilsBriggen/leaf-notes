@@ -41,7 +41,7 @@ fn strip_btn(ui: &mut egui::Ui, w: f32, icon: &str, label: &str, selected: bool)
     } else {
         v.text_color()
     };
-    ui.painter().text(rect.center_top() + Vec2::new(0.0, 15.0), Align2::CENTER_CENTER, icon, FontId::proportional(19.0), col);
+    crate::icons::icon_at(ui.painter(), rect.center_top() + Vec2::new(0.0, 15.0), icon, 19.0, col);
     ui.painter().text(
         rect.center_bottom() - Vec2::new(0.0, 8.0),
         Align2::CENTER_CENTER,
@@ -98,7 +98,7 @@ impl NotesApp {
                 let (bg, glyph) =
                     if r.is_pointer_button_down_on() { (ui.visuals().widgets.active.weak_bg_fill, ui.visuals().strong_text_color()) } else { (fill, ink) };
                 ui.painter().rect(pill, egui::CornerRadius { nw: 0, ne: 0, sw: 11, se: 11 }, bg, line, egui::StrokeKind::Inside);
-                ui.painter().text(pill.center(), Align2::CENTER_CENTER, icons::CARET_DOWN, FontId::proportional(15.0), glyph);
+                crate::icons::icon_at(ui.painter(), pill.center(), icons::CARET_DOWN, 15.0, glyph);
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Show the toolbar")));
                 // a tap, or a swipe down from the handle
                 let swiped =
