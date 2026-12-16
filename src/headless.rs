@@ -1664,7 +1664,8 @@ mod clickthrough {
         let rows = [
             (PenKind::Fountain, 3.0, [20, 24, 30, 255]),
             (PenKind::Ballpoint, 2.4, [37, 99, 235, 255]),
-            (PenKind::Pencil, 2.6, [40, 40, 40, 255]),
+            // the real default pencil colour, so the dark shots show what a new notebook draws
+            (PenKind::Pencil, 2.6, crate::model::default_pens().iter().find(|p| p.kind == PenKind::Pencil).unwrap().color),
             (PenKind::Calligraphy, 2.6, [20, 24, 30, 255]),
             (PenKind::Marker, 4.0, [220, 38, 38, 255]),
             (PenKind::Fountain, 1.4, [30, 41, 59, 255]),

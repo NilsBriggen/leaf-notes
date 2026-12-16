@@ -49,15 +49,27 @@ pub(crate) fn display_color(color: [u8; 4], dark_page: bool) -> [u8; 4] {
         let [r, g, b] = PAPER_BLACK_INK;
         return [r, g, b, a];
     }
-    if dark_page && !is_neutral(color) {
+    if dark_page {
         if let Some((_, twin)) = DARK_TWINS.iter().find(|(c, _)| c[..] == color[..3]) {
             return [twin[0], twin[1], twin[2], a];
         }
+        // Mid-tone ink, coloured or grey (the slate pencil), gets lighter until it reads as well as text:
+        // a pencil turns light graphite, never vanishes into the dark page.
         if contrast(color, DARK_PAPER) < DARK_INK_CONTRAST {
-            return brighten(color);
+            return if is_neutral(color) { lighten(color) } else { brighten(color) };
         }
     }
     color
+}
+
+/// A grey (or the slate of the pencil) mixed towards white by the smallest step that reads on a dark page:
+/// it stays a grey with its faint tint, where an HSL lift would turn slate into a saturated blue.
+fn lighten(c: [u8; 4]) -> [u8; 4] {
+    let mix = |t: f32| {
+        let up = |v: u8| (v as f32 + (255.0 - v as f32) * t).round() as u8;
+        [up(c[0]), up(c[1]), up(c[2]), c[3]]
+    };
+    (0..=100).map(|i| mix(i as f32 / 100.0)).find(|&out| contrast(out, DARK_PAPER) >= DARK_INK_CONTRAST).unwrap_or(mix(1.0))
 }
 
 /// The dark-theme paper ink is measured against (the brightest of the dark surfaces, so the hardest case).
@@ -298,6 +310,37 @@ mod tests {
         // the accent teal turns the bright aqua of the dark mockup (about 94,234,212), not a washed-out grey
         let teal = display_color([15, 118, 110, 255], true);
         assert_eq!(teal, [94, 234, 212, 255]);
+    }
+
+    #[test]
+    fn every_default_pen_reads_on_the_page_in_both_themes() {
+        let rgba = |c: egui::Color32| [c.r(), c.g(), c.b(), 255];
+        // the old default pencil (75,85,99) still lives in existing installs. On a dark page the app picks
+        // the shown colour, so it must read like text (4.5:1); on a light page the user's own colour is kept
+        // and must still read as a drawn line (3:1, WCAG non-text contrast; the green marker is 3.3:1).
+        let colours = crate::model::default_pens().into_iter().map(|p| p.color).chain([[75, 85, 99, 255]]);
+        for c in colours {
+            for dark in [false, true] {
+                let paper = rgba(crate::chrome::palette(dark).paper);
+                let shown = display_color(c, dark);
+                let k = contrast(shown, paper);
+                let need = if dark { DARK_INK_CONTRAST } else { 3.0 };
+                assert!(k >= need, "{c:?} shows as {shown:?} on the {} page: {k:.2}:1", if dark { "dark" } else { "light" });
+                assert_eq!(shown[3], 255, "pens stay opaque");
+            }
+        }
+    }
+
+    #[test]
+    fn a_slate_pencil_turns_light_graphite_on_a_dark_page() {
+        for c in [[51, 65, 85, 255], [75, 85, 99, 255], [100, 100, 100, 255]] {
+            let shown = display_color(c, true);
+            assert!(contrast(shown, DARK_PAPER) >= DARK_INK_CONTRAST, "{c:?} -> {shown:?}");
+            let spread = shown[..3].iter().max().unwrap() - shown[..3].iter().min().unwrap();
+            assert!(spread < NEUTRAL_SPREAD, "{c:?} -> {shown:?} is still a grey");
+            assert!(shown[2] >= shown[0], "{c:?} -> {shown:?} keeps the cool slate tint");
+            assert_eq!(display_color(c, false), c, "untouched on a light page");
+        }
     }
 
     #[test]

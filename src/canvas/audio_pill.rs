@@ -241,13 +241,7 @@ pub(crate) fn audio_pill(ctx: &egui::Context, area: Rect, page: &mut Page, st: &
                                 if on {
                                     ui.painter().rect_filled(jump.rect.shrink2(Vec2::new(4.0, REACH + 3.0)), 12.0, v.selection.bg_fill);
                                 }
-                                ui.painter().text(
-                                    jump.rect.center(),
-                                    Align2::CENTER_CENTER,
-                                    icons::TAP,
-                                    FontId::proportional(16.0),
-                                    if on { acc } else { weak },
-                                );
+                                icons::icon_at(ui.painter(), jump.rect.center(), icons::TAP, 16.0, if on { acc } else { weak });
                                 if jump.clicked() {
                                     st.audio.listen ^= true;
                                 }

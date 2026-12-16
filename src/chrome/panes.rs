@@ -9,7 +9,7 @@ use super::rail::{section_dnd, section_menu, SecActs};
 use super::{bold, capsule, danger_color, focus_ring, pal, Pal, CAP_H};
 use crate::state::ActiveModal;
 use crate::*;
-use eframe::egui::{Align2, FontId, Rect, Sense};
+use eframe::egui::{FontId, Rect, Sense};
 
 /// Width of the notebooks sidebar.
 pub(crate) const SIDEBAR_W: f32 = 232.0;
@@ -372,13 +372,7 @@ impl NotesApp {
             ui.painter().rect_filled(title, 10.0, p.hover);
         }
         ui.painter().galley(Pos2::new(rect.left() + 18.0, rect.center().y - g.size().y / 2.0), g.clone(), p.text);
-        ui.painter().text(
-            Pos2::new(rect.left() + 18.0 + g.size().x + 14.0, rect.center().y),
-            Align2::CENTER_CENTER,
-            icons::CARET_DOWN,
-            FontId::proportional(14.0),
-            p.text2,
-        );
+        icons::icon_at(ui.painter(), Pos2::new(rect.left() + 18.0 + g.size().x + 14.0, rect.center().y), icons::CARET_DOWN, 14.0, p.text2);
         focus_ring(ui, &r, title, 10.0);
         let label = tf!("{name}: other notebooks and sections", name = name);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
@@ -460,7 +454,7 @@ pub(super) fn side_row(ui: &mut egui::Ui, row: Row) -> egui::Response {
     ui.painter().galley(Pos2::new(rect.left() + text_x, rect.center().y - g.size().y / 2.0), g, col);
     let mut x = rect.right() - 12.0;
     if let Some(t) = row.trailing {
-        ui.painter().text(Pos2::new(x - 7.0, cy), Align2::CENTER_CENTER, t, FontId::proportional(14.0), p.text2);
+        crate::icons::icon_at(ui.painter(), Pos2::new(x - 7.0, cy), t, 14.0, p.text2);
         x -= 26.0;
     }
     if let Some(cg) = count_g {
