@@ -199,21 +199,50 @@ fn three_offline_devices_merge_one_page_paragraph_by_paragraph() {
 
 #[test]
 fn two_devices_retitling_one_page_offline_keep_both_titles() {
-    // a title is one value: the log shows only the winner, so the other title has to be kept by the
-    // three-way merge, as a copy of the page (regression: proptest seed in proptest-regressions)
+    // a title is one value: the log shows the winner as the title and keeps the other title on the
+    // same page, as a heading block below everything else (not as a copy of the page); the next
+    // record settles it into an ordinary block (regression: proptest seed in proptest-regressions)
     let shared = tmp("shared");
     let (s, homes, [mut a, mut b, mut c]) = three(&shared);
     let p = first_page(&a);
+    let pages_before = titles(&a).len();
     page(&mut a, p).title.push_str(" #m1#");
     page(&mut b, p).title.push_str(" #m2#");
+    let check = |st: &Store, when: &str| {
+        // every word written is there exactly once (titles, blocks, cards and the trash)
+        let json = serde_json::to_string(&(&st.notebooks, &st.trash)).unwrap();
+        for m in ["#m1#", "#m2#"] {
+            assert_eq!(json.matches(m).count(), 1, "{m} {when}: not kept exactly once");
+        }
+        // one title is the page's, the other a heading on that same page, where it is drawn
+        let pg = page_ref(st, p).unwrap();
+        let other = if pg.title.contains("#m1#") { "#m2#" } else { "#m1#" };
+        assert!(pg.title.contains("#m1#") != pg.title.contains("#m2#"), "{when}: title {:?}", pg.title);
+        let kept = pg.blocks.iter().any(|b| matches!(&b.kind, Kind::Text { text, heading } if *heading > 0 && text.contains(other)));
+        assert!(kept, "{when}: {other} is not a heading on page {p}: {}", serde_json::to_string(&pg.blocks).unwrap());
+        // and no copy of the page was needed
+        assert_eq!(titles(st).len(), pages_before, "{when}: {:?}", titles(st));
+        assert!(!titles(st).iter().any(|t| t.contains("(other device)")), "{when}: {:?}", titles(st));
+    };
     for _ in 0..3 {
         a = sync(&s, &homes[0], &a, None);
         b = sync(&s, &homes[1], &b, None);
         c = sync(&s, &homes[2], &c, None);
     }
     assert!(same(&a, &b) && same(&b, &c), "the devices differ");
-    let all = titles(&a).join("\n");
-    assert!(all.contains("#m1#") && all.contains("#m2#"), "a title was lost: {all}");
+    for (st, who) in [(&a, "on A"), (&b, "on B"), (&c, "on C")] {
+        check(st, who);
+    }
+    // once more each: settled, still both titles exactly once
+    for _ in 0..2 {
+        a = sync(&s, &homes[0], &a, None);
+        b = sync(&s, &homes[1], &b, None);
+        c = sync(&s, &homes[2], &c, None);
+    }
+    assert!(same(&a, &b) && same(&b, &c), "the devices differ once settled");
+    for (st, who) in [(&a, "settled on A"), (&b, "settled on B"), (&c, "settled on C")] {
+        check(st, who);
+    }
     // nothing left to do
     match run(&s, &homes[0], &a, None, false) {
         Ok(Outcome::Synced { up, changed, .. }) => assert!(up == 0 && !changed),
