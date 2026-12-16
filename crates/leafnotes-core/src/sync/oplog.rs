@@ -584,7 +584,7 @@ pub fn materialize(st: &State, note: u64) -> Shown {
             // empty back so it isn't studied until someone gives it one
             if let Some(Value::Array(cards)) = obj.get_mut("cards") {
                 for (sid, text) in field_copies {
-                    cards.push(canon(&DeckCard { id: sid, front: text, back: String::new() }));
+                    cards.push(canon(&DeckCard { id: sid, front: text, back: String::new(), img: None, clip: None, src: None }));
                 }
             }
         } else if let Some(Value::Array(blocks)) = obj.get_mut("blocks") {

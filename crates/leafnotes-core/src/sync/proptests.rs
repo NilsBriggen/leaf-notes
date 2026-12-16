@@ -347,7 +347,7 @@ fn two_devices_retitling_the_same_page_keep_both_titles() {
             let p = pages_mut(&mut start).into_iter().find(|p| p.id == 101).unwrap();
             p.kind = PageKind::Deck;
             p.blocks.clear();
-            p.cards = vec![DeckCard { id: 7, front: "q".into(), back: "a".into() }];
+            p.cards = vec![DeckCard { id: 7, front: "q".into(), back: "a".into(), img: None, clip: None, src: None }];
         }
         let mut a = sync(0, &start, None);
         let mut b = sync(1, &start, Some(First::UseShared));
