@@ -520,7 +520,7 @@ pub fn materialize(st: &State, note: u64) -> Shown {
             continue;
         }
         if let Some(f) = key.strip_prefix("f/") {
-            if distinct(&puts).len() > 1 {
+            if !TEXT_FIELDS.contains(&f) && distinct(&puts).len() > 1 {
                 shown.field_conflicts += 1;
             }
             obj.insert(f.to_string(), w.payload.clone());
